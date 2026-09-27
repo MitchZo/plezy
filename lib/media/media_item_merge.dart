@@ -43,7 +43,7 @@ MediaItem mergeFetchedMediaItem({required MediaItem fetched, required ServerId f
 
 /// Tallest version height an item exposes, or 0 when the backend reported
 /// none.
-int _bestResolutionHeight(MediaItem item) {
+int bestResolutionHeight(MediaItem item) {
   var best = 0;
   for (final version in item.mediaVersions ?? const <MediaVersion>[]) {
     final height = version.resolutionHeight;
@@ -58,7 +58,7 @@ int _bestResolutionHeight(MediaItem item) {
 /// Total and derived purely from the items, so a chooser can re-sort after
 /// merging a later resolution pass without its rows jumping around.
 int compareLibraryCopies(MediaItem a, MediaItem b) {
-  final byResolution = _bestResolutionHeight(b).compareTo(_bestResolutionHeight(a));
+  final byResolution = bestResolutionHeight(b).compareTo(bestResolutionHeight(a));
   if (byResolution != 0) return byResolution;
   final byLibrary = (a.libraryTitle ?? '').compareTo(b.libraryTitle ?? '');
   if (byLibrary != 0) return byLibrary;
