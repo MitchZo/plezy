@@ -27,6 +27,7 @@ import 'package:plezy/services/plex_api_cache.dart';
 import 'package:plezy/services/settings_service.dart';
 import 'package:plezy/utils/external_ids.dart';
 import 'package:plezy/utils/media_server_http_client.dart';
+import 'package:plezy/utils/platform_detector.dart';
 
 import '../test_helpers/backend_client_fixtures.dart';
 import '../test_helpers/media_items.dart';
@@ -172,10 +173,11 @@ void main() {
   List<Uri> registerContinueWatchingPlex(
     List<Map<String, Object?>> rows, {
     Map<String, Object?>? Function(String ratingKey)? metadata,
+    String serverId = 'plex-1',
   }) {
     final requests = <Uri>[];
     final client = testPlexClient(
-      serverId: ServerId('plex-1'),
+      serverId: ServerId(serverId),
       serverName: 'Plex',
       handler: (req) async {
         requests.add(req.url);
@@ -965,6 +967,89 @@ void main() {
 
       expect(result.items.map((item) => item.id), ['new-unmatched', 'old-unmatched']);
       expect(result.succeededServerIds, {'plex-1'});
+    });
+
+    group('Continue Watching across two servers', () {
+      Map<String, Object?> sharedMovie(String ratingKey, {required int lastViewedAt, int? viewOffset, int? viewCount}) =>
+          {
+            'ratingKey': ratingKey,
+            'type': 'movie',
+            'title': 'Shared Movie',
+            'guid': 'plex://movie/shared-movie',
+            'duration': 10000,
+            'lastViewedAt': lastViewedAt,
+            'viewOffset': ?viewOffset,
+            'viewCount': ?viewCount,
+          };
+
+      void registerSharedMovie({int? viewOffsetOnFirst, int? viewOffsetOnSecond, int? viewCountOnSecond}) {
+        registerContinueWatchingPlex([
+          sharedMovie('movie-a', lastViewedAt: 200, viewOffset: viewOffsetOnFirst),
+        ], serverId: 'plex-1');
+        registerContinueWatchingPlex([
+          sharedMovie('movie-b', lastViewedAt: 100, viewOffset: viewOffsetOnSecond, viewCount: viewCountOnSecond),
+        ], serverId: 'plex-2');
+      }
+
+      group('on Apple TV', () {
+        setUp(() => TvDetectionService.debugSetAppleTVOverride(true));
+        tearDown(() => TvDetectionService.debugSetAppleTVOverride(null));
+
+        test('two copies of one movie produce one card with the furthest progress', () async {
+          registerSharedMovie(viewOffsetOnFirst: 1000, viewOffsetOnSecond: 6000);
+
+          final result = await service.getOnDeckFromAllServers(limit: 10);
+
+          expect(result.items.map((item) => item.globalKey), ['plex-1:movie-a']);
+          expect(result.items.single.viewOffsetMs, 6000);
+          expect(result.succeededServerIds, {'plex-1', 'plex-2'});
+        });
+
+        test('the card is watched when any copy is watched', () async {
+          registerSharedMovie(viewOffsetOnFirst: 1000, viewCountOnSecond: 1);
+
+          final result = await service.getOnDeckFromAllServers(limit: 10);
+
+          expect(result.items.single.globalKey, 'plex-1:movie-a');
+          expect(result.items.single.isWatched, isTrue);
+        });
+
+        test('merging fresh rows into an existing row folds progress the same way', () async {
+          registerSharedMovie(viewOffsetOnFirst: 1000, viewOffsetOnSecond: 6000);
+          final existing = await service.getOnDeckFromAllServers(limit: 10, serverIds: {'plex-1'});
+          final fresh = await service.getOnDeckFromAllServers(limit: 10, serverIds: {'plex-2'});
+
+          final merged = await service.mergeContinueWatching(existing.items, fresh.items, limit: 10);
+
+          expect(merged.map((item) => item.globalKey), ['plex-1:movie-a']);
+          expect(merged.single.viewOffsetMs, 6000);
+        });
+
+        test('titles with no GUID or external id each keep a card', () async {
+          registerContinueWatchingPlex([
+            {'ratingKey': 'movie-a', 'type': 'movie', 'title': 'Home Video', 'lastViewedAt': 200},
+          ], serverId: 'plex-1');
+          registerContinueWatchingPlex([
+            {'ratingKey': 'movie-b', 'type': 'movie', 'title': 'Home Video', 'lastViewedAt': 100},
+          ], serverId: 'plex-2');
+
+          final result = await service.getOnDeckFromAllServers(limit: 10);
+
+          expect(result.items.map((item) => item.globalKey), ['plex-1:movie-a', 'plex-2:movie-b']);
+        });
+      });
+
+      test('other platforms keep the surviving copy exactly as its server sent it', () async {
+        TvDetectionService.debugSetAppleTVOverride(false);
+        addTearDown(() => TvDetectionService.debugSetAppleTVOverride(null));
+        registerSharedMovie(viewOffsetOnFirst: 1000, viewOffsetOnSecond: 6000, viewCountOnSecond: 1);
+
+        final result = await service.getOnDeckFromAllServers(limit: 10);
+
+        expect(result.items.map((item) => item.globalKey), ['plex-1:movie-a']);
+        expect(result.items.single.viewOffsetMs, 1000);
+        expect(result.items.single.isWatched, isFalse);
+      });
     });
 
     test('per-library hubs skip playback rows and fetch in bounded batches', () async {

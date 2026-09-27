@@ -7,10 +7,12 @@ import '../media/media_item_merge.dart';
 import '../media/media_kind.dart';
 import '../media/media_library.dart';
 import '../media/media_server_client.dart';
+import '../media/merged_item.dart';
 import '../exceptions/media_server_exceptions.dart';
 import '../utils/app_logger.dart';
 import '../utils/external_ids.dart';
 import '../utils/global_key_utils.dart';
+import '../utils/platform_detector.dart';
 import '../utils/search_relevance.dart';
 import '../utils/media_server_http_client.dart';
 import 'local_playback_history.dart';
@@ -302,191 +304,46 @@ class DataAggregationService {
   }
 
   Future<List<MediaItem>> _deduplicateContinueWatching(List<MediaItem> items) async {
-    if (items.length < 2) return items;
-
-    final bucketCounts = <String, int>{};
-    for (final item in items) {
-      final bucket = _continueWatchingTitleBucket(item);
-      if (bucket == null) continue;
-      bucketCounts[bucket] = (bucketCounts[bucket] ?? 0) + 1;
-    }
-
-    final duplicateBuckets = {
-      for (final entry in bucketCounts.entries)
-        if (entry.value > 1) entry.key,
-    };
-    if (duplicateBuckets.isEmpty) return items;
-
-    final externalIdLoads = <String, Future<ExternalIds>>{};
-    final identityKeysByIndex = <int, Set<String>>{};
-    final identityKeyLoads = <Future<void>>[];
-    for (var i = 0; i < items.length; i++) {
-      if (!duplicateBuckets.contains(_continueWatchingTitleBucket(items[i]))) continue;
-      final index = i;
-      identityKeyLoads.add(
-        _continueWatchingIdentityKeys(items[index], externalIdLoads).then((keys) => identityKeysByIndex[index] = keys),
-      );
-    }
-    await Future.wait(identityKeyLoads);
-
-    // Group duplicates instead of greedily dropping them: the first item to
-    // claim an identity key anchors the group and holds its shelf slot;
-    // later items sharing a claimed key join as members without claiming
-    // their own keys (same transitive semantics as the old drop). Each slot
-    // then shows the member the user most recently played on this device —
-    // servers sync watch state across guid-linked siblings, so their
-    // lastViewedAt ties and can't tell the 4K copy from the 1080p one
-    // (#1492). Without local history the anchor (recency order) stands.
-    final keyToGroup = <String, int>{};
-    final groups = <List<MediaItem>>[];
-    final groupSlots = <int, int>{};
-    final result = <MediaItem>[];
-    for (var i = 0; i < items.length; i++) {
-      final item = items[i];
-      if (!duplicateBuckets.contains(_continueWatchingTitleBucket(item))) {
-        result.add(item);
-        continue;
-      }
-
-      final identityKeys = identityKeysByIndex[i] ?? const <String>{};
-      if (identityKeys.isEmpty) {
-        result.add(item);
-        continue;
-      }
-
-      var joined = false;
-      for (final key in identityKeys) {
-        final groupIndex = keyToGroup[key];
-        if (groupIndex != null) {
-          groups[groupIndex].add(item);
-          joined = true;
-          break;
-        }
-      }
-      if (joined) continue;
-
-      final groupIndex = groups.length;
-      groups.add([item]);
-      for (final key in identityKeys) {
-        keyToGroup[key] = groupIndex;
-      }
-      groupSlots[result.length] = groupIndex;
-      result.add(item);
-    }
-
-    if (groupSlots.isEmpty) return result;
+    final needingIdentity = itemsNeedingIdentity(items);
+    if (needingIdentity.isEmpty) return items;
+    final externalIds = await _externalIdsByItem(needingIdentity);
     final lastPlayed = await LocalPlaybackHistory.snapshot();
-    for (final slot in groupSlots.entries) {
-      final members = groups[slot.value];
-      if (members.length > 1) {
-        result[slot.key] = _preferLocallyLastPlayed(members, lastPlayed);
-      }
-    }
-    return result;
+    final online = _serverManager.onlineClients;
+    final merged = mergeCopies(
+      [for (final item in items) MediaCopy(item, reachable: online.containsKey(item.serverId))],
+      externalIds: externalIds,
+      lastPlayed: lastPlayed,
+    );
+    final appleTv = PlatformDetector.isAppleTV();
+    return [for (final title in merged) appleTv ? title.displayItem : title.preferred.item];
   }
 
-  /// The duplicate-group member most recently played on this device (by item
-  /// or series key), or the anchor — `members.first`, the group's most recent
-  /// item by [MediaItem.recencySortKey] — when the local history has nothing
-  /// newer to say.
-  MediaItem _preferLocallyLastPlayed(List<MediaItem> members, Map<String, int> lastPlayed) {
-    var winner = members.first;
-    var winnerLastPlayedAt = 0;
-    for (final member in members) {
-      final itemTs = lastPlayed[member.globalKey] ?? 0;
-      final seriesKey = member.seriesGlobalKey;
-      final seriesTs = seriesKey != null ? (lastPlayed[seriesKey] ?? 0) : 0;
-      final lastPlayedAt = itemTs > seriesTs ? itemTs : seriesTs;
-      if (lastPlayedAt > winnerLastPlayedAt) {
-        winner = member;
-        winnerLastPlayedAt = lastPlayedAt;
-      }
-    }
-    return winner;
-  }
-
-  String? _continueWatchingTitleBucket(MediaItem item) {
-    final scope = _continueWatchingIdentityScope(item);
-    if (scope == null) return null;
-
-    final title = switch (item.kind) {
-      MediaKind.episode || MediaKind.season => item.grandparentTitle ?? item.parentTitle ?? item.title,
-      _ => item.title,
-    };
-    final normalized = title?.trim().toLowerCase().replaceAll(RegExp(r'\s+'), ' ');
-    if (normalized == null || normalized.isEmpty) return null;
-    return '$scope:$normalized';
-  }
-
-  Future<Set<String>> _continueWatchingIdentityKeys(
-    MediaItem item,
-    Map<String, Future<ExternalIds>> externalIdLoads,
-  ) async {
-    final scope = _continueWatchingIdentityScope(item);
-    if (scope == null) return const {};
-
-    final keys = <String>{};
-    final serverId = item.serverId;
-    final targetId = _continueWatchingIdentityTargetId(item);
-    final client = serverId == null ? null : _serverManager.getClient(ServerId(serverId));
-
-    if (client != null && targetId != null && targetId.isNotEmpty) {
-      try {
-        final cacheKey = buildGlobalKey(ServerId(serverId!), targetId);
-        final externalIds = await externalIdLoads.putIfAbsent(cacheKey, () => client.fetchExternalIds(targetId));
-        _addExternalIdentityKeys(keys, scope, externalIds);
-      } catch (e, stackTrace) {
-        appLogger.d(
-          'Failed to resolve Continue Watching identity for ${item.globalKey}',
-          error: e,
-          stackTrace: stackTrace,
-        );
-      }
-    }
-
-    final stableGuid = _stableMediaGuid(item.guid);
-    if (stableGuid != null) {
-      final guidScope = item.kind == MediaKind.episode ? 'episode' : scope;
-      keys.add('$guidScope:guid:$stableGuid');
-    }
-
-    return keys;
-  }
-
-  String? _continueWatchingIdentityScope(MediaItem item) {
-    return switch (item.kind) {
-      MediaKind.episode || MediaKind.season || MediaKind.show => 'show',
-      MediaKind.movie => 'movie',
-      _ => null,
-    };
-  }
-
-  String? _continueWatchingIdentityTargetId(MediaItem item) {
-    return switch (item.kind) {
-      MediaKind.episode => item.grandparentId,
-      MediaKind.season => item.grandparentId ?? item.parentId,
-      MediaKind.show || MediaKind.movie => item.id,
-      _ => null,
-    };
-  }
-
-  void _addExternalIdentityKeys(Set<String> keys, String scope, ExternalIds externalIds) {
-    final imdb = externalIds.imdb?.trim().toLowerCase();
-    if (imdb != null && imdb.isNotEmpty) keys.add('$scope:imdb:$imdb');
-    final tmdb = externalIds.tmdb;
-    if (tmdb != null) keys.add('$scope:tmdb:$tmdb');
-    final tvdb = externalIds.tvdb;
-    if (tvdb != null) keys.add('$scope:tvdb:$tvdb');
-    final anidb = externalIds.anidb;
-    if (anidb != null) keys.add('$scope:anidb:$anidb');
-  }
-
-  String? _stableMediaGuid(String? guid) {
-    final value = guid?.trim();
-    if (value == null || value.isEmpty) return null;
-    if (!value.contains('://')) return null;
-    if (value.contains('agents.none://')) return null;
-    return value.toLowerCase();
+  Future<Map<String, ExternalIds>> _externalIdsByItem(List<MediaItem> items) async {
+    final loads = <String, Future<ExternalIds>>{};
+    final resolved = await Future.wait(
+      items.map((item) async {
+        final serverId = item.serverId;
+        final targetId = identityTargetId(item);
+        if (serverId == null || targetId == null || targetId.isEmpty) return null;
+        final client = _serverManager.getClient(ServerId(serverId));
+        if (client == null) return null;
+        try {
+          final ids = await loads.putIfAbsent(
+            buildGlobalKey(ServerId(serverId), targetId),
+            () => client.fetchExternalIds(targetId),
+          );
+          return MapEntry(item.globalKey, ids);
+        } catch (e, stackTrace) {
+          appLogger.d(
+            'Failed to resolve Continue Watching identity for ${item.globalKey}',
+            error: e,
+            stackTrace: stackTrace,
+          );
+          return null;
+        }
+      }),
+    );
+    return Map.fromEntries(resolved.nonNulls);
   }
 
   /// Fetch recommendation hubs from all servers as neutral [MediaHub]s.
