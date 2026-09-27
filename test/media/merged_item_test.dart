@@ -106,19 +106,22 @@ void main() {
     });
 
     test('same-titled items with no GUID or external id pass through as single copies', () {
-      final merged = mergeCopies([
-        copy(movie('s1', 'a')),
-        copy(movie('s2', 'b', guid: 'com.plexapp.agents.none://b')),
-        copy(movie('s3', 'c', guid: 'local-guid-without-scheme')),
-      ]);
+      final merged = mergeCopies([copy(movie('s1', 'a')), copy(movie('s2', 'b'))]);
 
       expect(merged.map(ids), [
         ['s1:a'],
         ['s2:b'],
-        ['s3:c'],
       ]);
       expect(merged.map((m) => m.identityKeys), everyElement(isEmpty));
     });
+
+    for (final guid in ['com.plexapp.agents.none://1', 'local-guid-without-scheme']) {
+      test('a shared guid "$guid" is not an identity', () {
+        final merged = mergeCopies([copy(movie('s1', 'a', guid: guid)), copy(movie('s2', 'b', guid: guid))]);
+
+        expect(merged, hasLength(2));
+      });
+    }
 
     test('same-titled items with different ids stay apart', () {
       final merged = mergeCopies(
