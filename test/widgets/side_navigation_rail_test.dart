@@ -57,6 +57,28 @@ class _GatedLibrariesClient implements MediaServerClient {
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
+class _ServerClient implements MediaServerClient {
+  _ServerClient(String id) : serverId = ServerId(id);
+
+  @override
+  final ServerId serverId;
+
+  @override
+  MediaBackend get backend => MediaBackend.plex;
+
+  @override
+  final Object authenticationSessionId = Object();
+
+  @override
+  void close() {}
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+Finder get _offlineGlyph =>
+    find.descendant(of: find.byType(SideNavigationRail), matching: find.byIcon(Symbols.cloud_off_rounded));
+
 /// Minimal source-bearing stand-in: the rail only reads [hasAnySource].
 class _FakeCatalogSourcesProvider extends CatalogSourcesProvider {
   @override
@@ -114,6 +136,7 @@ Future<void> _pumpBasicRail(
   double? height,
   CatalogSourcesProvider? catalogSources,
   ValueChanged<bool>? onFloatingPanelChanged,
+  MultiServerProvider? servers,
 }) async {
   await SettingsService.getInstance();
 
@@ -127,9 +150,8 @@ Future<void> _pumpBasicRail(
   await hiddenLibrariesProvider.ensureInitialized();
   addTearDown(hiddenLibrariesProvider.dispose);
 
-  final manager = MultiServerManager();
-  final multiServerProvider = testMultiServerProvider(manager);
-  addTearDown(multiServerProvider.dispose);
+  final multiServerProvider = servers ?? testMultiServerProvider(MultiServerManager());
+  if (servers == null) addTearDown(multiServerProvider.dispose);
 
   final rail = SideNavigationRail(
     key: sideNavKey,
@@ -954,5 +976,80 @@ void main() {
     expect(focusNode.hasFocus, isTrue);
     expect(_railItemDecoration(tester, item)?.color, isNotNull);
     expect(parentBuilds, 1);
+  });
+
+  group('offline source glyph', () {
+    testWidgets('TV rail shows a dimmed glyph at its foot while a server is unreachable', (tester) async {
+      TvDetectionService.debugSetAppleTVOverride(true);
+      addTearDown(() => TvDetectionService.debugSetAppleTVOverride(null));
+      final servers = testMultiServer(clients: [_ServerClient('server-a'), _ServerClient('server-b')]);
+
+      await _pumpBasicRail(tester, servers: servers.provider, height: 600);
+      expect(_offlineGlyph, findsNothing);
+
+      servers.manager.updateServerStatus(ServerId('server-b'), false);
+      await tester.pumpAndSettle();
+
+      expect(_offlineGlyph, findsOneWidget);
+      final glyph = tester.widget<AppIcon>(find.ancestor(of: _offlineGlyph, matching: find.byType(AppIcon)));
+      expect(glyph.color!.a, closeTo(0.35, 0.01));
+      final lastItemBottom = tester.getBottomLeft(find.byType(NavigationRailItem).last).dy;
+      final railBottom = tester.getBottomLeft(find.byType(SideNavigationRail)).dy;
+      final glyphRect = tester.getRect(_offlineGlyph);
+      expect(glyphRect.top, greaterThan(lastItemBottom));
+      expect(railBottom - glyphRect.bottom, lessThan(48));
+      final railLeft = tester.getTopLeft(find.byType(SideNavigationRail)).dx;
+      expect(glyphRect.center.dx - railLeft, closeTo(SideNavigationRailState.tvCollapsedWidth / 2, 0.1));
+
+      servers.manager.updateServerStatus(ServerId('server-b'), true);
+      await tester.pumpAndSettle();
+
+      expect(_offlineGlyph, findsNothing);
+    });
+
+    testWidgets('TV rail shows the glyph for an expected server that never connected', (tester) async {
+      TvDetectionService.debugSetAppleTVOverride(true);
+      addTearDown(() => TvDetectionService.debugSetAppleTVOverride(null));
+      final servers = testMultiServer(clients: [_ServerClient('server-a')]);
+
+      await _pumpBasicRail(tester, servers: servers.provider);
+      expect(_offlineGlyph, findsNothing);
+
+      servers.provider.setExpectedVisibleServerIds({'server-a', 'server-b'});
+      await tester.pumpAndSettle();
+
+      expect(_offlineGlyph, findsOneWidget);
+    });
+
+    testWidgets('glyph is not focusable and carries no label or tooltip', (tester) async {
+      TvDetectionService.debugSetAppleTVOverride(true);
+      addTearDown(() => TvDetectionService.debugSetAppleTVOverride(null));
+      final offline = _ServerClient('server-b');
+      final servers = testMultiServer(clients: [_ServerClient('server-a'), offline], offline: [offline]);
+
+      await _pumpBasicRail(tester, servers: servers.provider);
+
+      expect(_offlineGlyph, findsOneWidget);
+      final glyph = tester.widget<AppIcon>(find.ancestor(of: _offlineGlyph, matching: find.byType(AppIcon)));
+      expect(glyph.semanticLabel, isNull);
+      expect(find.ancestor(of: _offlineGlyph, matching: find.byType(Tooltip)), findsNothing);
+      expect(find.ancestor(of: _offlineGlyph, matching: find.byType(NavigationRailItem)), findsNothing);
+      final focusAncestors = tester.widgetList<Focus>(
+        find.ancestor(
+          of: _offlineGlyph,
+          matching: find.descendant(of: find.byType(SideNavigationRail), matching: find.byType(Focus)),
+        ),
+      );
+      expect(focusAncestors.every((focus) => focus.canRequestFocus == false), isTrue);
+    });
+
+    testWidgets('non-TV rail never shows the glyph', (tester) async {
+      final offline = _ServerClient('server-b');
+      final servers = testMultiServer(clients: [_ServerClient('server-a'), offline], offline: [offline]);
+
+      await _pumpBasicRail(tester, servers: servers.provider);
+
+      expect(_offlineGlyph, findsNothing);
+    });
   });
 }

@@ -87,6 +87,9 @@ class NavigationRailItem extends StatelessWidget {
   /// known extents (32px pill + breathing room).
   static const double collapsedItemHeight = 40;
 
+  static const double defaultIconSize = 22;
+  static const double defaultHorizontalPadding = 17;
+
   final IconData icon;
   final IconData? selectedIcon;
 
@@ -156,8 +159,8 @@ class NavigationRailItem extends StatelessWidget {
     required this.onTap,
     required this.focusNode,
     this.autofocus = false,
-    this.iconSize = 22,
-    this.horizontalPadding = 17,
+    this.iconSize = defaultIconSize,
+    this.horizontalPadding = defaultHorizontalPadding,
     this.expandedContentWidth = SideNavigationRailState.expandedWidth - 24,
     this.expandedHeight = 48,
     this.suppressSelectedBackground = false,
@@ -881,6 +884,8 @@ class SideNavigationRailState extends State<SideNavigationRail> with MountedSetS
     final effectiveCollapsedWidth = collapsedWidthForContext(context);
     final horizontalPadding = horizontalPaddingForContext(context, isCollapsed: isCollapsed);
     final hasLiveTv = context.watch<MultiServerProvider>().hasLiveTv;
+    final hasUnreachableServers = context.select<MultiServerProvider, bool>((p) => p.hasUnreachableServers);
+    final showOfflineGlyph = hasUnreachableServers && PlatformDetector.isTV();
     // Nullable watch: rail tests (and any host without the profile session
     // scope) simply never show the Explore item.
     final hasExploreSource = context.watch<CatalogSourcesProvider?>()?.hasAnySource ?? false;
@@ -1110,6 +1115,8 @@ class SideNavigationRailState extends State<SideNavigationRail> with MountedSetS
                                 curve: expandCurve,
                                 child: _buildFullscreenItem(isCollapsed: isCollapsed),
                               ),
+                            if (showOfflineGlyph)
+                              _buildOfflineGlyph(isCollapsed: isCollapsed, horizontalPadding: horizontalPadding),
                           ],
                         ),
                       ),
@@ -1255,6 +1262,27 @@ class SideNavigationRailState extends State<SideNavigationRail> with MountedSetS
       onTap: () => unawaited(FullscreenStateManager().toggleFullscreen()),
       focusNode: _focusTracker.get(_kFullscreen),
       onNavigateRight: widget.onNavigateToContent,
+    );
+  }
+
+  Widget _buildOfflineGlyph({required bool isCollapsed, required double horizontalPadding}) {
+    const slot = NavigationRailItem.defaultIconSize;
+    final slotInset = isCollapsed
+        ? (NavigationRailItem._collapsedItemWidth(context) - slot) / 2
+        : NavigationRailItem.defaultHorizontalPadding;
+    return AnimatedPadding(
+      padding: .only(left: horizontalPadding + slotInset, bottom: MediaQuery.paddingOf(context).bottom + 24),
+      duration: expandDuration,
+      curve: expandCurve,
+      child: Align(
+        alignment: .centerLeft,
+        child: SizedBox.square(
+          dimension: slot,
+          child: Center(
+            child: AppIcon(Symbols.cloud_off_rounded, size: 18, color: tokens(context).text.withValues(alpha: 0.35)),
+          ),
+        ),
+      ),
     );
   }
 

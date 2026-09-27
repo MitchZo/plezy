@@ -225,6 +225,8 @@ class MultiServerProvider extends ChangeNotifier with DisposableChangeNotifierMi
   /// Check if any servers are connected
   bool get hasConnectedServers => onlineServerCount > 0;
 
+  bool get hasUnreachableServers => expectedServerIds.any((id) => !isServerOnline(ServerId(id)));
+
   /// Whether at least one online server is a Plex server. Used to gate
   /// Plex-only chrome (server-activities popover, conflict-resolution
   /// helpers) so it doesn't render against a MediaBrowser-only profile.
