@@ -22,9 +22,11 @@ import 'package:plezy/screens/profile/pin_entry_dialog.dart';
 import 'package:plezy/screens/profile/pin_status_row.dart';
 import 'package:plezy/screens/profile/profile_detail_screen.dart';
 import 'package:plezy/screens/profile/profile_switch_screen.dart';
+import 'package:plezy/screens/profile/who_is_watching.dart';
 import 'package:plezy/services/storage_service.dart';
 import 'package:plezy/theme/mono_theme.dart';
 import 'package:plezy/utils/platform_detector.dart';
+import 'package:plezy/widgets/app_icon.dart';
 import 'package:provider/provider.dart';
 
 import '../../test_helpers/prefs.dart';
@@ -155,13 +157,6 @@ void main() {
   });
 
   testWidgets('keeps the focused tile highlighted when the list re-sorts after first paint', (tester) async {
-    TvDetectionService.debugSetAppleTVOverride(true);
-    PlatformDetector.debugSetIsDesktopOSOverride(false);
-    addTearDown(() {
-      TvDetectionService.debugSetAppleTVOverride(null);
-      PlatformDetector.debugSetIsDesktopOSOverride(null);
-    });
-
     final db = AppDatabase.forTesting(NativeDatabase.memory());
     final owner = Profile.local(id: 'local-owner', displayName: 'Owner', createdAt: DateTime(2026, 1, 1));
     final kids = Profile.local(id: 'local-kids', displayName: 'Kids', createdAt: DateTime(2026, 1, 2));
@@ -207,6 +202,8 @@ void main() {
         ),
       ),
     );
+    await tester.pumpAndSettle();
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
     await tester.pumpAndSettle();
 
     expect(_visibleProfileNames(tester), ['Owner', 'Kids']);
@@ -489,7 +486,7 @@ void main() {
     await tester.pump();
   });
 
-  testWidgets('on Apple TV a PIN-protected local profile asks for no PIN and shows no PIN settings', (tester) async {
+  testWidgets('on Apple TV shows each Home user as an avatar and name with no other controls', (tester) async {
     TvDetectionService.debugSetAppleTVOverride(true);
     PlatformDetector.debugSetIsDesktopOSOverride(false);
     addTearDown(() {
@@ -499,21 +496,74 @@ void main() {
 
     await _pumpPicker(
       tester,
+      profiles: const [],
+      connections: [_plexAccount('Household')],
+      homeUsers: [
+        _homeUser('aaaaaaaaaaaaaaaa', 'Parent'),
+        _homeUser('bbbbbbbbbbbbbbbb', 'Kid', restricted: true, protected: true),
+      ],
+    );
+
+    expect(find.byType(WhoIsWatching), findsOneWidget);
+    for (final name in ['Parent', 'Kid']) {
+      expect(
+        find.descendant(
+          of: find.byType(FocusableWrapper),
+          matching: find.byWidgetPredicate((widget) => widget is ProfileAvatar && widget.profile?.displayName == name),
+        ),
+        findsOneWidget,
+      );
+      expect(find.text(name), findsOneWidget);
+    }
+
+    final labels = tester
+        .widgetList<Text>(find.byType(Text))
+        .where(
+          (text) => find.ancestor(of: find.byWidget(text), matching: find.byType(ProfileAvatar)).evaluate().isEmpty,
+        )
+        .map((text) => text.data)
+        .toSet();
+    expect(labels, {t.profiles.whosWatching, 'Parent', 'Kid'});
+    expect(find.byType(FocusableWrapper), findsNWidgets(2), reason: 'only the avatars take focus');
+    expect(find.byType(AppBar), findsNothing);
+    expect(find.byType(ButtonStyleButton), findsNothing);
+    expect(find.byType(IconButton), findsNothing);
+    expect(find.byType(AppIcon), findsNothing);
+    expect(find.byType(Icon), findsNothing);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump();
+  });
+
+  testWidgets('on Apple TV the detail screen of a PIN-protected local profile shows no PIN settings', (tester) async {
+    TvDetectionService.debugSetAppleTVOverride(true);
+    PlatformDetector.debugSetIsDesktopOSOverride(false);
+    addTearDown(() {
+      TvDetectionService.debugSetAppleTVOverride(null);
+      PlatformDetector.debugSetIsDesktopOSOverride(null);
+    });
+
+    final kids = Profile.local(
+      id: 'local-kids',
+      displayName: 'Kids',
+      pinHash: computePinHash('1234'),
+      createdAt: DateTime(2026, 1, 2),
+    );
+    await _pumpPicker(
+      tester,
       profiles: [
         Profile.local(id: 'local-owner', displayName: 'Owner', createdAt: DateTime(2026, 1, 1)),
-        Profile.local(
-          id: 'local-kids',
-          displayName: 'Kids',
-          pinHash: computePinHash('1234'),
-          createdAt: DateTime(2026, 1, 2),
-        ),
+        kids,
       ],
       connections: const [],
       activeProfileId: 'local-owner',
     );
 
-    await _openTileMenu(tester, 'Kids');
-    await tester.tap(find.text(t.profiles.manage));
+    unawaited(
+      tester
+          .state<NavigatorState>(find.byType(Navigator).first)
+          .push(MaterialPageRoute<void>(builder: (_) => ProfileDetailScreen(profile: kids))),
+    );
     await _pumpBounded(tester);
 
     expect(find.byType(PinEntryDialog), findsNothing);
@@ -644,18 +694,18 @@ PlexAccountConnection _plexAccount(String accountLabel) {
   );
 }
 
-PlexHomeUser _homeUser(String uuid, String title) {
+PlexHomeUser _homeUser(String uuid, String title, {bool restricted = false, bool protected = false}) {
   return PlexHomeUser(
     id: 1,
     uuid: uuid,
     title: title,
     thumb: '',
-    hasPassword: false,
-    restricted: false,
+    hasPassword: protected,
+    restricted: restricted,
     updatedAt: null,
     admin: false,
     guest: false,
-    protected: false,
+    protected: protected,
   );
 }
 

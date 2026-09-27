@@ -29,6 +29,7 @@ import 'add_local_profile_screen.dart';
 import 'pin_entry_dialog.dart';
 import 'profile_teardown.dart';
 import 'profile_detail_screen.dart';
+import 'who_is_watching.dart';
 
 /// Flat picker showing every [Profile] in the system — Plex Home users
 /// auto-surfaced from connected accounts, plus user-created locals.
@@ -84,24 +85,26 @@ class _ProfileSwitchScreenState extends State<ProfileSwitchScreen> with MountedS
       },
       child: Stack(
         children: [
-          FocusedScrollScaffold(
-            title: Text(t.screens.switchProfile),
-            automaticallyImplyLeading: !widget.requireSelection,
-            onBackPressed: widget.requireSelection ? () => unawaited(AppExitService.requestExit()) : null,
-            slivers: [
-              if (profiles.isEmpty)
-                SliverFillRemaining(
-                  child: loading
-                      ? const Center(child: CircularProgressIndicator())
-                      : EmptyStateWidget(
-                          message: t.messages.noProfilesAvailable,
-                          subtitle: t.messages.contactAdminForProfiles,
-                          icon: Symbols.person_off_rounded,
-                        ),
-                )
-              else
-                ..._buildSections(activeProvider, activeId),
-              if (!PlatformDetector.isAppleTV())
+          if (PlatformDetector.isAppleTV())
+            Scaffold(
+              body: profiles.isEmpty
+                  ? _emptyState(loading)
+                  : WhoIsWatching(
+                      profiles: profiles,
+                      avatarUrlFor: activeProvider.avatarUrlFor,
+                      onPick: _switching ? null : (profile) => _pick(profile, activeId),
+                    ),
+            )
+          else
+            FocusedScrollScaffold(
+              title: Text(t.screens.switchProfile),
+              automaticallyImplyLeading: !widget.requireSelection,
+              onBackPressed: widget.requireSelection ? () => unawaited(AppExitService.requestExit()) : null,
+              slivers: [
+                if (profiles.isEmpty)
+                  SliverFillRemaining(child: _emptyState(loading))
+                else
+                  ..._buildSections(activeProvider, activeId),
                 SliverPadding(
                   padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
                   sliver: SliverToBoxAdapter(
@@ -119,12 +122,30 @@ class _ProfileSwitchScreenState extends State<ProfileSwitchScreen> with MountedS
                     ),
                   ),
                 ),
-            ],
-          ),
+              ],
+            ),
           if (_switching) const ProfileSwitchingOverlay(),
         ],
       ),
     );
+  }
+
+  Widget _emptyState(bool loading) {
+    return loading
+        ? const Center(child: CircularProgressIndicator())
+        : EmptyStateWidget(
+            message: t.messages.noProfilesAvailable,
+            subtitle: t.messages.contactAdminForProfiles,
+            icon: Symbols.person_off_rounded,
+          );
+  }
+
+  void _pick(Profile profile, String? activeId) {
+    if (profile.id == activeId && !widget.requireSelection) {
+      unawaited(Navigator.of(context).maybePop());
+    } else {
+      unawaited(_switchTo(profile));
+    }
   }
 
   FocusNode _profileFocusNode(Profile profile) {

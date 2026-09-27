@@ -905,6 +905,7 @@
   },
   "profiles": {
     "addPlezyProfile": "Add Plezy profile",
+    "whosWatching": "Who's watching?",
     "switchingProfile": "Switching profile…",
     "deleteThisProfileTitle": "Delete this profile?",
     "deleteThisProfileMessage": "Remove ${displayName}. Connections aren't affected.",
