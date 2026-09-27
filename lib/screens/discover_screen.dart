@@ -1084,8 +1084,8 @@ class _DiscoverScreenState extends State<DiscoverScreen>
   Widget _buildTvContent(BuildContext context) {
     final svc = SettingsService.instance;
     final hideSpoilers = svc.read(SettingsService.hideSpoilers);
-    final showServerNameOnHubs = svc.read(SettingsService.showServerNameOnHubs);
-    final hubsSpanMultipleServers = _hubsSpanMultipleServers();
+    final showServerName =
+        !PlatformDetector.isAppleTV() && (svc.read(SettingsService.showServerNameOnHubs) || _hubsSpanMultipleServers());
     final browseHubs = _tvBrowseHubs;
 
     return TvSpotlightScaffold(
@@ -1118,7 +1118,7 @@ class _DiscoverScreenState extends State<DiscoverScreen>
               left: 0,
               right: 0,
               bottom: 0,
-              child: _cachedTvBrowseRail(browseHubs, showServerName: showServerNameOnHubs || hubsSpanMultipleServers),
+              child: _cachedTvBrowseRail(browseHubs, showServerName: showServerName),
             ),
           TvToolbarOverlay(child: _buildOverlaidAppBar()),
           if (_switchingProfile) const ProfileSwitchingOverlay(),
