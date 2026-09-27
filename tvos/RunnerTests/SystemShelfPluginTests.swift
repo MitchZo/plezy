@@ -149,12 +149,35 @@ private final class SystemShelfSyncHarness {
     )
   }
 
+  private(set) var storedSourceTokens: [String: [String: String]] = [:]
+
+  func updateSources(generation: Int64, ownerId: String, servers: [[String: Any]]) -> Bool {
+    SystemShelfPlugin.updateSources(
+      envelope: envelope(generation: generation, ownerId: ownerId),
+      rawServers: servers,
+      maxItems: nil,
+      sectionTitle: nil,
+      state: &state,
+      defaults: defaults,
+      storeTokens: { [unowned self] owner, tokens in
+        storedSourceTokens = [owner: tokens]
+        return true
+      },
+      notifyChange: { [unowned self] in
+        notificationCount += 1
+      }
+    )
+  }
+
   func clear(generation: Int64, ownerId: String = "profile-a") -> Bool {
     SystemShelfPlugin.clearCache(
       envelope: envelope(generation: generation, ownerId: ownerId),
       state: &state,
       defaults: defaults,
       artworkRoot: root,
+      clearSourceTokens: { [unowned self] in
+        storedSourceTokens.removeAll()
+      },
       notifyChange: { [unowned self] in
         notificationCount += 1
       }
@@ -299,6 +322,32 @@ final class SystemShelfPluginTests: XCTestCase {
     XCTAssertNil(harness.defaults.data(forKey: SystemShelfPlugin.cacheDataKey))
     XCTAssertFalse(FileManager.default.fileExists(atPath: harness.root.path))
     XCTAssertEqual(harness.notificationCount, 3)
+  }
+
+  func testProfileSwitchLeavesTheShelfOnlyTheNewUsersTokens() throws {
+    let harness = try SystemShelfSyncHarness()
+    defer { harness.cleanup() }
+    func servers(token: String) -> [[String: Any]] {
+      ["srv-own", "srv-friend"].map {
+        ["serverId": $0, "kind": "plex", "name": $0, "baseUrl": "https://\($0).test", "token": "\(token)-\($0)"]
+      }
+    }
+
+    XCTAssertTrue(harness.updateSources(generation: 1, ownerId: "admin", servers: servers(token: "admin")))
+    XCTAssertTrue(harness.clear(generation: 2, ownerId: "admin"))
+    XCTAssertNil(harness.defaults.data(forKey: SystemShelfPlugin.sourcesKey))
+    XCTAssertTrue(harness.storedSourceTokens.isEmpty)
+
+    XCTAssertTrue(harness.updateSources(generation: 3, ownerId: "kid", servers: servers(token: "kid")))
+    XCTAssertFalse(harness.updateSources(generation: 1, ownerId: "admin", servers: servers(token: "admin")))
+
+    let payload = try XCTUnwrap(harness.defaults.data(forKey: SystemShelfPlugin.sourcesKey))
+    let sources = try XCTUnwrap(
+      ShelfSourceStore.resolve(payloadData: payload, tokensByServerId: harness.storedSourceTokens["kid"] ?? [:])
+    )
+    XCTAssertEqual(sources.ownerId, "kid")
+    XCTAssertEqual(sources.servers.map(\.token), ["kid-srv-own", "kid-srv-friend"])
+    XCTAssertEqual(Array(harness.storedSourceTokens.keys), ["kid"])
   }
 
   func testSyncPersistsLocalizedSectionTitleWithEnglishFallback() throws {
