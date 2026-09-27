@@ -1204,7 +1204,9 @@ class _MainScreenState extends State<MainScreen>
     final settingsService = await SettingsService.getInstance();
     if (!mounted) return;
 
-    if (!context.read<ActiveProfileProvider>().requiresSelectionOnOpen(settingsService)) return;
+    if (!context.read<ActiveProfileProvider>().requiresSelectionOnOpen(settingsService, opening: AppOpening.resume)) {
+      return;
+    }
 
     await _pushProfileSelection();
   }

@@ -19,6 +19,7 @@ import 'package:plezy/profiles/profile_connection.dart';
 import 'package:plezy/profiles/profile_connection_registry.dart';
 import 'package:plezy/profiles/profile_registry.dart';
 import 'package:plezy/screens/profile/pin_entry_dialog.dart';
+import 'package:plezy/screens/profile/pin_status_row.dart';
 import 'package:plezy/screens/profile/profile_detail_screen.dart';
 import 'package:plezy/screens/profile/profile_switch_screen.dart';
 import 'package:plezy/services/storage_service.dart';
@@ -446,6 +447,84 @@ void main() {
     await tester.tap(find.text(t.common.cancel));
     await _pumpBounded(tester);
     expect(find.text('Kids'), findsOneWidget);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump(const Duration(milliseconds: 100));
+  });
+
+  testWidgets('offers adding a local profile off Apple TV', (tester) async {
+    await _pumpPicker(
+      tester,
+      profiles: [Profile.local(id: 'local-owner', displayName: 'Owner', createdAt: DateTime(2026, 1, 1))],
+      connections: const [],
+    );
+
+    expect(find.text(t.profiles.addPlezyProfile), findsOneWidget);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump();
+  });
+
+  testWidgets('on Apple TV lists only the Plex Home users and offers no local profile', (tester) async {
+    TvDetectionService.debugSetAppleTVOverride(true);
+    PlatformDetector.debugSetIsDesktopOSOverride(false);
+    addTearDown(() {
+      TvDetectionService.debugSetAppleTVOverride(null);
+      PlatformDetector.debugSetIsDesktopOSOverride(null);
+    });
+
+    await _pumpPicker(
+      tester,
+      profiles: [Profile.local(id: 'local-owner', displayName: 'Owner', createdAt: DateTime(2026, 1, 1))],
+      connections: [_plexAccount('Household')],
+      homeUsers: [_homeUser('aaaaaaaaaaaaaaaa', 'Parent'), _homeUser('bbbbbbbbbbbbbbbb', 'Kid')],
+    );
+
+    expect(find.text('Parent'), findsOneWidget);
+    expect(find.text('Kid'), findsOneWidget);
+    expect(find.text('Owner'), findsNothing);
+    expect(find.text(t.profiles.addPlezyProfile), findsNothing);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump();
+  });
+
+  testWidgets('on Apple TV a PIN-protected local profile asks for no PIN and shows no PIN settings', (tester) async {
+    TvDetectionService.debugSetAppleTVOverride(true);
+    PlatformDetector.debugSetIsDesktopOSOverride(false);
+    addTearDown(() {
+      TvDetectionService.debugSetAppleTVOverride(null);
+      PlatformDetector.debugSetIsDesktopOSOverride(null);
+    });
+
+    await _pumpPicker(
+      tester,
+      profiles: [
+        Profile.local(id: 'local-owner', displayName: 'Owner', createdAt: DateTime(2026, 1, 1)),
+        Profile.local(
+          id: 'local-kids',
+          displayName: 'Kids',
+          pinHash: computePinHash('1234'),
+          createdAt: DateTime(2026, 1, 2),
+        ),
+      ],
+      connections: const [],
+      activeProfileId: 'local-owner',
+    );
+
+    await _openTileMenu(tester, 'Kids');
+    await tester.tap(find.text(t.profiles.manage));
+    await _pumpBounded(tester);
+
+    expect(find.byType(PinEntryDialog), findsNothing);
+    expect(find.byType(ProfileDetailScreen), findsOneWidget);
+    expect(find.text(t.profiles.pinProtectionLabel), findsNothing);
+    expect(find.text(t.profiles.setPin), findsNothing);
+    expect(find.byType(PinStatusRow), findsNothing);
+
+    tester.state<NavigatorState>(find.byType(Navigator).first).pop();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
 
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pump(const Duration(milliseconds: 100));

@@ -1,6 +1,7 @@
 import '../connection/connection.dart';
 import '../models/plex/plex_home_user.dart';
 import '../services/storage_service.dart';
+import '../utils/platform_detector.dart';
 import 'profile.dart';
 import 'profile_connection.dart';
 
@@ -36,7 +37,12 @@ List<Profile> mergeLocalWithPlexHome({
   required Map<String, Connection> connectionsById,
   StorageService? storage,
 }) {
-  final out = <Profile>[for (final local in locals) _withLatestStoredLastUsed(local, storage)];
+  final appleTv = PlatformDetector.isAppleTV();
+  final keepLocals = !appleTv || !connectionsById.values.any((c) => c is PlexAccountConnection);
+  final out = <Profile>[
+    if (keepLocals)
+      for (final local in locals) _withLatestStoredLastUsed(appleTv ? _withoutPin(local) : local, storage),
+  ];
   for (final entry in plexHomeByConnectionId.entries) {
     final connectionId = entry.key;
     if (!connectionsById.containsKey(connectionId)) continue;
@@ -69,6 +75,11 @@ List<Profile> sortProfilesByLastUsed(List<Profile> profiles) {
   });
   return [for (final entry in indexed) entry.$2];
 }
+
+Profile _withoutPin(Profile profile) => switch (profile) {
+  LocalProfile(pinHash: _?) && final local => local.copyWith(pinHash: null),
+  _ => profile,
+};
 
 Profile _withLatestStoredLastUsed(Profile profile, StorageService? storage) {
   final storedLastUsed = storage?.getProfileLastUsed(profile.id);
