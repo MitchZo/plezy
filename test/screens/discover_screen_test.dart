@@ -751,6 +751,77 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
+  group('Apple TV home rows across servers', () {
+    const serverNames = {'server_1': 'Alpha', 'server_2': 'Beta', 'server_3': 'Gamma'};
+
+    MediaItem movie(String id, String serverId) => testMediaItem(
+      id: id,
+      backend: MediaBackend.plex,
+      kind: MediaKind.movie,
+      title: 'Movie $id',
+      serverId: serverId,
+      serverName: serverNames[serverId],
+    );
+
+    MediaHub row(String identifier, String title, String serverId) => MediaHub(
+      id: '$identifier-$serverId',
+      identifier: identifier,
+      title: title,
+      type: 'movie',
+      items: [movie('$identifier-$serverId', serverId)],
+      size: 1,
+      serverId: serverId,
+      serverName: serverNames[serverId],
+    );
+
+    List<MediaServerClient> threeServers() => [
+      _FakeMediaServerClient(
+        serverIdValue: 'server_1',
+        serverNameValue: 'Alpha',
+        hubs: [row('home.movies.recent', 'Recently Added in Movies', 'server_1')],
+        continueWatching: [movie('resume', 'server_1')],
+      ),
+      _FakeMediaServerClient(
+        serverIdValue: 'server_2',
+        serverNameValue: 'Beta',
+        hubs: [
+          row('home.movies.recent', 'Recently Added in Movies', 'server_2'),
+          row('home.television.recent', 'Recently Added in TV Shows', 'server_2'),
+        ],
+      ),
+      _FakeMediaServerClient(
+        serverIdValue: 'server_3',
+        serverNameValue: 'Gamma',
+        hubs: [row('home.movies.recent', 'Recently Added in Movies', 'server_3')],
+      ),
+    ];
+
+    testWidgets('Continue Watching leads, then one row per hub', (tester) async {
+      await _pumpDiscoverShell(tester, isTv: true, clients: threeServers());
+
+      final rail = tester.widget<TvBrowseRail>(find.byType(TvBrowseRail));
+      expect(rail.hubs.map((hub) => hub.title), [
+        t.discover.continueWatching,
+        'Recently Added in Movies',
+        'Recently Added in TV Shows',
+      ]);
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('no server name is rendered on any row, even with the label setting on', (tester) async {
+      final settings = await SettingsService.getInstance();
+      await settings.write(SettingsService.showServerNameOnHubs, true);
+
+      await _pumpDiscoverShell(tester, isTv: true, clients: threeServers());
+
+      expect(find.byType(TvBrowseRail), findsOneWidget);
+      for (final name in serverNames.values) {
+        expect(find.textContaining(name), findsNothing, reason: '$name is a server label');
+      }
+      await tester.pumpWidget(const SizedBox());
+    });
+  });
+
   testWidgets('a pending TV rail focus is dropped once the user has moved to the sidebar', (tester) async {
     // The first load arms "focus the rail when it has hubs"; an empty-items
     // hub keeps it armed because the rail has nothing to render yet. Items
@@ -973,7 +1044,7 @@ Future<_GatedDiscover> _pumpGatedDiscover(WidgetTester tester) async {
 
 /// Mounts [DiscoverScreen] in the smallest graph both layout branches need, so
 /// one test can compare the TV and non-TV chrome without rebuilding it twice.
-Future<void> _pumpDiscoverShell(WidgetTester tester, {required bool isTv}) async {
+Future<void> _pumpDiscoverShell(WidgetTester tester, {required bool isTv, List<MediaServerClient>? clients}) async {
   TvDetectionService.debugSetAppleTVOverride(isTv);
   await SettingsService.getInstance();
   tester.view.devicePixelRatio = 1.0;
@@ -983,8 +1054,10 @@ Future<void> _pumpDiscoverShell(WidgetTester tester, {required bool isTv}) async
     tester.view.resetPhysicalSize();
   });
 
-  final client = _FakeMediaServerClient(hubs: const []);
-  final manager = MultiServerManager()..debugRegisterClientForTesting(client);
+  final manager = MultiServerManager();
+  for (final client in clients ?? [_FakeMediaServerClient(hubs: const [])]) {
+    manager.debugRegisterClientForTesting(client);
+  }
   final multiServerProvider = testMultiServerProvider(manager);
   final hiddenLibrariesProvider = HiddenLibrariesProvider();
   final librariesProvider = LibrariesProvider();
@@ -1067,14 +1140,21 @@ Future<void> _pumpDiscoverShell(WidgetTester tester, {required bool isTv}) async
 class _FakeMediaServerClient implements MediaServerClient {
   final List<MediaHub> hubs;
   List<MediaItem> continueWatching;
+  final String serverIdValue;
+  final String serverNameValue;
 
-  _FakeMediaServerClient({required this.hubs, this.continueWatching = const []});
+  _FakeMediaServerClient({
+    required this.hubs,
+    this.continueWatching = const [],
+    this.serverIdValue = 'server_1',
+    this.serverNameValue = 'Server',
+  });
 
   @override
-  ServerId get serverId => ServerId('server_1');
+  ServerId get serverId => ServerId(serverIdValue);
 
   @override
-  String? get serverName => 'Server';
+  String? get serverName => serverNameValue;
 
   @override
   MediaBackend get backend => MediaBackend.plex;

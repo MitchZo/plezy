@@ -20,6 +20,8 @@ import '../utils/global_key_utils.dart';
 import '../utils/media_hub_ordering.dart';
 import '../utils/watch_state_notifier.dart';
 import '../utils/library_content_notifier.dart';
+import '../utils/external_ids.dart';
+import '../utils/platform_detector.dart';
 import '../utils/refresh_pacer.dart';
 import 'hidden_libraries_provider.dart';
 import 'libraries_provider.dart';
@@ -222,6 +224,9 @@ class DiscoverProvider extends ChangeNotifier with DisposableChangeNotifierMixin
 
   List<MediaItem> _onDeck = [];
   List<MediaHub> _hubs = [];
+  List<MediaHub> _rows = [];
+  Map<String, ExternalIds> _hubIdentities = const {};
+  Set<String> _rowsReachableServerIds = const {};
   bool _hasMoreContinueWatching = false;
   DiscoverLoadState _onDeckState = DiscoverLoadState.initial;
   DiscoverLoadState _hubsState = DiscoverLoadState.initial;
@@ -258,7 +263,7 @@ class DiscoverProvider extends ChangeNotifier with DisposableChangeNotifierMixin
   List<MediaItem>? _pendingSystemShelfItems;
 
   List<MediaItem> get onDeck => _onDeck;
-  List<MediaHub> get hubs => _hubs;
+  List<MediaHub> get hubs => _rows;
   bool get hasMoreContinueWatching => _hasMoreContinueWatching;
 
   /// Raw load failure (unlocalized); the screen wraps it for display.
@@ -286,7 +291,12 @@ class DiscoverProvider extends ChangeNotifier with DisposableChangeNotifierMixin
   /// Once a full pass has loaded, only the genuinely new servers are fetched
   /// and merged in; already-loaded servers are not refetched.
   Future<void> syncToOnlineServers(Set<String> onlineServerIds) {
-    if (isDisposed || onlineServerIds.isEmpty || isProfileBinding()) return Future<void>.value();
+    if (isDisposed) return Future<void>.value();
+    if (PlatformDetector.isAppleTV() && !setEquals(_rowsReachableServerIds, _multiServer.onlineServerIds.toSet())) {
+      _deriveRows();
+      safeNotifyListeners();
+    }
+    if (onlineServerIds.isEmpty || isProfileBinding()) return Future<void>.value();
     if (_onDeckState == DiscoverLoadState.loaded &&
         _hubsState == DiscoverLoadState.loaded &&
         _fullyLoadedServerIds.containsAll(onlineServerIds)) {
@@ -521,6 +531,8 @@ class DiscoverProvider extends ChangeNotifier with DisposableChangeNotifierMixin
 
       final filteredHubs = _filterDiscoverHubs(fetchedHubs.hubs);
       sortMediaHubsByLibraryOrder(filteredHubs, _libraries.libraries);
+      await _resolveHubIdentities(filteredHubs);
+      if (isDisposed) return;
 
       appLogger.d('DiscoverProvider: ${_onDeck.length} on-deck items, ${filteredHubs.length} hubs');
       _replaceHubs(filteredHubs);
@@ -664,9 +676,12 @@ class DiscoverProvider extends ChangeNotifier with DisposableChangeNotifierMixin
 
       if (freshHubs != null) {
         final succeededHubIds = freshHubs.succeededServerIds;
+        final freshDiscoverHubs = _filterDiscoverHubs(freshHubs.hubs);
+        await _resolveHubIdentities([..._hubs, ...freshDiscoverHubs]);
+        if (isDisposed) return;
         final mergedHubs = [
           ..._hubs.where((hub) => hub.serverId == null || !succeededHubIds.contains(hub.serverId)),
-          ..._filterDiscoverHubs(freshHubs.hubs),
+          ...freshDiscoverHubs,
         ];
         sortMediaHubsByLibraryOrder(mergedHubs, _libraries.libraries);
         _replaceHubs(mergedHubs);
@@ -897,7 +912,22 @@ class DiscoverProvider extends ChangeNotifier with DisposableChangeNotifierMixin
 
   void _replaceHubs(List<MediaHub> hubs) {
     _hubs = hubs;
+    _deriveRows();
     ++_commitRevision;
+  }
+
+  void _deriveRows() {
+    if (!PlatformDetector.isAppleTV()) {
+      _rows = _hubs;
+      return;
+    }
+    _rowsReachableServerIds = _multiServer.onlineServerIds.toSet();
+    _rows = mergeHubRows(_hubs, reachableServerIds: _rowsReachableServerIds, externalIds: _hubIdentities);
+  }
+
+  Future<void> _resolveHubIdentities(List<MediaHub> hubs) async {
+    if (!PlatformDetector.isAppleTV()) return;
+    _hubIdentities = await _multiServer.aggregationService.hubRowIdentities(hubs, known: _hubIdentities);
   }
 
   // --- Event reactions -----------------------------------------------------
