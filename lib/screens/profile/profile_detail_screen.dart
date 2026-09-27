@@ -18,6 +18,7 @@ import '../../profiles/profile_connection.dart';
 import '../../profiles/profile_connection_registry.dart';
 import '../../profiles/profile_merge.dart';
 import '../../profiles/profile_registry.dart';
+import '../../utils/platform_detector.dart';
 import '../../utils/snackbar_helper.dart';
 import '../../focus/focusable_button.dart';
 import '../../widgets/app_icon.dart';
@@ -304,27 +305,29 @@ class _ProfileDetailScreenState extends State<ProfileDetailScreen> with Controll
                   _profile.displayName,
                   style: theme.textTheme.bodyLarge?.copyWith(color: theme.colorScheme.onSurfaceVariant),
                 ),
-              const SizedBox(height: 24),
-              Text(t.profiles.pinProtectionLabel, style: theme.textTheme.labelLarge),
-              const SizedBox(height: 8),
-              if (!isLocal)
-                Text(
-                  _profile.plexProtected ? t.profiles.pinManagedByPlex : t.profiles.noPinSetEditOnPlex,
-                  style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant),
-                )
-              else if (_profile.pinHash == null)
-                FocusableButton(
-                  focusNode: _setPinFocusNode,
-                  useBackgroundFocus: true,
-                  onPressed: _setPin,
-                  child: OutlinedButton.icon(
+              if (!isLocal || !PlatformDetector.isAppleTV()) ...[
+                const SizedBox(height: 24),
+                Text(t.profiles.pinProtectionLabel, style: theme.textTheme.labelLarge),
+                const SizedBox(height: 8),
+                if (!isLocal)
+                  Text(
+                    _profile.plexProtected ? t.profiles.pinManagedByPlex : t.profiles.noPinSetEditOnPlex,
+                    style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant),
+                  )
+                else if (_profile.pinHash == null)
+                  FocusableButton(
+                    focusNode: _setPinFocusNode,
+                    useBackgroundFocus: true,
                     onPressed: _setPin,
-                    icon: const AppIcon(Symbols.lock_outline_rounded, fill: 1),
-                    label: Text(t.profiles.setPin),
-                  ),
-                )
-              else
-                PinStatusRow(onChange: _setPin, onRemove: _clearPin, changeFocusNode: _changePinFocusNode),
+                    child: OutlinedButton.icon(
+                      onPressed: _setPin,
+                      icon: const AppIcon(Symbols.lock_outline_rounded, fill: 1),
+                      label: Text(t.profiles.setPin),
+                    ),
+                  )
+                else
+                  PinStatusRow(onChange: _setPin, onRemove: _clearPin, changeFocusNode: _changePinFocusNode),
+              ],
               const SizedBox(height: 32),
               Row(
                 children: [

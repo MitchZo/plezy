@@ -17,6 +17,7 @@ import '../../profiles/profile_connection.dart';
 import '../../profiles/profile_merge.dart';
 import '../../services/app_exit_service.dart';
 import '../../theme/mono_tokens.dart';
+import '../../utils/platform_detector.dart';
 import '../../widgets/app_icon.dart';
 import '../../widgets/app_menu.dart';
 import '../../widgets/backend_badge.dart';
@@ -100,23 +101,24 @@ class _ProfileSwitchScreenState extends State<ProfileSwitchScreen> with MountedS
                 )
               else
                 ..._buildSections(activeProvider, activeId),
-              SliverPadding(
-                padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
-                sliver: SliverToBoxAdapter(
-                  child: FocusableWrapper(
-                    disableScale: true,
-                    borderRadius: 100,
-                    useBackgroundFocus: true,
-                    descendantsAreFocusable: false,
-                    onSelect: _switching ? null : _addLocalProfile,
-                    child: OutlinedButton.icon(
-                      onPressed: _switching ? null : _addLocalProfile,
-                      icon: const AppIcon(Symbols.person_add_rounded, fill: 1),
-                      label: Text(t.profiles.addPlezyProfile),
+              if (!PlatformDetector.isAppleTV())
+                SliverPadding(
+                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
+                  sliver: SliverToBoxAdapter(
+                    child: FocusableWrapper(
+                      disableScale: true,
+                      borderRadius: 100,
+                      useBackgroundFocus: true,
+                      descendantsAreFocusable: false,
+                      onSelect: _switching ? null : _addLocalProfile,
+                      child: OutlinedButton.icon(
+                        onPressed: _switching ? null : _addLocalProfile,
+                        icon: const AppIcon(Symbols.person_add_rounded, fill: 1),
+                        label: Text(t.profiles.addPlezyProfile),
+                      ),
                     ),
                   ),
                 ),
-              ),
             ],
           ),
           if (_switching) const ProfileSwitchingOverlay(),
