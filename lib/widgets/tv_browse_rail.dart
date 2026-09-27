@@ -365,6 +365,8 @@ class TvBrowseRail extends StatefulWidget {
   /// itself, so sidebar flips never rebuild the rail — only the bleed layer.
   final double? backgroundBleedLeft;
 
+  final bool fillHeight;
+
   const TvBrowseRail({
     super.key,
     required this.hubs,
@@ -395,6 +397,7 @@ class TvBrowseRail extends StatefulWidget {
     this.widePosterScaleForHub,
     this.showTitleImpliedForHub,
     this.backgroundBleedLeft,
+    this.fillHeight = false,
   });
 
   @override
@@ -1188,19 +1191,23 @@ class TvBrowseRailState extends State<TvBrowseRail> with TickerProviderStateMixi
           for (final height in sectionHeights) {
             if (height > viewportSectionHeight) viewportSectionHeight = height;
           }
-          final viewportHeight = TvBrowseRailLayout.viewportHeightFor(
-            hubCount: widget.hubs.length,
-            scale: scale,
-            sectionHeight: viewportSectionHeight,
-          );
-          final bottomPadding = (viewportHeight - sectionHeights.last).clamp(0.0, double.infinity).toDouble();
+          final fillHeight = widget.fillHeight && constraints.hasBoundedHeight;
+          final railPadding =
+              TvBrowseRailLayout.railTopPaddingForScale(scale) + TvBrowseRailLayout.railBottomPaddingForScale(scale);
+          final viewportHeight = fillHeight
+              ? math.max(0.0, constraints.maxHeight - railPadding)
+              : TvBrowseRailLayout.viewportHeightFor(
+                  hubCount: widget.hubs.length,
+                  scale: scale,
+                  sectionHeight: viewportSectionHeight,
+                );
+          final bottomPadding = fillHeight
+              ? 0.0
+              : (viewportHeight - sectionHeights.last).clamp(0.0, double.infinity).toDouble();
           _sectionMaxScrollExtent = (nextOffset + bottomPadding - viewportHeight)
               .clamp(0.0, double.infinity)
               .toDouble();
-          final totalHeight =
-              TvBrowseRailLayout.railTopPaddingForScale(scale) +
-              viewportHeight +
-              TvBrowseRailLayout.railBottomPaddingForScale(scale);
+          final totalHeight = railPadding + viewportHeight;
           return Focus(
             focusNode: _focusNode,
             onKeyEvent: _handleKeyEvent,
@@ -1212,17 +1219,18 @@ class TvBrowseRailState extends State<TvBrowseRail> with TickerProviderStateMixi
                 child: Stack(
                   clipBehavior: Clip.none,
                   children: [
-                    _RailBleedPositioned(
-                      width: width,
-                      targetBleedLeft: widget.backgroundBleedLeft,
-                      child: RasterizedGradient(
-                        gradient: LinearGradient(
-                          begin: Alignment.topCenter,
-                          end: Alignment.bottomCenter,
-                          colors: [Colors.transparent, theme.scaffoldBackgroundColor.withValues(alpha: 0.7)],
+                    if (!fillHeight)
+                      _RailBleedPositioned(
+                        width: width,
+                        targetBleedLeft: widget.backgroundBleedLeft,
+                        child: RasterizedGradient(
+                          gradient: LinearGradient(
+                            begin: Alignment.topCenter,
+                            end: Alignment.bottomCenter,
+                            colors: [Colors.transparent, theme.scaffoldBackgroundColor.withValues(alpha: 0.7)],
+                          ),
                         ),
                       ),
-                    ),
                     Padding(
                       padding: .fromLTRB(
                         horizontalInset,
@@ -1268,22 +1276,23 @@ class TvBrowseRailState extends State<TvBrowseRail> with TickerProviderStateMixi
                     // saveLayer alive every frame (see AnimatedDimScrim).
                     // Bled under the side nav like the background gradient,
                     // so its edge doesn't seam against the nav.
-                    _RailBleedPositioned(
-                      width: width,
-                      targetBleedLeft: widget.backgroundBleedLeft,
-                      child: ListenableSelector<bool>(
-                        listenable: _focusModel,
-                        selector: () => _focusModel.railHasFocus,
-                        builder: (context, railHasFocus, _) => AnimatedDimScrim(
-                          dimmed: !railHasFocus,
-                          color: theme.scaffoldBackgroundColor,
-                          alpha: _unfocusedRailDimAlpha,
-                          // The band's top edge cuts across the spotlight
-                          // artwork; ramp the dim in instead.
-                          fadeTop: 36 * scale,
+                    if (!fillHeight)
+                      _RailBleedPositioned(
+                        width: width,
+                        targetBleedLeft: widget.backgroundBleedLeft,
+                        child: ListenableSelector<bool>(
+                          listenable: _focusModel,
+                          selector: () => _focusModel.railHasFocus,
+                          builder: (context, railHasFocus, _) => AnimatedDimScrim(
+                            dimmed: !railHasFocus,
+                            color: theme.scaffoldBackgroundColor,
+                            alpha: _unfocusedRailDimAlpha,
+                            // The band's top edge cuts across the spotlight
+                            // artwork; ramp the dim in instead.
+                            fadeTop: 36 * scale,
+                          ),
                         ),
                       ),
-                    ),
                   ],
                 ),
               ),
