@@ -26,6 +26,7 @@ import 'package:plezy/services/multi_server_manager.dart';
 import 'package:plezy/services/plex_api_cache.dart';
 import 'package:plezy/services/settings_service.dart';
 import 'package:plezy/utils/external_ids.dart';
+import 'package:plezy/utils/media_hub_ordering.dart';
 import 'package:plezy/utils/media_server_http_client.dart';
 import 'package:plezy/utils/platform_detector.dart';
 
@@ -970,17 +971,21 @@ void main() {
     });
 
     group('Continue Watching across two servers', () {
-      Map<String, Object?> sharedMovie(String ratingKey, {required int lastViewedAt, int? viewOffset, int? viewCount}) =>
-          {
-            'ratingKey': ratingKey,
-            'type': 'movie',
-            'title': 'Shared Movie',
-            'guid': 'plex://movie/shared-movie',
-            'duration': 10000,
-            'lastViewedAt': lastViewedAt,
-            'viewOffset': ?viewOffset,
-            'viewCount': ?viewCount,
-          };
+      Map<String, Object?> sharedMovie(
+        String ratingKey, {
+        required int lastViewedAt,
+        int? viewOffset,
+        int? viewCount,
+      }) => {
+        'ratingKey': ratingKey,
+        'type': 'movie',
+        'title': 'Shared Movie',
+        'guid': 'plex://movie/shared-movie',
+        'duration': 10000,
+        'lastViewedAt': lastViewedAt,
+        'viewOffset': ?viewOffset,
+        'viewCount': ?viewCount,
+      };
 
       void registerSharedMovie({int? viewOffsetOnFirst, int? viewOffsetOnSecond, int? viewCountOnSecond}) {
         registerContinueWatchingPlex([
@@ -1049,6 +1054,197 @@ void main() {
         expect(result.items.map((item) => item.globalKey), ['plex-1:movie-a']);
         expect(result.items.single.viewOffsetMs, 1000);
         expect(result.items.single.isWatched, isFalse);
+      });
+    });
+
+    group('home rows merged across servers on Apple TV', () {
+      setUp(() => TvDetectionService.debugSetAppleTVOverride(true));
+      tearDown(() => TvDetectionService.debugSetAppleTVOverride(null));
+
+      Map<String, Object?> movie(String ratingKey, String title, {required int addedAt, String? guid}) => {
+        'ratingKey': ratingKey,
+        'type': 'movie',
+        'title': title,
+        'guid': ?guid,
+        'addedAt': addedAt,
+        'librarySectionID': 1,
+      };
+
+      Map<String, Object?> show(String ratingKey, String title, {required int addedAt}) => {
+        'ratingKey': ratingKey,
+        'type': 'show',
+        'title': title,
+        'addedAt': addedAt,
+        'librarySectionID': 2,
+      };
+
+      Map<String, Object?> hub(String identifier, String title, List<Map<String, Object?>> rows) => {
+        'key': '/hubs/$identifier',
+        'title': title,
+        'type': 'mixed',
+        'hubIdentifier': identifier,
+        'size': rows.length,
+        'Metadata': rows,
+      };
+
+      Map<String, Object?> recentMovies(List<Map<String, Object?>> rows) =>
+          hub('home.movies.recent', 'Recently Added in Movies', rows);
+
+      void registerHomePlex(
+        String serverId,
+        List<Map<String, Object?>> hubs, {
+        Map<String, List<String>> guidsByRatingKey = const {},
+      }) {
+        final client = testPlexClient(
+          serverId: ServerId(serverId),
+          serverName: 'Server $serverId',
+          handler: (req) async {
+            if (req.url.path == '/library/sections') {
+              return _json({
+                'MediaContainer': {
+                  'Directory': [
+                    {'key': '1', 'type': 'movie', 'title': 'Movies'},
+                    {'key': '2', 'type': 'show', 'title': 'TV Shows'},
+                  ],
+                },
+              });
+            }
+            if (req.url.path == '/hubs') {
+              return _json({
+                'MediaContainer': {'Hub': hubs},
+              });
+            }
+            final guids = guidsByRatingKey[req.url.pathSegments.last];
+            if (req.url.path.startsWith('/library/metadata/') && guids != null) {
+              return _json({
+                'MediaContainer': {
+                  'Metadata': [
+                    {
+                      'ratingKey': req.url.pathSegments.last,
+                      'Guid': [
+                        for (final id in guids) {'id': id},
+                      ],
+                    },
+                  ],
+                },
+              });
+            }
+            return http.Response('unexpected request', 500);
+          },
+        );
+        addTearDown(client.close);
+        manager.debugRegisterClientForTesting(client);
+      }
+
+      Future<List<MediaHub>> homeRows({
+        Set<String>? reachableServerIds,
+        List<MediaLibrary> libraryOrder = const [],
+      }) async {
+        final fetched = await service.getHubsFromAllServers(includePlaybackHubs: false);
+        final hubs = List.of(fetched.hubs);
+        sortMediaHubsByLibraryOrder(hubs, libraryOrder);
+        return mergeHubRows(
+          hubs,
+          reachableServerIds: reachableServerIds ?? fetched.succeededServerIds,
+          externalIds: await service.hubRowIdentities(hubs),
+        );
+      }
+
+      test('three servers each with Recently Added in Movies produce a single row', () async {
+        for (final serverId in ['plex-1', 'plex-2', 'plex-3']) {
+          registerHomePlex(serverId, [
+            recentMovies([movie('$serverId-movie', 'Only on $serverId', addedAt: 100)]),
+          ]);
+        }
+
+        final rows = await homeRows();
+
+        expect(rows.map((row) => row.title), ['Recently Added in Movies']);
+        expect(rows.single.items.map((item) => item.title).toSet(), {
+          'Only on plex-1',
+          'Only on plex-2',
+          'Only on plex-3',
+        });
+      });
+
+      test('the same title added on two servers appears once, at its newest date', () async {
+        registerHomePlex('plex-1', [
+          recentMovies([
+            movie('a-shared', 'Shared Movie', addedAt: 100, guid: 'plex://movie/shared'),
+            movie('a-older', 'Older Movie', addedAt: 50),
+          ]),
+        ]);
+        registerHomePlex('plex-2', [
+          recentMovies([
+            movie('b-shared', 'Shared Movie', addedAt: 300, guid: 'plex://movie/shared'),
+            movie('b-middle', 'Middle Movie', addedAt: 200),
+          ]),
+        ]);
+
+        final rows = await homeRows();
+
+        expect(rows.single.items.map((item) => item.title), ['Shared Movie', 'Middle Movie', 'Older Movie']);
+      });
+
+      test('titles matched only by external id collapse to one card', () async {
+        registerHomePlex(
+          'plex-1',
+          [
+            recentMovies([movie('a-legacy', 'Legacy Movie', addedAt: 100)]),
+          ],
+          guidsByRatingKey: {
+            'a-legacy': ['imdb://tt0000001'],
+          },
+        );
+        registerHomePlex(
+          'plex-2',
+          [
+            recentMovies([movie('b-legacy', 'Legacy Movie', addedAt: 200)]),
+          ],
+          guidsByRatingKey: {
+            'b-legacy': ['imdb://tt0000001'],
+          },
+        );
+
+        final rows = await homeRows();
+
+        expect(rows.single.items.map((item) => item.title), ['Legacy Movie']);
+      });
+
+      test('a title whose only copy is on an unreachable server is absent until it returns', () async {
+        registerHomePlex('plex-1', [
+          recentMovies([movie('a-shared', 'Shared Movie', addedAt: 100, guid: 'plex://movie/shared')]),
+        ]);
+        registerHomePlex('plex-2', [
+          recentMovies([
+            movie('b-shared', 'Shared Movie', addedAt: 300, guid: 'plex://movie/shared'),
+            movie('b-only', 'Only On Two', addedAt: 200),
+          ]),
+        ]);
+
+        final offline = await homeRows(reachableServerIds: {'plex-1'});
+        final returned = await homeRows(reachableServerIds: {'plex-1', 'plex-2'});
+
+        expect(offline.single.items.map((item) => item.globalKey), ['plex-1:a-shared']);
+        expect(returned.single.items.map((item) => item.title), ['Shared Movie', 'Only On Two']);
+      });
+
+      test('merged rows follow the library order of their first member', () async {
+        for (final serverId in ['plex-1', 'plex-2']) {
+          registerHomePlex(serverId, [
+            recentMovies([movie('$serverId-movie', 'Movie on $serverId', addedAt: 100)]),
+            hub('home.television.recent', 'Recently Added in TV Shows', [
+              show('$serverId-show', 'Show on $serverId', addedAt: 100),
+            ]),
+          ]);
+        }
+        const tv = MediaLibrary(id: '2', backend: MediaBackend.plex, title: 'TV Shows', serverId: 'plex-1');
+        const movies = MediaLibrary(id: '1', backend: MediaBackend.plex, title: 'Movies', serverId: 'plex-1');
+
+        final rows = await homeRows(libraryOrder: [tv, movies]);
+
+        expect(rows.map((row) => row.title), ['Recently Added in TV Shows', 'Recently Added in Movies']);
+        expect(rows.map((row) => row.items.length), [2, 2]);
       });
     });
 

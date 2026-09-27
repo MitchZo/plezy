@@ -1,7 +1,42 @@
+import 'package:collection/collection.dart';
+
 import '../media/media_hub.dart';
 import '../media/ids.dart';
 import '../media/media_library.dart';
+import '../media/merged_item.dart';
+import 'external_ids.dart';
 import 'global_key_utils.dart';
+
+List<MediaHub> mergeHubRows(
+  List<MediaHub> hubs, {
+  required Set<String> reachableServerIds,
+  Map<String, ExternalIds> externalIds = const {},
+}) {
+  final groups = <String, List<MediaHub>>{};
+  for (final hub in hubs) {
+    groups.putIfAbsent(hub.identifier ?? hub.id, () => []).add(hub);
+  }
+  return [for (final members in groups.values) _mergeRow(members, reachableServerIds, externalIds)];
+}
+
+MediaHub _mergeRow(List<MediaHub> members, Set<String> reachableServerIds, Map<String, ExternalIds> externalIds) {
+  final copies = [
+    for (final hub in members)
+      for (final item in hub.items)
+        if (_isReachable(item.serverId ?? hub.serverId, reachableServerIds)) MediaCopy(item, reachable: true),
+  ];
+  final titles = mergeCopies(copies, externalIds: externalIds);
+  if (members.length > 1) {
+    mergeSort(titles, compare: (a, b) => _newestAddedAt(b).compareTo(_newestAddedAt(a)));
+  }
+  final items = [for (final title in titles) title.displayItem];
+  return members.first.copyWith(items: items, size: items.length);
+}
+
+bool _isReachable(String? serverId, Set<String> reachableServerIds) =>
+    serverId == null || reachableServerIds.contains(serverId);
+
+int _newestAddedAt(MergedItem title) => title.copies.map((copy) => copy.item.addedAt ?? 0).max;
 
 /// Sorts home hubs by the user's library order. Hubs without a known library
 /// stay after known-library hubs, preserving their relative server order.

@@ -21,6 +21,7 @@ import 'package:plezy/services/settings_service.dart';
 import 'package:plezy/utils/deletion_notifier.dart';
 import 'package:plezy/utils/watch_state_notifier.dart';
 import 'package:plezy/utils/library_content_notifier.dart';
+import 'package:plezy/utils/platform_detector.dart';
 
 import '../test_helpers/prefs.dart';
 import '../test_helpers/media_items.dart';
@@ -1403,6 +1404,86 @@ void main() {
       scoped.dispose();
       await settle();
       expect(aggregation.hubCalls, 1);
+    });
+  });
+
+  group('home rows on Apple TV', () {
+    setUp(() => TvDetectionService.debugSetAppleTVOverride(true));
+    tearDown(() => TvDetectionService.debugSetAppleTVOverride(null));
+
+    MediaHub recentMovies(String serverId, List<String> itemIds) => _hub(
+      'recent-$serverId',
+      identifier: 'home.movies.recent',
+      serverId: serverId,
+      items: [for (final id in itemIds) _item(id, kind: MediaKind.movie, serverId: serverId)],
+    );
+
+    void registerServer(String serverId, {bool online = true}) =>
+        manager.debugRegisterClientForTesting(_FakeClient(serverIdValue: serverId), online: online);
+
+    Future<void> setOnline(String serverId, bool online) async {
+      manager.updateServerStatus(ServerId(serverId), online);
+      await pumpEventQueue();
+    }
+
+    test('hubs sharing an identifier across three servers are one row', () async {
+      registerServer('server_2');
+      registerServer('server_3');
+      aggregation.hubsResult = () => [
+        recentMovies('server_1', ['one']),
+        recentMovies('server_2', ['two']),
+        recentMovies('server_3', ['three']),
+      ];
+
+      await provider.load();
+
+      expect(provider.hubs, hasLength(1));
+      expect(provider.hubs.single.items.map((item) => item.globalKey).toSet(), {
+        'server_1:one',
+        'server_2:two',
+        'server_3:three',
+      });
+    });
+
+    test('a title only on a server that drops leaves the row and returns with it, without a refetch', () async {
+      registerServer('server_2');
+      aggregation.hubSucceededServerIds = {'server_1', 'server_2'};
+      aggregation.onDeckSucceededServerIds = {'server_1', 'server_2'};
+      aggregation.hubsResult = () => [
+        recentMovies('server_1', ['one']),
+        recentMovies('server_2', ['two']),
+      ];
+      await provider.load();
+      final hubCallsAfterLoad = aggregation.hubCalls;
+      var notifications = 0;
+      provider.addListener(() => notifications++);
+
+      await setOnline('server_2', false);
+
+      expect(provider.hubs.single.items.map((item) => item.globalKey), ['server_1:one']);
+      expect(notifications, greaterThan(0));
+
+      await setOnline('server_2', true);
+
+      expect(provider.hubs.single.items.map((item) => item.globalKey).toSet(), {'server_1:one', 'server_2:two'});
+      expect(aggregation.hubCalls, hubCallsAfterLoad);
+    });
+
+    test('a server that comes online later merges into the existing row', () async {
+      registerServer('server_2', online: false);
+      aggregation.hubsResult = () => [
+        recentMovies('server_1', ['one']),
+      ];
+      await provider.load();
+
+      aggregation.hubsResult = () => [
+        recentMovies('server_2', ['two']),
+      ];
+      await setOnline('server_2', true);
+
+      expect(aggregation.lastHubsServerIds, {'server_2'});
+      expect(provider.hubs, hasLength(1));
+      expect(provider.hubs.single.items.map((item) => item.globalKey).toSet(), {'server_1:one', 'server_2:two'});
     });
   });
 }

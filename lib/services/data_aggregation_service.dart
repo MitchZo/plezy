@@ -318,6 +318,18 @@ class DataAggregationService {
     return [for (final title in merged) appleTv ? title.displayItem : title.preferred.item];
   }
 
+  Future<Map<String, ExternalIds>> hubRowIdentities(
+    List<MediaHub> hubs, {
+    Map<String, ExternalIds> known = const {},
+  }) async {
+    final missing = [
+      for (final item in itemsNeedingIdentity([for (final hub in hubs) ...hub.items]))
+        if (!known.containsKey(item.globalKey)) item,
+    ];
+    if (missing.isEmpty) return known;
+    return {...known, ...await _externalIdsByItem(missing)};
+  }
+
   Future<Map<String, ExternalIds>> _externalIdsByItem(List<MediaItem> items) async {
     final loads = <String, Future<ExternalIds>>{};
     final resolved = await Future.wait(
