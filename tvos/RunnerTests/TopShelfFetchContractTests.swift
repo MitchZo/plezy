@@ -308,6 +308,139 @@ final class TopShelfFetchContractTests: XCTestCase {
     XCTAssertEqual(uncapped.map(\.contentId), ["b", "a"])
   }
 
+  // MARK: - Cross-server identity merge
+
+  func testTitleOnTwoServersAppearsOnceAsTheFurthestCopy() {
+    let merged = ShelfItemMapper.merge(
+      [
+        plexCopies(
+          "srv-own",
+          [
+            plexMovie("11", "Heat", guid: "plex://movie/5d776b59ad5437001f79c6f8", offset: 1_000, viewedAt: 300),
+            plexMovie("12", "Alien", guid: "plex://movie/5d7768ba96b655001fdc0408", offset: 0, viewedAt: 250),
+          ]
+        ),
+        plexCopies(
+          "srv-friend",
+          [
+            plexMovie(
+              "91", "  HEAT ", guid: "PLEX://movie/5d776b59ad5437001f79c6f8", offset: 6_000, viewedAt: 100,
+              externalIds: ["imdb://tt0113277"]
+            )
+          ]
+        ),
+      ],
+      maxItems: 20
+    )
+    XCTAssertEqual(merged.map(\.contentId), ["plezy_srv-friend_91", "plezy_srv-own_12"])
+    XCTAssertEqual(merged.first?.lastPlaybackPositionMilliseconds, 6_000)
+
+    let capped = ShelfItemMapper.merge(
+      [
+        plexCopies("srv-own", [plexMovie("11", "Heat", guid: "plex://movie/heat", offset: 1, viewedAt: 300)]),
+        plexCopies("srv-friend", [plexMovie("91", "Heat", guid: "plex://movie/heat", offset: 2, viewedAt: 200)]),
+        plexCopies("srv-third", [plexMovie("7", "Alien", guid: "plex://movie/alien", offset: 0, viewedAt: 100)]),
+      ],
+      maxItems: 2
+    )
+    XCTAssertEqual(capped.map(\.contentId), ["plezy_srv-friend_91", "plezy_srv-third_7"])
+  }
+
+  func testCopiesMatchByEachExternalIdKindAcrossAgents() {
+    let cases: [(legacyGuid: String, modernIds: [String])] = [
+      ("com.plexapp.agents.imdb://tt0113277?lang=en", ["imdb://TT0113277"]),
+      ("com.plexapp.agents.themoviedb://949?lang=en", ["tmdb://949"]),
+      ("com.plexapp.agents.thetvdb://4521?lang=en", ["tvdb://4521"]),
+      ("com.plexapp.agents.hama://anidb-17?lang=en", []),
+    ]
+    for (legacyGuid, modernIds) in cases {
+      let modernGuid = modernIds.isEmpty ? "com.plexapp.agents.hama://anidb-17?lang=ja" : "plex://movie/heat"
+      let merged = ShelfItemMapper.merge(
+        [
+          plexCopies("srv-own", [plexMovie("11", "Heat", guid: legacyGuid, offset: 9_000, viewedAt: 300)]),
+          plexCopies(
+            "srv-friend",
+            [plexMovie("91", "Heat", guid: modernGuid, offset: 1_000, viewedAt: 200, externalIds: modernIds)]
+          ),
+        ],
+        maxItems: 20
+      )
+      XCTAssertEqual(merged.map(\.contentId), ["plezy_srv-own_11"], legacyGuid)
+    }
+  }
+
+  func testTitlesWithoutSharedIdentityStayAsSeparateCards() {
+    let remake = ShelfItemMapper.merge(
+      [
+        plexCopies("srv-own", [plexMovie("11", "Heat", guid: "plex://movie/1995", offset: 0, viewedAt: 300)]),
+        plexCopies("srv-friend", [plexMovie("91", "Heat", guid: "plex://movie/1986", offset: 0, viewedAt: 200)]),
+      ],
+      maxItems: 20
+    )
+    XCTAssertEqual(remake.map(\.contentId), ["plezy_srv-own_11", "plezy_srv-friend_91"])
+
+    let unmatched = ShelfItemMapper.merge(
+      [
+        plexCopies("srv-own", [plexMovie("11", "Heat", guid: nil, offset: 0, viewedAt: 300)]),
+        plexCopies(
+          "srv-friend", [plexMovie("91", "Heat", guid: "local://91", offset: 0, viewedAt: 200)]
+        ),
+        plexCopies(
+          "srv-third",
+          [plexMovie("5", "Heat", guid: "com.plexapp.agents.none://5?lang=xn", offset: 0, viewedAt: 100)]
+        ),
+      ],
+      maxItems: 20
+    )
+    XCTAssertEqual(unmatched.count, 3)
+
+    let differentTitlesSharingAnId = ShelfItemMapper.merge(
+      [
+        plexCopies("srv-own", [plexMovie("11", "Heat", guid: "plex://movie/x", offset: 0, viewedAt: 300)]),
+        plexCopies("srv-friend", [plexMovie("91", "Alien", guid: "plex://movie/x", offset: 0, viewedAt: 200)]),
+      ],
+      maxItems: 20
+    )
+    XCTAssertEqual(differentTitlesSharingAnId.count, 2)
+  }
+
+  func testEpisodesOfOneShowCollapseToOneCardKeepingTheFurthestCopyOfTheLatestEpisode() {
+    let sameEpisode = ShelfItemMapper.merge(
+      [
+        plexCopies(
+          "srv-own",
+          [plexEpisode("11", show: "Lost", guid: "plex://episode/s2e5", showGuid: "plex://show/lost", offset: 600, viewedAt: 300)]
+        ),
+        plexCopies(
+          "srv-friend",
+          [plexEpisode("91", show: "Lost", guid: "plex://episode/s2e5", showGuid: "plex://show/lost", offset: 1_800, viewedAt: 100)]
+        ),
+      ],
+      maxItems: 20
+    )
+    XCTAssertEqual(sameEpisode.map(\.contentId), ["plezy_srv-friend_91"])
+
+    let differentEpisodes = ShelfItemMapper.merge(
+      [
+        plexCopies(
+          "srv-own",
+          [plexEpisode("11", show: "Lost", guid: "plex://episode/s2e5", showGuid: "plex://show/lost", offset: 600, viewedAt: 300)]
+        ),
+        plexCopies(
+          "srv-friend",
+          [
+            plexEpisode(
+              "91", show: "Lost", guid: "plex://episode/s1e3", showGuid: "plex://show/lost", offset: 3_000, viewedAt: 100,
+              season: 1, episode: 3
+            )
+          ]
+        ),
+      ],
+      maxItems: 20
+    )
+    XCTAssertEqual(differentEpisodes.map(\.contentId), ["plezy_srv-own_11"])
+  }
+
   // MARK: - Request construction
 
   func testPlexContinueWatchingRequestCarriesTokenOnlyAsHeader() throws {
@@ -433,6 +566,62 @@ final class TopShelfFetchContractTests: XCTestCase {
       posterUrl: nil,
       recency: recency
     )
+  }
+
+  private func plexCopies(_ serverId: String, _ metadata: [[String: Any]]) -> [ShelfFetchedItem] {
+    ShelfItemMapper.plexItems(
+      fromResponse: ["MediaContainer": ["Metadata": metadata]],
+      serverId: serverId,
+      baseUrl: baseUrl,
+      token: token
+    )
+  }
+
+  private func plexMovie(
+    _ ratingKey: String,
+    _ title: String,
+    guid: String?,
+    offset: Int,
+    viewedAt: Int,
+    externalIds: [String] = []
+  ) -> [String: Any] {
+    var metadata: [String: Any] = [
+      "ratingKey": ratingKey,
+      "type": "movie",
+      "title": title,
+      "duration": 10_000,
+      "viewOffset": offset,
+      "lastViewedAt": viewedAt,
+      "Guid": externalIds.map { ["id": $0] },
+    ]
+    metadata["guid"] = guid
+    return metadata
+  }
+
+  private func plexEpisode(
+    _ ratingKey: String,
+    show: String,
+    guid: String,
+    showGuid: String,
+    offset: Int,
+    viewedAt: Int,
+    season: Int = 2,
+    episode: Int = 5
+  ) -> [String: Any] {
+    [
+      "ratingKey": ratingKey,
+      "type": "episode",
+      "title": "Episode \(episode)",
+      "grandparentTitle": show,
+      "parentIndex": season,
+      "index": episode,
+      "guid": guid,
+      "grandparentGuid": showGuid,
+      "duration": 3_600,
+      "viewOffset": offset,
+      "lastViewedAt": viewedAt,
+      "Guid": [["id": "tvdb://\(ratingKey)"]],
+    ]
   }
 
   private func occurrences(of needle: String, in haystack: String) -> Int {
