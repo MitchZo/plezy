@@ -790,7 +790,10 @@ class SettingsService extends BaseSharedPreferencesService {
   static const hideSpoilers = BoolPref('hide_spoilers');
   static const showNavBarLabels = BoolPref('show_nav_bar_labels', defaultValue: true);
   static const globalShaderPreset = StringPref('global_shader_preset', defaultValue: 'none');
-  static const requireProfileSelectionOnOpen = BoolPref('require_profile_selection_on_open');
+  static const requireProfileSelectionOnOpen = BoolPref(
+    'require_profile_selection_on_open',
+    defaultValueProvider: PlatformDetector.isAppleTV,
+  );
   static const useExternalPlayer = _UseExternalPlayerPref();
   static const forceTvMode = BoolPref('force_tv_mode');
   static const visualEffects = EnumPref<VisualEffectsSetting>(
