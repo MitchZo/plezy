@@ -527,7 +527,10 @@ class TvBrowseRailState extends State<TvBrowseRail> with TickerProviderStateMixi
     }
 
     final selectedInitialHub = _selectInitialHubIfPossible();
-    if (!selectedInitialHub && oldActiveHubKey != null) {
+    final holdsTopRow = _hubIndex == 0 && !_hasUserInteracted && !_hasUserChangedHub;
+    if (!selectedInitialHub && holdsTopRow) {
+      if (_hubKey(widget.hubs.first) != oldActiveHubKey) _itemIndex = _defaultSlotFor(widget.hubs.first);
+    } else if (!selectedInitialHub && oldActiveHubKey != null) {
       final preservedIndex = widget.hubs.indexWhere((hub) => _hubKey(hub) == oldActiveHubKey);
       if (preservedIndex != -1) {
         _hubIndex = preservedIndex;
