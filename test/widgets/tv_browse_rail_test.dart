@@ -1479,6 +1479,71 @@ void main() {
     expect(activeHubIds.last, 'detail_season_1');
   });
 
+  group('rows inserted above the active row', () {
+    MediaHub row(String id) => MediaHub(
+      id: id,
+      title: id,
+      type: 'movie',
+      items: [
+        for (var i = 0; i < 3; i++)
+          testMediaItem(id: '$id-$i', backend: MediaBackend.plex, kind: MediaKind.movie, title: '$id $i'),
+      ],
+      size: 3,
+    );
+
+    final shelf = row('shelf.spookies');
+    final recent = row('home.movies.recent');
+    final tvRecent = row('home.tv.recent');
+
+    Future<List<String>> pumpRail(WidgetTester tester, List<MediaHub> hubs, List<String> activeHubIds) => tester
+        .pumpWidget(
+          ChangeNotifierProvider<MultiServerProvider>(
+            create: (_) => testMultiServerProvider(MultiServerManager()),
+            child: MaterialApp(
+              theme: monoTheme(dark: true),
+              home: Scaffold(
+                body: SizedBox(
+                  width: 1280,
+                  height: 720,
+                  child: TvBrowseRail(
+                    focusMemory: focusMemory,
+                    key: const ValueKey('rail'),
+                    hubs: hubs,
+                    autofocus: true,
+                    iconForHub: (_, _) => Icons.tv_rounded,
+                    onActiveHubChanged: (hub, _) => activeHubIds.add(hub.id),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        )
+        .then((_) => tester.pumpAndSettle())
+        .then((_) => activeHubIds);
+
+    testWidgets('keep the rail on the new top row until the viewer navigates', (tester) async {
+      final activeHubIds = <String>[];
+      await pumpRail(tester, [recent, tvRecent], activeHubIds);
+      expect(activeHubIds.last, recent.id);
+
+      await pumpRail(tester, [shelf, recent, tvRecent], activeHubIds);
+
+      expect(activeHubIds.last, shelf.id);
+    });
+
+    testWidgets('keep the viewer on their row once they have navigated', (tester) async {
+      final activeHubIds = <String>[];
+      await pumpRail(tester, [recent, tvRecent], activeHubIds);
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      await tester.pumpAndSettle();
+      expect(activeHubIds.last, tvRecent.id);
+
+      await pumpRail(tester, [shelf, recent, tvRecent], activeHubIds);
+
+      expect(activeHubIds.last, tvRecent.id);
+    });
+  });
+
   testWidgets('selects preferred hub after an earlier update could not find it', (tester) async {
     final activeHubIds = <String>[];
 

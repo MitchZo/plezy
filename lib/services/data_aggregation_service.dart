@@ -17,6 +17,7 @@ import '../utils/search_relevance.dart';
 import '../utils/media_server_http_client.dart';
 import 'local_playback_history.dart';
 import 'multi_server_manager.dart';
+import 'plex_client.dart';
 
 /// A row a successful response actually returned, paired with the immutable
 /// cache scope of the client that fetched it.
@@ -49,6 +50,9 @@ typedef HubAggregationResult = ({
   Set<String> cancelledServerIds,
   Set<String> failedServerIds,
 });
+typedef ShelfCatalogueResult = ({List<MergedItem> titles, Set<String> succeededServerIds});
+
+const _shelfLibraryKinds = {MediaKind.movie, MediaKind.show};
 typedef LibraryAggregationResult = ({
   List<MediaLibrary> libraries,
   Set<String> succeededServerIds,
@@ -329,6 +333,34 @@ class DataAggregationService {
     final externalIds = await _externalIdsByItem(needingIdentity);
     final lastPlayed = await LocalPlaybackHistory.snapshot();
     return mergeCopies(copies, externalIds: externalIds, lastPlayed: lastPlayed);
+  }
+
+  Future<ShelfCatalogueResult> getShelfCatalogueFromAllServers({Set<String>? hiddenLibraryKeys}) async {
+    final externalIds = <String, ExternalIds>{};
+    final fetched = await _fanOut<MediaItem>(
+      _serverManager.visibleOnlineClients,
+      failureMessage: (serverId) => 'Failed shelf catalogue fetch from $serverId',
+      fetch: (_, client) async {
+        if (client is! PlexClient) return null;
+        final libraries = await client.fetchLibraries();
+        final pages = await Future.wait([
+          for (final library in libraries)
+            if (_shelfLibraryKinds.contains(library.kind) && !(hiddenLibraryKeys?.contains(library.globalKey) ?? false))
+              client.fetchLibraryCatalogue(library.id, kind: library.kind),
+        ]);
+        for (final page in pages) {
+          externalIds.addAll(page.externalIds);
+        }
+        return [for (final page in pages) ...page.items];
+      },
+    );
+    final online = _serverManager.onlineClients;
+    return (
+      titles: mergeCopies([
+        for (final item in fetched.items) MediaCopy(item, reachable: online.containsKey(item.serverId)),
+      ], externalIds: externalIds),
+      succeededServerIds: fetched.succeededServerIds,
+    );
   }
 
   Future<Map<String, ExternalIds>> hubRowIdentities(
