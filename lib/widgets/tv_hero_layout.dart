@@ -3,14 +3,14 @@ import 'dart:convert';
 /// One adjustable dimension of the Apple TV hero carousel. Fractions are of the
 /// screen; point and pixel values are at a 1080-tall screen and scale with it.
 enum HeroLayoutField {
-  wordmarkWidth('Wordmark width', fraction: true, step: 0.005, min: 0.1, max: 0.7, fallback: 0.44),
-  wordmarkHeight('Wordmark height', fraction: true, step: 0.005, min: 0.05, max: 0.4, fallback: 0.25),
-  synopsisSize('Synopsis size', step: 1, min: 12, max: 48, fallback: 24),
+  wordmarkWidth('Wordmark width', fraction: true, step: 0.005, min: 0.1, max: 0.7, fallback: 0.335),
+  wordmarkHeight('Wordmark height', fraction: true, step: 0.005, min: 0.05, max: 0.4, fallback: 0.21),
+  synopsisSize('Synopsis size', step: 1, min: 12, max: 48, fallback: 23),
   synopsisLines('Synopsis lines', step: 1, min: 0, max: 5, fallback: 3),
-  blockTop('Block top', step: 4, min: 0, max: 500, fallback: 312),
-  blockWidth('Block width', fraction: true, step: 0.01, min: 0.2, max: 0.9, fallback: 0.44),
+  blockTop('Block top', step: 4, min: 0, max: 500, fallback: 360),
+  blockWidth('Block width', fraction: true, step: 0.01, min: 0.2, max: 0.9, fallback: 0.33),
   dotsBottom('Dots from bottom', step: 4, min: 0, max: 400, fallback: 110),
-  dotSize('Dot size', step: 1, min: 4, max: 24, fallback: 10);
+  dotSize('Dot size', step: 1, min: 4, max: 24, fallback: 18);
 
   const HeroLayoutField(
     this.label, {
