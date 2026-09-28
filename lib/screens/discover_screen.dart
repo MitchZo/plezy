@@ -42,6 +42,7 @@ import '../services/settings_service.dart';
 import '../widgets/settings_builder.dart';
 import '../widgets/fitting_title_text.dart';
 import '../widgets/tv_browse_rail.dart';
+import '../widgets/tv_home_page.dart';
 import '../widgets/tv_spotlight_scaffold.dart';
 import '../mixins/refreshable.dart';
 import '../mixins/tab_visibility_aware.dart';
@@ -115,6 +116,8 @@ class _DiscoverScreenState extends State<DiscoverScreen>
   List<GlobalKey<HubSectionState>> _orderedHubKeys = const [];
   final _tvBrowseRailKey = GlobalKey<TvBrowseRailState>();
   final _hubFocusMemory = HubFocusMemory();
+  final _carouselFocusNode = FocusNode(debugLabel: 'tv_home_carousel');
+  bool _rowsRevealed = false;
 
   late FocusNode _heroFocusNode;
   final _actionBarKey = GlobalKey<FocusableActionBarState>();
@@ -185,6 +188,46 @@ class _DiscoverScreenState extends State<DiscoverScreen>
     _tvBrowseHubsCache = hubs;
     _tvBrowseHubsCacheKey = key;
     return hubs;
+  }
+
+  List<MediaItem> _carouselSlidesCache = const [];
+  List<MediaHub>? _carouselSlidesCacheKey;
+
+  List<MediaItem> get _carouselSlides {
+    if (!PlatformDetector.isAppleTV()) return const [];
+    if (!identical(_carouselSlidesCacheKey, _hubs)) {
+      _carouselSlidesCacheKey = _hubs;
+      _carouselSlidesCache = recentlyAddedSlides(_hubs);
+    }
+    return _carouselSlidesCache;
+  }
+
+  bool get _carouselShown => _carouselSlides.isNotEmpty && !_rowsRevealed;
+
+  bool get _tvHomeReady => _tvBrowseHubs.isNotEmpty && !(PlatformDetector.isAppleTV() && _areHubsLoading);
+
+  void _focusTvHome(TvBrowseRailState rail) {
+    if (_carouselShown) {
+      _carouselFocusNode.requestFocus();
+    } else {
+      rail.requestFocus();
+    }
+  }
+
+  void _onRailNavigateUp() {
+    if (_carouselSlides.isNotEmpty) {
+      _carouselFocusNode.requestFocus();
+    } else {
+      _focusTopActions();
+    }
+  }
+
+  void _onCarouselFocusChanged() {
+    if (_carouselFocusNode.hasFocus && _rowsRevealed) setState(() => _rowsRevealed = false);
+  }
+
+  void _onRowsFocusChanged(bool hasFocus) {
+    if (hasFocus && !_rowsRevealed) setState(() => _rowsRevealed = true);
   }
 
   /// The synthesized Continue Watching row, rendered ahead of the backend hubs
@@ -258,11 +301,11 @@ class _DiscoverScreenState extends State<DiscoverScreen>
 
     _pendingTvBrowseRailFocus = true;
     _railClaimFocusOrigin = FocusManager.instance.primaryFocus;
-    if (immediate && _tvBrowseHubs.isNotEmpty) {
+    if (immediate && _tvHomeReady) {
       final rail = _tvBrowseRailKey.currentState;
       if (rail != null) {
         _pendingTvBrowseRailFocus = false;
-        rail.requestFocus();
+        _focusTvHome(rail);
         return;
       }
     }
@@ -273,11 +316,11 @@ class _DiscoverScreenState extends State<DiscoverScreen>
         _pendingTvBrowseRailFocus = false;
         return;
       }
-      if (_tvBrowseHubs.isEmpty) return;
+      if (!_tvHomeReady) return;
       final rail = _tvBrowseRailKey.currentState;
       if (rail == null) return;
       _pendingTvBrowseRailFocus = false;
-      rail.requestFocus();
+      _focusTvHome(rail);
     });
   }
 
@@ -334,6 +377,7 @@ class _DiscoverScreenState extends State<DiscoverScreen>
     WidgetsBinding.instance.addObserver(this);
     _heroFocusNode = FocusNode(debugLabel: 'hero_section');
     _heroFocusNode.addListener(_onHeroFocusChanged);
+    _carouselFocusNode.addListener(_onCarouselFocusChanged);
     _discover = context.read<DiscoverProvider>();
     _seenLoadGeneration = _discover.loadGeneration;
     _discover.addListener(_onDiscoverChanged);
@@ -460,6 +504,8 @@ class _DiscoverScreenState extends State<DiscoverScreen>
     _scrollController.dispose();
     _heroFocusNode.removeListener(_onHeroFocusChanged);
     _heroFocusNode.dispose();
+    _carouselFocusNode.removeListener(_onCarouselFocusChanged);
+    _carouselFocusNode.dispose();
     super.dispose();
   }
 
@@ -1075,19 +1121,44 @@ class _DiscoverScreenState extends State<DiscoverScreen>
       // Every other hub pages from its server in View All, as on phones; handing
       // it the preview items only showed that preview again.
       loadMoreItems: (hub) => hub.id == 'continue_watching' ? _discover.loadAllContinueWatching : null,
-      onNavigateUp: _focusTopActions,
+      onNavigateUp: _onRailNavigateUp,
       onNavigateToSidebar: _navigateToSidebar,
       tallPosterScale: TvBrowseRailLayout.compactTallPosterScale,
+      widePosterScale: PlatformDetector.isAppleTV() ? TvBrowseRailLayout.compactEpisodeThumbnailScale : 1.0,
+      fillHeight: PlatformDetector.isAppleTV(),
     );
   }
+
+  List<Widget> _tvStatusLayers(List<MediaHub> browseHubs) => [
+    if (_isLoading || (_areHubsLoading && browseHubs.isEmpty)) const Center(child: CircularProgressIndicator()),
+    if (_errorMessage != null)
+      ErrorStateWidget(
+        message: _errorMessage!,
+        icon: Symbols.error_outline_rounded,
+        onRetry: _discover.load,
+        actionAutofocus: true,
+        actionUseBackgroundFocus: true,
+      ),
+    if (!_isLoading && _errorMessage == null && browseHubs.isEmpty && !_areHubsLoading)
+      EmptyStateWidget(
+        message: t.discover.noContentAvailable,
+        subtitle: t.discover.addMediaToLibraries,
+        icon: Symbols.movie_rounded,
+      ),
+  ];
+
+  List<Widget> get _tvChromeLayers => [
+    TvToolbarOverlay(child: _buildOverlaidAppBar()),
+    if (_switchingProfile) const ProfileSwitchingOverlay(),
+  ];
 
   Widget _buildTvContent(BuildContext context) {
     final svc = SettingsService.instance;
     final hideSpoilers = svc.read(SettingsService.hideSpoilers);
-    final showServerName =
-        !PlatformDetector.isAppleTV() && (svc.read(SettingsService.showServerNameOnHubs) || _hubsSpanMultipleServers());
     final browseHubs = _tvBrowseHubs;
+    if (PlatformDetector.isAppleTV()) return _buildAppleTvHome(browseHubs, hideSpoilers: hideSpoilers);
 
+    final showServerName = svc.read(SettingsService.showServerNameOnHubs) || _hubsSpanMultipleServers();
     return TvSpotlightScaffold(
       hubs: browseHubs,
       spotlightListenable: _spotlight,
@@ -1098,21 +1169,7 @@ class _DiscoverScreenState extends State<DiscoverScreen>
         fit: StackFit.expand,
         clipBehavior: Clip.none,
         children: [
-          if (_isLoading || (_areHubsLoading && browseHubs.isEmpty)) const Center(child: CircularProgressIndicator()),
-          if (_errorMessage != null)
-            ErrorStateWidget(
-              message: _errorMessage!,
-              icon: Symbols.error_outline_rounded,
-              onRetry: _discover.load,
-              actionAutofocus: true,
-              actionUseBackgroundFocus: true,
-            ),
-          if (!_isLoading && _errorMessage == null && browseHubs.isEmpty && !_areHubsLoading)
-            EmptyStateWidget(
-              message: t.discover.noContentAvailable,
-              subtitle: t.discover.addMediaToLibraries,
-              icon: Symbols.movie_rounded,
-            ),
+          ..._tvStatusLayers(browseHubs),
           if (browseHubs.isNotEmpty)
             Positioned(
               left: 0,
@@ -1120,10 +1177,43 @@ class _DiscoverScreenState extends State<DiscoverScreen>
               bottom: 0,
               child: _cachedTvBrowseRail(browseHubs, showServerName: showServerName),
             ),
-          TvToolbarOverlay(child: _buildOverlaidAppBar()),
-          if (_switchingProfile) const ProfileSwitchingOverlay(),
+          ..._tvChromeLayers,
         ],
       ),
+    );
+  }
+
+  Widget _buildAppleTvHome(List<MediaHub> browseHubs, {required bool hideSpoilers}) {
+    final slides = _carouselSlides;
+    return TvHomePage(
+      carouselShown: _carouselShown,
+      carousel: slides.isEmpty
+          ? null
+          : TvHomeCarousel(
+              items: slides,
+              focusNode: _carouselFocusNode,
+              autoAdvance: _isTabVisible && _carouselShown,
+              hideSpoilers: hideSpoilers,
+              resolveClient: _getMediaClientForItem,
+              onPlay: (item) => unawaited(navigateToMediaItem(context, item, playDirectly: true)),
+              onMoreInfo: (item) => unawaited(navigateToMediaItemDetails(context, item)),
+              onNavigateUp: _focusTopActions,
+              onNavigateDown: () => _tvBrowseRailKey.currentState?.requestFocus(),
+              onNavigateToSidebar: _navigateToSidebar,
+            ),
+      rows: browseHubs.isEmpty
+          ? null
+          : Focus(
+              canRequestFocus: false,
+              skipTraversal: true,
+              onFocusChange: _onRowsFocusChanged,
+              child: _cachedTvBrowseRail(browseHubs, showServerName: false),
+            ),
+      spotlight: _spotlight,
+      resolveSpotlight: () => _spotlight.resolve(browseHubs),
+      resolveClient: _getMediaClientForItem,
+      hideSpoilers: hideSpoilers,
+      overlays: [..._tvStatusLayers(browseHubs), ..._tvChromeLayers],
     );
   }
 
