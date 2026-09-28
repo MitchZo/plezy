@@ -264,6 +264,83 @@ import TVServices
     let notifyChange: () -> Void
   }
 
+  enum CredentialKeychain {
+    static let service = "com.plezy.credentials"
+    private static let queue = DispatchQueue(label: "com.plezy.credential-keychain", qos: .userInitiated)
+
+    static func register(with registrar: FlutterPluginRegistrar) {
+      let channel = FlutterMethodChannel(name: "com.plezy/keychain", binaryMessenger: registrar.messenger())
+      channel.setMethodCallHandler { call, result in
+        let arguments = call.arguments as? [String: Any]
+        guard let account = arguments?["account"] as? String, !account.isEmpty else {
+          result(FlutterError(code: "bad_args", message: "account is required", details: nil))
+          return
+        }
+        let value = arguments?["value"] as? String
+        queue.async {
+          let reply: Any?
+          switch call.method {
+          case "read": reply = read(account)
+          case "write":
+            if let value {
+              reply = write(account, value)
+            } else {
+              reply = FlutterError(code: "bad_args", message: "value is required", details: nil)
+            }
+          case "delete": reply = delete(account)
+          default: reply = FlutterMethodNotImplemented
+          }
+          DispatchQueue.main.async { result(reply) }
+        }
+      }
+    }
+
+    private static func query(_ account: String) -> [String: Any] {
+      [
+        kSecClass as String: kSecClassGenericPassword,
+        kSecAttrService as String: service,
+        kSecAttrAccessGroup as String: SystemShelfPlugin.appGroupIdentifier,
+        kSecAttrAccount as String: account,
+        kSecAttrSynchronizable as String: kSecAttrSynchronizableAny,
+      ]
+    }
+
+    private static func failure(_ status: OSStatus) -> FlutterError {
+      FlutterError(code: "keychain", message: "OSStatus \(status)", details: nil)
+    }
+
+    private static func read(_ account: String) -> Any? {
+      var request = query(account)
+      request[kSecReturnData as String] = true
+      request[kSecMatchLimit as String] = kSecMatchLimitOne
+      var item: CFTypeRef?
+      let status = SecItemCopyMatching(request as CFDictionary, &item)
+      if status == errSecItemNotFound { return nil }
+      guard status == errSecSuccess, let data = item as? Data, let value = String(data: data, encoding: .utf8) else {
+        return failure(status)
+      }
+      return value
+    }
+
+    private static func write(_ account: String, _ value: String) -> Any? {
+      let data = Data(value.utf8)
+      var status = SecItemUpdate(query(account) as CFDictionary, [kSecValueData as String: data] as CFDictionary)
+      if status == errSecItemNotFound {
+        var attributes = query(account)
+        attributes[kSecAttrSynchronizable as String] = kCFBooleanTrue
+        attributes[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlock
+        attributes[kSecValueData as String] = data
+        status = SecItemAdd(attributes as CFDictionary, nil)
+      }
+      return status == errSecSuccess ? nil : failure(status)
+    }
+
+    private static func delete(_ account: String) -> Any? {
+      let status = SecItemDelete(query(account) as CFDictionary)
+      return status == errSecSuccess || status == errSecItemNotFound ? nil : failure(status)
+    }
+  }
+
   final class SystemShelfPlugin: NSObject, FlutterPlugin, FlutterSceneLifeCycleDelegate {
     static let schemaVersion = 3
     static let appGroupIdentifier =
@@ -302,6 +379,7 @@ import TVServices
       registrar.addMethodCallDelegate(instance, channel: channel)
       // Top Shelf links are delivered through UIScene once that lifecycle is enabled.
       registrar.addSceneDelegate(instance)
+      CredentialKeychain.register(with: registrar)
       mutationQueue.async { scrubLegacyPayload() }
     }
 
