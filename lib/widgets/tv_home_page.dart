@@ -108,6 +108,7 @@ class TvHomePage extends StatelessWidget {
               ),
               if (carousel != null)
                 AnimatedPositioned(
+                  key: const ValueKey('tv_home_carousel'),
                   duration: slideDuration,
                   curve: Curves.easeOutCubic,
                   top: showCarousel ? 0 : -860 * u,
@@ -118,6 +119,7 @@ class TvHomePage extends StatelessWidget {
                 ),
               if (rows != null)
                 AnimatedPositioned(
+                  key: const ValueKey('tv_home_rows'),
                   duration: slideDuration,
                   curve: Curves.easeOutCubic,
                   top: (showCarousel ? 780 : 28) * u,
@@ -447,7 +449,8 @@ class _Pill extends StatelessWidget {
           boxShadow: focused
               ? [
                   BoxShadow(color: Colors.black.withValues(alpha: 0.6), blurRadius: 60 * s, offset: Offset(0, 24 * s)),
-                  BoxShadow(color: mono.text, spreadRadius: 5 * s),
+                  BoxShadow(color: mono.text, spreadRadius: 9 * s),
+                  BoxShadow(color: mono.bg, spreadRadius: 4 * s),
                 ]
               : null,
         ),
