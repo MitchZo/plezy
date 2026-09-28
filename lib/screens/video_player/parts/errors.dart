@@ -37,6 +37,12 @@ extension _VideoPlayerErrorMethods on VideoPlayerScreenState {
     );
 
     switch (action) {
+      case PlaybackFailureAction.serverLimitDialog ||
+              PlaybackFailureAction.mediaUnreadableDialog ||
+              PlaybackFailureAction.serverBusyDialog
+          when _untriedCopies.isNotEmpty:
+        _latchFatalPlaybackError(action);
+        _presentPlaybackFailure(t.messages.playbackFailed);
       // Both dialogs are unrecoverable until the server side changes, so they
       // replace the snackbar rather than joining it.
       case PlaybackFailureAction.serverLimitDialog:
