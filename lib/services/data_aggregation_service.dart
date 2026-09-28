@@ -306,8 +306,17 @@ class DataAggregationService {
     List<MergedItem> fresh, {
     int? limit,
   }) async {
-    final combined = [for (final title in [...existing, ...fresh]) continueWatchingCard(title)]
-      ..sort((a, b) => b.recencySortKey.compareTo(a.recencySortKey));
+    final freshItems = [
+      for (final title in fresh)
+        for (final copy in title.copies) copy.item,
+    ];
+    final freshKeys = {for (final item in freshItems) item.globalKey};
+    final combined = [
+      for (final title in existing)
+        for (final copy in title.copies)
+          if (!freshKeys.contains(copy.item.globalKey)) copy.item,
+      ...freshItems,
+    ]..sort((a, b) => b.recencySortKey.compareTo(a.recencySortKey));
     final deduped = await _deduplicateContinueWatching(combined);
     return limit != null && limit < deduped.length ? deduped.sublist(0, limit) : deduped;
   }

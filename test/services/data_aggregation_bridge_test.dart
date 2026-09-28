@@ -1040,6 +1040,18 @@ void main() {
           expect(continueWatchingCard(merged.single).viewOffsetMs, 6000);
         });
 
+        test('re-merging a merged row keeps each copy at its own progress', () async {
+          registerSharedMovie(viewOffsetOnFirst: 1000, viewOffsetOnSecond: 6000);
+          final existing = await service.getOnDeckFromAllServers(limit: 10);
+          final fresh = await service.getOnDeckFromAllServers(limit: 10, serverIds: {'plex-2'});
+
+          final merged = await service.mergeContinueWatching(existing.titles, fresh.titles, limit: 10);
+
+          expect([
+            for (final copy in merged.single.copies) (copy.item.globalKey, copy.progressMs),
+          ], unorderedEquals([('plex-1:movie-a', 1000), ('plex-2:movie-b', 6000)]));
+        });
+
         test('titles with no GUID or external id each keep a card', () async {
           registerContinueWatchingPlex([
             {'ratingKey': 'movie-a', 'type': 'movie', 'title': 'Home Video', 'lastViewedAt': 200},

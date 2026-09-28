@@ -1413,6 +1413,66 @@ void main() {
     });
   });
 
+  group('merged Continue Watching on Apple TV', () {
+    setUp(() => TvDetectionService.debugSetAppleTVOverride(true));
+    tearDown(() => TvDetectionService.debugSetAppleTVOverride(null));
+
+    MergedItem title(MediaItem preferred, List<MediaItem> others) => MergedItem(
+      MediaCopy(preferred, reachable: true),
+      others: [for (final other in others) MediaCopy(other, reachable: true)],
+    );
+
+    MediaItem episode(String id, String serverId, int viewOffsetMs) =>
+        _item(id, serverId: serverId).copyWith(durationMs: 100000, viewOffsetMs: viewOffsetMs, viewCount: 0);
+
+    test('a card hands every copy of its title to the play path, found by any copy', () async {
+      final own = episode('ep-own', 'server_1', 10000);
+      final friend = episode('ep-friend', 'server_2', 20000);
+      aggregation.onDeckTitlesResult = () => [
+        title(own, [friend]),
+      ];
+      await provider.load();
+
+      final byCard = provider.continueWatchingTitle(provider.onDeck.single.globalKey);
+      expect([for (final copy in byCard!.copies) copy.item.globalKey], [own.globalKey, friend.globalKey]);
+      expect(provider.continueWatchingTitle(friend.globalKey), same(byCard));
+      expect(provider.continueWatchingTitle('server_3:ep-own'), isNull);
+    });
+
+    test('progress on a copy other than the card updates the merged card', () async {
+      final own = episode('ep-own', 'server_1', 10000);
+      final friend = episode('ep-friend', 'server_2', 20000);
+      aggregation.onDeckTitlesResult = () => [
+        title(own, [friend]),
+      ];
+      await provider.load();
+      await pumpEventQueue();
+      expect(provider.onDeck.single.viewOffsetMs, 20000);
+
+      WatchStateNotifier().notifyProgress(item: friend, viewOffset: 50000, duration: 100000);
+      await pumpEventQueue();
+
+      expect(provider.onDeck.single.globalKey, own.globalKey);
+      expect(provider.onDeck.single.viewOffsetMs, 50000);
+    });
+
+    test('a copy other than the card finishing drops the merged card', () async {
+      final own = episode('ep-own', 'server_1', 10000);
+      final friend = episode('ep-friend', 'server_2', 20000);
+      aggregation.onDeckTitlesResult = () => [
+        title(own, [friend]),
+      ];
+      await provider.load();
+      await pumpEventQueue();
+      aggregation.onDeckGate = Completer<void>().future;
+
+      WatchStateNotifier().notifyWatched(item: friend);
+      await pumpEventQueue();
+
+      expect(provider.onDeck, isEmpty);
+    });
+  });
+
   group('home rows on Apple TV', () {
     setUp(() => TvDetectionService.debugSetAppleTVOverride(true));
     tearDown(() => TvDetectionService.debugSetAppleTVOverride(null));

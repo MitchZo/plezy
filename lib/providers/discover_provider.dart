@@ -265,6 +265,17 @@ class DiscoverProvider extends ChangeNotifier with DisposableChangeNotifierMixin
   List<MediaItem>? _pendingSystemShelfItems;
 
   List<MediaItem> get onDeck => _onDeck;
+
+  MergedItem? continueWatchingTitle(String globalKey) {
+    final index = _onDeckIndexOfCopy(globalKey);
+    return index == -1 ? null : _onDeckTitles[index];
+  }
+
+  int _onDeckIndexOfCopy(String globalKey) =>
+      _onDeckTitles.indexWhere((title) => title.copies.any((copy) => copy.item.globalKey == globalKey));
+
+  Iterable<MediaItem> get _onDeckCopies => _onDeckTitles.expand((title) => title.copies.map((copy) => copy.item));
+
   List<MediaHub> get hubs => _rows;
   bool get hasMoreContinueWatching => _hasMoreContinueWatching;
 
@@ -885,7 +896,7 @@ class DiscoverProvider extends ChangeNotifier with DisposableChangeNotifierMixin
   }
 
   void _updateItemInLists(String sourceGlobalKey, MediaItem updatedItem) {
-    final onDeckIndex = _onDeck.indexWhere((item) => item.globalKey == sourceGlobalKey);
+    final onDeckIndex = _onDeckIndexOfCopy(sourceGlobalKey);
     if (onDeckIndex != -1) {
       _replaceOnDeck(
         List.of(_onDeckTitles)..[onDeckIndex] = _replaceCopy(_onDeckTitles[onDeckIndex], sourceGlobalKey, updatedItem),
@@ -942,25 +953,25 @@ class DiscoverProvider extends ChangeNotifier with DisposableChangeNotifierMixin
 
   /// Watch on-deck items and their parent shows/seasons (an episode's watch
   /// flip changes what Continue Watching should show for its series).
-  Set<String>? get _watchedIds => hierarchicalEventIds(_onDeck);
+  Set<String>? get _watchedIds => hierarchicalEventIds(_onDeckCopies);
 
-  Set<String>? get _watchedGlobalKeys => hierarchicalEventGlobalKeys(_onDeck);
+  Set<String>? get _watchedGlobalKeys => hierarchicalEventGlobalKeys(_onDeckCopies);
 
   void _onWatchStateChanged(WatchStateEvent event) {
     if (event.changeType == WatchStateChangeType.progressUpdate && event.isNowWatched != true) {
       final viewOffset = event.viewOffset;
-      final index = _onDeck.indexWhere((item) => item.globalKey == event.globalKey);
-      if (viewOffset != null && index != -1 && _onDeck[index].viewOffsetMs != viewOffset) {
-        final title = _onDeckTitles[index];
-        final copy = title.copies.firstWhere((copy) => copy.item.globalKey == event.globalKey);
-        _replaceOnDeck(
-          List.of(_onDeckTitles)
-            ..[index] = _replaceCopy(title, event.globalKey, copy.item.copyWith(viewOffsetMs: viewOffset)),
-          hasMore: _hasMoreContinueWatching,
-        );
-        safeNotifyListeners();
-        unawaited(_syncSystemShelf(_onDeck));
-      }
+      final index = _onDeckIndexOfCopy(event.globalKey);
+      if (viewOffset == null || index == -1) return;
+      final title = _onDeckTitles[index];
+      final copy = title.copies.firstWhere((copy) => copy.item.globalKey == event.globalKey);
+      if (copy.progressMs == viewOffset) return;
+      _replaceOnDeck(
+        List.of(_onDeckTitles)
+          ..[index] = _replaceCopy(title, event.globalKey, copy.item.copyWith(viewOffsetMs: viewOffset)),
+        hasMore: _hasMoreContinueWatching,
+      );
+      safeNotifyListeners();
+      unawaited(_syncSystemShelf(_onDeck));
       return;
     }
 
@@ -985,8 +996,8 @@ class DiscoverProvider extends ChangeNotifier with DisposableChangeNotifierMixin
 
   void _evictFromOnDeck(bool Function(MediaItem item) matches) {
     final remaining = [
-      for (var i = 0; i < _onDeck.length; i++)
-        if (!matches(_onDeck[i])) _onDeckTitles[i],
+      for (final title in _onDeckTitles)
+        if (!title.copies.any((copy) => matches(copy.item))) title,
     ];
     if (remaining.length == _onDeckTitles.length) return;
     _replaceOnDeck(remaining, hasMore: _hasMoreContinueWatching);
@@ -995,7 +1006,7 @@ class DiscoverProvider extends ChangeNotifier with DisposableChangeNotifierMixin
   }
 
   /// Everything on screen: the Continue Watching row plus every hub row.
-  Iterable<MediaItem> get _visibleItems => _onDeck.followedBy(_hubs.expand((hub) => hub.items));
+  Iterable<MediaItem> get _visibleItems => _onDeckCopies.followedBy(_hubs.expand((hub) => hub.items));
 
   /// Deletions can affect any visible list, so the filter covers on-deck and
   /// hub items plus their parents (a deleted season/show takes its visible
@@ -1017,11 +1028,8 @@ class DiscoverProvider extends ChangeNotifier with DisposableChangeNotifierMixin
         (item.id == event.itemId || item.parentId == event.itemId || item.grandparentId == event.itemId);
 
     var changed = false;
-    final remainingOnDeck = [
-      for (var i = 0; i < _onDeck.length; i++)
-        if (!affected(_onDeck[i])) _onDeckTitles[i],
-    ];
-    if (remainingOnDeck.length != _onDeckTitles.length) {
+    final remainingOnDeck = [for (final title in _onDeckTitles) ?_retainCopies(title, (item) => !affected(item))];
+    if (!listEquals(remainingOnDeck, _onDeckTitles)) {
       _replaceOnDeck(remainingOnDeck, hasMore: _hasMoreContinueWatching);
       changed = true;
     }
