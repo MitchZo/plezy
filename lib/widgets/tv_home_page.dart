@@ -18,6 +18,7 @@ import '../utils/app_logger.dart';
 import '../utils/layout_constants.dart';
 import '../utils/tone_mapped_logo_image.dart';
 import 'cycling_media_backdrop.dart';
+import 'fitting_title_text.dart';
 import 'optimized_media_image.dart' show ClearLogoImage, blurArtwork;
 import 'rasterized_gradient.dart';
 import 'tv_browse_rail.dart';
@@ -399,6 +400,7 @@ class _SlideArt extends StatelessWidget {
         active: active,
         width: width,
         height: height,
+        alignment: Alignment.topCenter,
         fallbackColor: tokens(context).surface,
       ),
     );
@@ -408,9 +410,7 @@ class _SlideArt extends StatelessWidget {
 class _SlideText extends StatelessWidget {
   const _SlideText({required this.item, required this.logoPath, required this.client, required this.hideSpoilers});
 
-  static const _titleSize = 104.0;
   static const _titleLines = 2;
-  static const _width = 900.0;
 
   final MediaItem item;
   final String? logoPath;
@@ -420,16 +420,18 @@ class _SlideText extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final s = TvLayoutConstants.scaleOf(context);
+    final screen = MediaQuery.sizeOf(context);
+    final box = Size(screen.width * 0.25, screen.height * 0.15);
     final mono = tokens(context);
     final kind = item.kind == MediaKind.movie ? t.discover.movie : t.discover.tvShow;
     final summary = hideSpoilers && item.shouldHideSpoiler ? null : item.summary;
-    final title = Text(
+    final title = FittingTitleText(
       item.displayTitle,
       maxLines: _titleLines,
-      overflow: TextOverflow.ellipsis,
+      alignment: Alignment.bottomLeft,
       style: TextStyle(
         color: mono.text,
-        fontSize: _titleSize * s,
+        fontSize: box.height / _titleLines,
         height: 1,
         fontWeight: FontWeight.w800,
         letterSpacing: -2 * s,
@@ -444,19 +446,16 @@ class _SlideText extends StatelessWidget {
           style: TextStyle(color: mono.textMuted, fontSize: 22 * s, fontWeight: FontWeight.w700, letterSpacing: 3 * s),
         ),
         SizedBox(height: 10 * s),
-        if (logoPath case final path?)
-          ClearLogoImage(
-            client: client,
-            logoPath: path,
-            width: _width * s,
-            height: _titleSize * _titleLines * s,
-            fallbackWidth: _width * s,
-            alignment: Alignment.bottomLeft,
-            logoToneTarget: logoToneTargetFor(surface: mono.bg, foreground: mono.text),
-            fallbackBuilder: (context) => Align(alignment: Alignment.bottomLeft, child: title),
-          )
-        else
-          title,
+        ClearLogoImage(
+          client: client,
+          logoPath: logoPath,
+          width: box.width,
+          height: box.height,
+          fallbackWidth: box.width,
+          alignment: Alignment.bottomLeft,
+          logoToneTarget: logoToneTargetFor(surface: mono.bg, foreground: mono.text),
+          fallbackBuilder: (context) => title,
+        ),
         if (summary != null && summary.isNotEmpty) ...[
           SizedBox(height: 14 * s),
           Text(

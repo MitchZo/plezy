@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:plezy/i18n/strings.g.dart';
@@ -9,6 +10,8 @@ import 'package:plezy/media/media_kind.dart';
 import 'package:plezy/media/media_server_client.dart';
 import 'package:plezy/services/settings_service.dart';
 import 'package:plezy/theme/mono_theme.dart';
+import 'package:plezy/widgets/cycling_media_backdrop.dart';
+import 'package:plezy/widgets/optimized_media_image.dart' show ClearLogoImage;
 import 'package:plezy/widgets/tv_home_page.dart';
 
 import '../test_helpers/media_items.dart';
@@ -32,11 +35,12 @@ void main() {
     MediaKind kind = MediaKind.movie,
     String? clearLogoPath,
     String? grandparentId,
+    String? title,
   }) => testMediaItem(
     id: id,
     backend: MediaBackend.plex,
     kind: kind,
-    title: 'Title $id',
+    title: title ?? 'Title $id',
     summary: 'Synopsis for $id.',
     guid: guid,
     addedAt: addedAt,
@@ -112,9 +116,10 @@ void main() {
       bool autoAdvance = true,
       List<MediaItem>? items,
       MediaServerClient? client,
+      Size size = const Size(1920, 1080),
     }) async {
       tester.view.devicePixelRatio = 1.0;
-      tester.view.physicalSize = const Size(1920, 1080);
+      tester.view.physicalSize = size;
       addTearDown(tester.view.resetDevicePixelRatio);
       addTearDown(tester.view.resetPhysicalSize);
       await tester.pumpWidget(
@@ -203,6 +208,59 @@ void main() {
 
       expect(find.byType(Image), findsNothing);
       expect(find.text('Title 1'), findsOneWidget);
+      await dispose(tester);
+    });
+
+    for (final size in const [Size(1920, 1080), Size(2400, 1350), Size(960, 540)]) {
+      testWidgets('the wordmark box is 25% of the width by 15% of the height at $size', (tester) async {
+        await pumpCarousel(
+          tester,
+          size: size,
+          items: [movie('1', addedAt: 3, clearLogoPath: 'https://example.com/logo-1.png')],
+        );
+
+        final box = tester.getRect(find.byType(ClearLogoImage));
+        expect(box.width, closeTo(size.width * 0.25, 0.01));
+        expect(box.height, closeTo(size.height * 0.15, 0.01));
+        final logo = tester.getRect(find.byType(Image));
+        expect(logo.bottomLeft, box.bottomLeft, reason: 'the wordmark sits bottom-left in its box');
+        expect(tester.widget<Image>(find.byType(Image)).fit, BoxFit.contain);
+        await dispose(tester);
+      });
+    }
+
+    testWidgets('the backdrop is anchored top-centre with cover fit', (tester) async {
+      await pumpCarousel(tester);
+
+      final backdrop = tester.widget<CyclingMediaBackdrop>(find.byType(CyclingMediaBackdrop));
+      expect(backdrop.alignment, Alignment.topCenter);
+      expect(backdrop.fit, BoxFit.cover);
+      await dispose(tester);
+    });
+
+    testWidgets('a slide with no logo fits its text title in the wordmark box on two lines', (tester) async {
+      const long = 'The Lord of the Rings: The Return of the King';
+      await pumpCarousel(tester, items: [movie('1', addedAt: 3, title: long), movie('2', addedAt: 2)]);
+
+      final box = tester.getRect(find.byType(ClearLogoImage));
+      expect(box.size, const Size(480, 162));
+      final title = find.text(long);
+      expect(tester.widget<Text>(title).maxLines, 2);
+      final paragraph = tester.renderObject<RenderParagraph>(title);
+      expect(paragraph.didExceedMaxLines, isFalse, reason: 'the title shrinks rather than ellipsizing');
+      final rect = tester.getRect(title);
+      expect(rect.bottomLeft, box.bottomLeft);
+      expect(rect.width, lessThanOrEqualTo(box.width));
+      expect(rect.height, lessThanOrEqualTo(box.height));
+      expect(rect.height / tester.widget<Text>(title).style!.fontSize!, closeTo(2, 0.1));
+
+      await press(tester, LogicalKeyboardKey.arrowRight);
+      await tester.pump(const Duration(seconds: 1));
+      expect(
+        tester.widget<Text>(find.text('Title 2')).style!.fontSize,
+        162 / 2,
+        reason: 'a short title takes half the box height, one line of two',
+      );
       await dispose(tester);
     });
 
