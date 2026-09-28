@@ -887,7 +887,7 @@ void main() {
 
       expect(focused(), 'tv_home_carousel');
       expect(find.text('Title new'), findsOneWidget);
-      expect(find.text('Play'), findsOneWidget);
+      expect(find.text('Play'), findsNothing);
       expect(find.text('More Info'), findsOneWidget);
       expect(carousel(tester).top, 0);
       expect(carousel(tester).bottom, closeTo(860 * mockup, 0.5));

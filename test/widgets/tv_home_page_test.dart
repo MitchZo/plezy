@@ -112,8 +112,7 @@ void main() {
                 autoAdvance: autoAdvance,
                 hideSpoilers: false,
                 resolveClient: (_) => null,
-                onPlay: (item) => events.add('play:${item.id}'),
-                onMoreInfo: (item) => events.add('info:${item.id}'),
+                onSelect: (item) => events.add('details:${item.id}'),
                 onNavigateUp: () => events.add('up'),
                 onNavigateDown: () => events.add('down'),
                 onNavigateToSidebar: () => events.add('sidebar'),
@@ -141,15 +140,16 @@ void main() {
       return widths.indexOf(widest);
     }
 
-    testWidgets('shows the kicker, title, one-line synopsis, Play and More Info', (tester) async {
+    testWidgets('shows the kicker, title, one-line synopsis and a single More Info pill', (tester) async {
       await pumpCarousel(tester);
 
       expect(find.text('RECENTLY ADDED · MOVIE'), findsOneWidget);
       expect(find.text('Title 1'), findsOneWidget);
       final synopsis = tester.widget<Text>(find.text('Synopsis for 1.'));
       expect(synopsis.maxLines, 1);
-      expect(find.text('Play'), findsOneWidget);
+      expect(find.text('Play'), findsNothing);
       expect(find.text('More Info'), findsOneWidget);
+      expect(focusNode.descendants, isEmpty, reason: 'the pill is an affordance, not a focus stop');
       expect(activeDot(tester), 0);
       await dispose(tester);
     });
@@ -183,10 +183,8 @@ void main() {
       await pumpCarousel(tester);
 
       await press(tester, LogicalKeyboardKey.arrowRight);
-      expect(find.text('Title 1'), findsOneWidget, reason: 'right from Play lands on More Info first');
-      await press(tester, LogicalKeyboardKey.arrowRight);
       await tester.pump(const Duration(seconds: 1));
-      expect(find.text('Title 2'), findsOneWidget, reason: 'right from More Info steps to the next slide');
+      expect(find.text('Title 2'), findsOneWidget);
       expect(activeDot(tester), 1);
 
       await tester.pump(TvHomeCarousel.advanceInterval);
@@ -199,24 +197,48 @@ void main() {
       await dispose(tester);
     });
 
-    testWidgets('select plays the slide; More Info opens details', (tester) async {
+    testWidgets('right and left step one slide each; right stops at the last slide', (tester) async {
+      await pumpCarousel(tester);
+
+      await press(tester, LogicalKeyboardKey.arrowRight);
+      await press(tester, LogicalKeyboardKey.arrowRight);
+      await tester.pump(const Duration(seconds: 1));
+      expect(find.text('Title 3'), findsOneWidget);
+      expect(activeDot(tester), 2);
+
+      await press(tester, LogicalKeyboardKey.arrowRight);
+      await tester.pump(const Duration(seconds: 1));
+      expect(find.text('Title 3'), findsOneWidget);
+
+      await press(tester, LogicalKeyboardKey.arrowLeft);
+      await tester.pump(const Duration(seconds: 1));
+      expect(find.text('Title 2'), findsOneWidget);
+      expect(activeDot(tester), 1);
+      expect(events, isEmpty);
+      await dispose(tester);
+    });
+
+    testWidgets('select on any slide opens its details', (tester) async {
       await pumpCarousel(tester);
 
       await press(tester, LogicalKeyboardKey.select);
       await press(tester, LogicalKeyboardKey.arrowRight);
       await press(tester, LogicalKeyboardKey.select);
 
-      expect(events, ['play:1', 'info:1']);
+      expect(events, ['details:1', 'details:2']);
       await dispose(tester);
     });
 
-    testWidgets('down and up hand off; left from the first Play goes to the sidebar', (tester) async {
+    testWidgets('down and up hand off; left from the first slide goes to the sidebar', (tester) async {
       await pumpCarousel(tester);
 
       await press(tester, LogicalKeyboardKey.arrowDown);
       await press(tester, LogicalKeyboardKey.arrowUp);
+      await press(tester, LogicalKeyboardKey.arrowRight);
       await press(tester, LogicalKeyboardKey.arrowLeft);
+      expect(events, ['down', 'up']);
 
+      await press(tester, LogicalKeyboardKey.arrowLeft);
       expect(events, ['down', 'up', 'sidebar']);
       await dispose(tester);
     });

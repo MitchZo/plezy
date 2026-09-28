@@ -135,6 +135,33 @@ void main() {
       expect(servers.single.connections.first.relay, isFalse);
       expect(servers.single.connections.first.ipv6, isFalse);
     });
+
+    test('fetchServers drops servers plex.tv has not seen for over 30 days', () async {
+      final now = DateTime.now().toUtc();
+      Map<String, dynamic> server(String id, {Duration? seenAgo}) => _serverJson()
+        ..['clientIdentifier'] = id
+        ..['lastSeenAt'] = seenAgo == null ? null : now.subtract(seenAgo).toIso8601String();
+      final client = MediaServerHttpClient(
+        client: MockClient(
+          (_) async => http.Response(
+            jsonEncode([
+              server('live', seenAgo: const Duration(hours: 2)),
+              server('off-for-a-month', seenAgo: const Duration(days: 29)),
+              server('abandoned', seenAgo: const Duration(days: 31)),
+              server('long-gone', seenAgo: const Duration(days: 700)),
+              server('undated'),
+            ]),
+            200,
+            headers: {'content-type': 'application/json'},
+          ),
+        ),
+      );
+      addTearDown(client.close);
+
+      final servers = await PlexAuthService.forTesting(http: client).fetchServers('token');
+
+      expect(servers.map((s) => s.clientIdentifier), ['live', 'off-for-a-month', 'undated']);
+    });
   });
 }
 

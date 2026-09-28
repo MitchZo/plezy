@@ -258,7 +258,8 @@ class PlexAuthService {
       );
     }
 
-    return servers;
+    final now = DateTime.now();
+    return servers.where((server) => !server.isAbandonedAt(now)).toList();
   }
 
   Future<Map<String, dynamic>> getUserInfo(String authToken) async {
@@ -366,6 +367,13 @@ class PlexServer {
     this.platform,
     this.lastSeenAt,
   });
+
+  static const abandonedAfter = Duration(days: 30);
+
+  bool isAbandonedAt(DateTime now) {
+    final seen = lastSeenAt;
+    return seen != null && now.difference(seen) > abandonedAfter;
+  }
 
   factory PlexServer.fromJson(Map<String, dynamic> json) {
     // Validate required fields first
