@@ -9,15 +9,21 @@ import 'rasterized_gradient.dart';
 /// over backdrop artwork — and the scheme surface otherwise. [child] is laid
 /// out below the status bar with the standard chrome insets.
 class ToolbarScrim extends StatelessWidget {
-  const ToolbarScrim({super.key, required this.child});
+  const ToolbarScrim({super.key, required this.child, this.scrim = true});
 
   final Widget child;
+  final bool scrim;
 
   @override
   Widget build(BuildContext context) {
     final statusBarHeight = MediaQuery.paddingOf(context).top;
     final colorScheme = Theme.of(context).colorScheme;
     final overlayColor = colorScheme.brightness == Brightness.dark ? Colors.black : colorScheme.surface;
+    final padded = Padding(
+      padding: EdgeInsets.only(top: statusBarHeight + 8, left: 16, right: 16, bottom: 16),
+      child: child,
+    );
+    if (!scrim) return padded;
     return RasterizedGradient(
       gradient: LinearGradient(
         begin: Alignment.topCenter,
@@ -30,10 +36,7 @@ class ToolbarScrim extends StatelessWidget {
         ],
         stops: const [0.0, 0.3, 0.6, 1.0],
       ),
-      child: Padding(
-        padding: EdgeInsets.only(top: statusBarHeight + 8, left: 16, right: 16, bottom: 16),
-        child: child,
-      ),
+      child: padded,
     );
   }
 }
