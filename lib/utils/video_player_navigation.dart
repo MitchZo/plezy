@@ -9,8 +9,10 @@ import 'package:provider/provider.dart';
 import '../media/media_item.dart';
 import '../media/media_version.dart';
 import '../media/media_version_preference.dart';
+import '../media/merged_item.dart';
 import '../mpv/mpv.dart';
 import '../models/transcode_quality_preset.dart';
+import '../providers/discover_provider.dart';
 import '../providers/download_provider.dart';
 import '../providers/multi_server_provider.dart';
 import '../providers/watch_state_store.dart';
@@ -23,6 +25,7 @@ import '../services/offline_watch_sync_service.dart';
 import '../services/settings_service.dart';
 import '../services/playback_launch_observer.dart';
 import '../services/playback_coordinator.dart';
+import '../services/playback_source_chooser.dart';
 import '../services/music/music_playback_service.dart';
 import 'app_logger.dart';
 import 'dialogs.dart';
@@ -302,6 +305,7 @@ Future<bool?> navigateToVideoPlayer(
   bool strictMediaSelection = false,
   bool explicitStartPolicy = false,
   PlaybackLaunchObserver? launchObserver,
+  List<MediaItem> alternateCopies = const [],
 }) async {
   if (!isOffline && watchTogetherLease == null) {
     final watchTogether = context.read<WatchTogetherProvider?>();
@@ -480,6 +484,7 @@ Future<bool?> navigateToVideoPlayer(
         strictMediaSelection: strictMediaSelection,
         isLaunchCurrent: isLaunchCurrent,
         launchObserver: launchObserver,
+        alternateCopies: alternateCopies,
       ),
     );
 
@@ -489,6 +494,31 @@ Future<bool?> navigateToVideoPlayer(
     if (markedInFlight) _inFlightLaunches.remove(launchIdentity);
   }
   return pushFuture;
+}
+
+MergedItem? mergedTitleFor(BuildContext context, String globalKey) =>
+    PlatformDetector.isAppleTV() ? context.read<DiscoverProvider?>()?.continueWatchingTitle(globalKey) : null;
+
+Future<bool?> navigateToChosenCopy(BuildContext context, MergedItem title) {
+  final manager = context.read<MultiServerProvider>().serverManager;
+  bool online(MediaCopy copy) {
+    final serverId = serverIdOrNull(copy.serverId);
+    return serverId != null && manager.isClientOnline(serverId);
+  }
+
+  final ordered = orderPlaybackCopies(
+    [for (final copy in title.copies) MediaCopy(copy.item, reachable: online(copy))],
+    ownedServerIds: {
+      for (final copy in title.copies)
+        if (serverIdOrNull(copy.serverId) case final serverId? when manager.isOwnerOrAdmin(serverId)) serverId,
+    },
+  );
+  if (ordered.isEmpty) return navigateToVideoPlayer(context, metadata: title.preferred.item);
+  return navigateToVideoPlayer(
+    context,
+    metadata: ordered.first.item,
+    alternateCopies: [for (final copy in ordered.skip(1)) copy.item],
+  );
 }
 
 /// Navigates to the video player and optionally refreshes content when returning.

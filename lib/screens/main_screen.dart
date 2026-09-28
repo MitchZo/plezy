@@ -25,6 +25,7 @@ import '../widgets/app_icon.dart';
 import '../utils/platform_detector.dart';
 import '../utils/snackbar_helper.dart';
 import '../utils/update_dialog.dart';
+import '../utils/global_key_utils.dart';
 import '../utils/video_player_navigation.dart';
 import '../mixins/mounted_set_state_mixin.dart';
 import '../mixins/refreshable.dart';
@@ -925,6 +926,12 @@ class _MainScreenState extends State<MainScreen>
     }
 
     final (serverId, ratingKey) = parsed;
+
+    final title = mergedTitleFor(context, buildGlobalKey(serverId, ratingKey));
+    if (title != null) {
+      unawaited(navigateToChosenCopy(context, title));
+      return;
+    }
 
     try {
       final multiServer = context.read<MultiServerProvider>();
