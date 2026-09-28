@@ -14,9 +14,11 @@ import '../media/media_server_client.dart';
 import '../media/merged_item.dart';
 import '../navigation/main_screen_scope.dart';
 import '../theme/mono_tokens.dart';
+import '../utils/app_logger.dart';
 import '../utils/layout_constants.dart';
+import '../utils/tone_mapped_logo_image.dart';
 import 'cycling_media_backdrop.dart';
-import 'optimized_media_image.dart' show blurArtwork;
+import 'optimized_media_image.dart' show ClearLogoImage, blurArtwork;
 import 'rasterized_gradient.dart';
 import 'tv_browse_rail.dart';
 import 'tv_spotlight_background.dart';
@@ -41,6 +43,19 @@ List<MediaItem> recentlyAddedSlides(List<MediaHub> rows) {
   mergeSort(titles, compare: (a, b) => newest(b).compareTo(newest(a)));
   return [for (final title in titles.take(_maxSlides)) title.displayItem];
 }
+
+final _fetchedLogos = <String, String?>{};
+
+@visibleForTesting
+void clearCarouselLogoCacheForTesting() => _fetchedLogos.clear();
+
+String _logoOwnerId(MediaItem item) =>
+    switch (item.kind) {
+      MediaKind.episode => item.grandparentId,
+      MediaKind.season => item.parentId,
+      _ => null,
+    } ??
+    item.id;
 
 class TvHomePage extends StatelessWidget {
   const TvHomePage({
@@ -177,6 +192,7 @@ class _TvHomeCarouselState extends State<TvHomeCarousel> {
     super.initState();
     widget.focusNode.addListener(_onFocusChange);
     _scheduleAdvance(TvHomeCarousel.advanceInterval);
+    _fetchMissingLogos();
   }
 
   @override
@@ -190,7 +206,10 @@ class _TvHomeCarouselState extends State<TvHomeCarousel> {
       oldWidget.items.map((item) => item.globalKey),
       widget.items.map((item) => item.globalKey),
     );
-    if (slidesChanged) _slide = 0;
+    if (slidesChanged) {
+      _slide = 0;
+      _fetchMissingLogos();
+    }
     if (slidesChanged || oldWidget.autoAdvance != widget.autoAdvance) {
       _scheduleAdvance(TvHomeCarousel.advanceInterval);
     }
@@ -204,6 +223,31 @@ class _TvHomeCarouselState extends State<TvHomeCarousel> {
   }
 
   void _onFocusChange() => setState(() {});
+
+  String? _logoPath(MediaItem item) {
+    final path = item.clearLogoPath ?? _fetchedLogos[item.globalKey];
+    return path == null || path.isEmpty ? null : path;
+  }
+
+  void _fetchMissingLogos() {
+    for (final item in widget.items) {
+      if (_logoPath(item) != null || _fetchedLogos.containsKey(item.globalKey)) continue;
+      final client = widget.resolveClient(item);
+      if (client != null) unawaited(_fetchLogo(item, client));
+    }
+  }
+
+  Future<void> _fetchLogo(MediaItem item, MediaServerClient client) async {
+    final String? logo;
+    try {
+      logo = (await client.fetchItem(_logoOwnerId(item)))?.clearLogoPath;
+    } catch (error, stackTrace) {
+      appLogger.d('Carousel logo lookup failed', error: error, stackTrace: stackTrace);
+      return;
+    }
+    _fetchedLogos[item.globalKey] = logo;
+    if (logo != null && mounted) setState(() {});
+  }
 
   void _scheduleAdvance(Duration delay) {
     _advanceTimer?.cancel();
@@ -293,28 +337,36 @@ class _TvHomeCarouselState extends State<TvHomeCarousel> {
                         Stack(alignment: Alignment.bottomLeft, children: [...previous, ?current]),
                     child: KeyedSubtree(
                       key: ValueKey(item.globalKey),
-                      child: _SlideText(item: item, hideSpoilers: widget.hideSpoilers),
+                      child: _SlideText(
+                        item: item,
+                        logoPath: _logoPath(item),
+                        client: widget.resolveClient(item),
+                        hideSpoilers: widget.hideSpoilers,
+                      ),
                     ),
                   ),
                   SizedBox(height: 36 * s),
-                  _Pill(label: t.discover.moreInfo, focused: hasFocus),
-                  SizedBox(height: 28 * s),
-                  Row(
-                    children: [
-                      for (var i = 0; i < widget.items.length; i++) ...[
-                        if (i > 0) SizedBox(width: 12 * s),
-                        AnimatedContainer(
-                          key: ValueKey('tv_home_carousel_dot_$i'),
-                          duration: mono.normal,
-                          width: (i == _slide ? 36 : 12) * s,
-                          height: 12 * s,
-                          decoration: BoxDecoration(
-                            color: i == _slide ? mono.text : mono.text.withValues(alpha: 0.35),
-                            borderRadius: BorderRadius.circular(6 * s),
+                  AnimatedOpacity(
+                    key: const ValueKey('tv_home_carousel_dots'),
+                    opacity: hasFocus ? 1 : 0.4,
+                    duration: mono.fast,
+                    child: Row(
+                      children: [
+                        for (var i = 0; i < widget.items.length; i++) ...[
+                          if (i > 0) SizedBox(width: 12 * s),
+                          AnimatedContainer(
+                            key: ValueKey('tv_home_carousel_dot_$i'),
+                            duration: mono.normal,
+                            width: (i == _slide ? 36 : 12) * s,
+                            height: 12 * s,
+                            decoration: BoxDecoration(
+                              color: i == _slide ? mono.text : mono.text.withValues(alpha: 0.35),
+                              borderRadius: BorderRadius.circular(6 * s),
+                            ),
                           ),
-                        ),
+                        ],
                       ],
-                    ],
+                    ),
                   ),
                 ],
               ),
@@ -354,9 +406,15 @@ class _SlideArt extends StatelessWidget {
 }
 
 class _SlideText extends StatelessWidget {
-  const _SlideText({required this.item, required this.hideSpoilers});
+  const _SlideText({required this.item, required this.logoPath, required this.client, required this.hideSpoilers});
+
+  static const _titleSize = 104.0;
+  static const _titleLines = 2;
+  static const _width = 900.0;
 
   final MediaItem item;
+  final String? logoPath;
+  final MediaServerClient? client;
   final bool hideSpoilers;
 
   @override
@@ -365,6 +423,18 @@ class _SlideText extends StatelessWidget {
     final mono = tokens(context);
     final kind = item.kind == MediaKind.movie ? t.discover.movie : t.discover.tvShow;
     final summary = hideSpoilers && item.shouldHideSpoiler ? null : item.summary;
+    final title = Text(
+      item.displayTitle,
+      maxLines: _titleLines,
+      overflow: TextOverflow.ellipsis,
+      style: TextStyle(
+        color: mono.text,
+        fontSize: _titleSize * s,
+        height: 1,
+        fontWeight: FontWeight.w800,
+        letterSpacing: -2 * s,
+      ),
+    );
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
@@ -374,18 +444,19 @@ class _SlideText extends StatelessWidget {
           style: TextStyle(color: mono.textMuted, fontSize: 22 * s, fontWeight: FontWeight.w700, letterSpacing: 3 * s),
         ),
         SizedBox(height: 10 * s),
-        Text(
-          item.displayTitle,
-          maxLines: 2,
-          overflow: TextOverflow.ellipsis,
-          style: TextStyle(
-            color: mono.text,
-            fontSize: 104 * s,
-            height: 1,
-            fontWeight: FontWeight.w800,
-            letterSpacing: -2 * s,
-          ),
-        ),
+        if (logoPath case final path?)
+          ClearLogoImage(
+            client: client,
+            logoPath: path,
+            width: _width * s,
+            height: _titleSize * _titleLines * s,
+            fallbackWidth: _width * s,
+            alignment: Alignment.bottomLeft,
+            logoToneTarget: logoToneTargetFor(surface: mono.bg, foreground: mono.text),
+            fallbackBuilder: (context) => Align(alignment: Alignment.bottomLeft, child: title),
+          )
+        else
+          title,
         if (summary != null && summary.isNotEmpty) ...[
           SizedBox(height: 14 * s),
           Text(
@@ -396,42 +467,6 @@ class _SlideText extends StatelessWidget {
           ),
         ],
       ],
-    );
-  }
-}
-
-class _Pill extends StatelessWidget {
-  const _Pill({required this.label, required this.focused});
-
-  final String label;
-  final bool focused;
-
-  @override
-  Widget build(BuildContext context) {
-    final s = TvLayoutConstants.scaleOf(context);
-    final mono = tokens(context);
-    return AnimatedScale(
-      scale: focused ? 1.08 : 1,
-      duration: mono.fast,
-      child: AnimatedContainer(
-        duration: mono.fast,
-        padding: EdgeInsets.symmetric(horizontal: 40 * s, vertical: 18 * s),
-        decoration: BoxDecoration(
-          color: mono.text.withValues(alpha: 0.16),
-          borderRadius: BorderRadius.circular(MonoTokens.radiusFull),
-          boxShadow: focused
-              ? [
-                  BoxShadow(color: Colors.black.withValues(alpha: 0.6), blurRadius: 60 * s, offset: Offset(0, 24 * s)),
-                  BoxShadow(color: mono.text, spreadRadius: 9 * s),
-                  BoxShadow(color: mono.bg, spreadRadius: 4 * s),
-                ]
-              : null,
-        ),
-        child: Text(
-          label,
-          style: TextStyle(color: mono.text, fontSize: 30 * s, fontWeight: FontWeight.w600),
-        ),
-      ),
     );
   }
 }
