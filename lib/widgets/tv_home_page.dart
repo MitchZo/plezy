@@ -292,6 +292,7 @@ class _TvHomeCarouselState extends State<TvHomeCarousel> {
     final settings = SettingsService.instance;
     final layout = HeroLayout.decode(settings.read(SettingsService.heroLayout));
     final tuning = settings.read(SettingsService.heroLayoutTuner);
+    final dot = layout[HeroLayoutField.dotSize] * h;
     return Focus(
       focusNode: widget.focusNode,
       onKeyEvent: tuning
@@ -371,15 +372,15 @@ class _TvHomeCarouselState extends State<TvHomeCarousel> {
                 child: Row(
                   children: [
                     for (var i = 0; i < widget.items.length; i++) ...[
-                      if (i > 0) SizedBox(width: 10 * h),
+                      if (i > 0) SizedBox(width: dot),
                       AnimatedContainer(
                         key: ValueKey('tv_home_carousel_dot_$i'),
                         duration: mono.normal,
-                        width: (i == _slide ? 30 : 10) * h,
-                        height: 10 * h,
+                        width: i == _slide ? dot * 3 : dot,
+                        height: dot,
                         decoration: BoxDecoration(
                           color: i == _slide ? mono.text : mono.text.withValues(alpha: 0.35),
-                          borderRadius: BorderRadius.circular(5 * h),
+                          borderRadius: BorderRadius.circular(dot / 2),
                         ),
                       ),
                     ],

@@ -9,7 +9,8 @@ enum HeroLayoutField {
   synopsisLines('Synopsis lines', step: 1, min: 0, max: 5, fallback: 3),
   blockTop('Block top', step: 4, min: 0, max: 500, fallback: 312),
   blockWidth('Block width', fraction: true, step: 0.01, min: 0.2, max: 0.9, fallback: 0.44),
-  dotsBottom('Dots from bottom', step: 4, min: 0, max: 400, fallback: 110);
+  dotsBottom('Dots from bottom', step: 4, min: 0, max: 400, fallback: 110),
+  dotSize('Dot size', step: 1, min: 4, max: 24, fallback: 10);
 
   const HeroLayoutField(
     this.label, {

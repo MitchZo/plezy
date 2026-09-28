@@ -256,6 +256,8 @@ void main() {
       final hero = tester.getRect(find.byType(TvHomeCarousel));
       final dots = tester.getRect(find.byKey(const ValueKey('tv_home_carousel_dots')));
       expect(hero.bottom - dots.bottom, closeTo(110 * 0.5, 0.5));
+      expect(dots.height, closeTo(10 * 0.5, 0.01));
+      expect(tester.getSize(find.byKey(const ValueKey('tv_home_carousel_dot_0'))).width, closeTo(30 * 0.5, 0.01));
       expect(tester.widget<Text>(find.text('Synopsis for 1.')).maxLines, 3);
       expect(find.byKey(const ValueKey('tv_home_hero_tuner')), findsNothing);
       await dispose(tester);

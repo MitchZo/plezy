@@ -11,6 +11,7 @@ void main() {
     expect(layout[HeroLayoutField.synopsisLines], 3);
     expect(HeroLayoutField.synopsisLines.min, 0, reason: 'zero lines is allowed and hides the synopsis');
     expect(layout[HeroLayoutField.dotsBottom], 110);
+    expect(layout[HeroLayoutField.dotSize], 10);
   });
 
   test('adjust steps by the field size and clamps at the bounds; reset returns the default', () {
