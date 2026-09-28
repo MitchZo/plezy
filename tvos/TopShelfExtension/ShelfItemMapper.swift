@@ -19,6 +19,7 @@ struct ShelfFetchedItem {
   let recency: Double
   var identityKeys: [String] = []
   var guid: String? = nil
+  var contentRating: String? = nil
 
   var titleBucket: String? {
     guard let scope = ShelfItemMapper.identityScope(type) else { return nil }
@@ -173,7 +174,8 @@ enum ShelfItemMapper {
       posterUrl: posterPath.flatMap { plexPosterUrl(path: $0, baseUrl: baseUrl, token: token) },
       recency: flexibleDouble(metadata["lastViewedAt"]) ?? 0,
       identityKeys: plexIdentityKeys(metadata, type: type, guid: guid),
-      guid: guid
+      guid: guid,
+      contentRating: metadata["contentRating"] as? String
     )
   }
 
@@ -269,7 +271,8 @@ enum ShelfItemMapper {
       lastPlaybackPositionMilliseconds: flexibleDouble(userData["PlaybackPositionTicks"])
         .map { $0 / 10_000 },
       posterUrl: mediaBrowserPosterUrl(itemId: posterItemId, baseUrl: baseUrl, token: token),
-      recency: (userData["LastPlayedDate"] as? String).flatMap(parseMediaBrowserDate) ?? 0
+      recency: (userData["LastPlayedDate"] as? String).flatMap(parseMediaBrowserDate) ?? 0,
+      contentRating: item["OfficialRating"] as? String
     )
   }
 

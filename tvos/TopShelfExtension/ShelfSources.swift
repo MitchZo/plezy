@@ -12,6 +12,35 @@ enum ShelfServerKind: String, Decodable {
   case emby
 }
 
+enum ShelfRestrictionLevel: String, Decodable {
+  case youngerKid
+  case olderKid
+  case teen
+
+  private var allowedRatings: [String] {
+    switch self {
+    case .youngerKid: return ["G", "TV-Y", "TV-G"]
+    case .olderKid: return Self.youngerKid.allowedRatings + ["PG", "TV-Y7", "TV-PG"]
+    case .teen: return Self.olderKid.allowedRatings + ["PG-13", "TV-14"]
+    }
+  }
+
+  func admits(_ contentRating: String?) -> Bool {
+    guard let contentRating else { return false }
+    return allowedRatings.map(Self.skeleton).contains(Self.skeleton(contentRating))
+  }
+
+  private static func skeleton(_ raw: String) -> String {
+    let unprefixed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+      .replacingOccurrences(of: "^[a-z]{2,3}/", with: "", options: [.regularExpression, .caseInsensitive])
+    return String(String.UnicodeScalarView(unprefixed.uppercased().unicodeScalars.filter(isCanonicalScalar)))
+  }
+
+  private static func isCanonicalScalar(_ scalar: Unicode.Scalar) -> Bool {
+    ("A"..."Z").contains(scalar) || ("0"..."9").contains(scalar)
+  }
+}
+
 /// Token-free server descriptor as persisted in app-group defaults.
 struct ShelfServerDescriptor: Decodable {
   let serverId: String
@@ -40,6 +69,7 @@ struct ShelfSourcesPayload: Decodable {
   let ownerId: String
   let maxItems: Int?
   let sectionTitle: String?
+  let restrictionLevel: ShelfRestrictionLevel?
   let servers: [ShelfServerDescriptor]
 
   private enum CodingKeys: String, CodingKey {
@@ -47,6 +77,7 @@ struct ShelfSourcesPayload: Decodable {
     case ownerId
     case maxItems
     case sectionTitle
+    case restrictionLevel
     case servers
   }
 
@@ -66,6 +97,7 @@ struct ShelfSourcesPayload: Decodable {
     ownerId = try container.decode(String.self, forKey: .ownerId)
     maxItems = try container.decodeIfPresent(Int.self, forKey: .maxItems)
     sectionTitle = try container.decodeIfPresent(String.self, forKey: .sectionTitle)
+    restrictionLevel = try container.decodeIfPresent(ShelfRestrictionLevel.self, forKey: .restrictionLevel)
     servers = (try container.decodeIfPresent([LossyServer].self, forKey: .servers) ?? [])
       .compactMap(\.descriptor)
   }
@@ -87,6 +119,7 @@ enum ShelfSourceStore {
     let ownerId: String
     let maxItems: Int
     let sectionTitle: String?
+    let restrictionLevel: ShelfRestrictionLevel?
     let servers: [ShelfServerSource]
   }
 
@@ -141,6 +174,7 @@ enum ShelfSourceStore {
       ownerId: payload.ownerId,
       maxItems: maxItems,
       sectionTitle: payload.sectionTitle,
+      restrictionLevel: payload.restrictionLevel,
       servers: servers
     )
   }

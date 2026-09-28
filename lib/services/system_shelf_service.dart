@@ -10,6 +10,7 @@ import '../media/media_item.dart';
 import '../media/media_item_types.dart';
 import '../media/media_kind.dart';
 import '../media/media_server_client.dart';
+import '../models/plex/plex_restriction.dart';
 import '../utils/app_logger.dart';
 import '../utils/platform_detector.dart';
 import 'jellyfin_client.dart';
@@ -282,6 +283,10 @@ class SystemShelfService {
     final generation = _generation;
 
     final servers = clients.map(_describeServerSource).nonNulls.toList(growable: false);
+    final restrictionLevel = clients
+        .whereType<PlexClient>()
+        .map((client) => client.readRestrictionLevel())
+        .fold(PlexRestrictionLevel.none, (strictest, level) => level.index < strictest.index ? level : strictest);
     final result = await _enqueueMutation<bool>(() async {
       if (!_owns(profileId, generation)) return false;
       return await _invokeGuarded<bool>(
@@ -291,6 +296,7 @@ class SystemShelfService {
               'servers': servers,
               'maxItems': 20,
               'sectionTitle': t.discover.continueWatching,
+              if (restrictionLevel != PlexRestrictionLevel.none) 'restrictionLevel': restrictionLevel.name,
             }),
             label: 'Failed to update system shelf sources',
             severe: true,
