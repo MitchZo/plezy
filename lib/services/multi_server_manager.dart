@@ -126,6 +126,10 @@ class MultiServerManager {
   /// (see [PlexClient.plexAccountId]).
   final Map<String, String> _plexAccountByServer = {};
 
+  final Set<String> _borrowedServers = {};
+
+  bool isBorrowedServer(ServerId serverId) => _borrowedServers.contains(serverId);
+
   String? _resolveClientIdentifier(ServerId serverId) => _clientIdByServer[serverId];
 
   /// Record the Plex identity a server is bound under — the single writer for
@@ -138,9 +142,15 @@ class MultiServerManager {
     required String clientIdentifier,
     required String accountId,
     PlexProfileScopeId? scope,
+    bool borrowed = false,
   }) {
     _clientIdByServer[serverId] = clientIdentifier;
     _plexAccountByServer[serverId] = accountId;
+    if (borrowed) {
+      _borrowedServers.add(serverId);
+    } else {
+      _borrowedServers.remove(serverId);
+    }
     _plexServers[serverId] = server;
     if (scope != null) _plexScopeByServer[serverId] = scope;
     final client = _clients[serverId];
@@ -613,6 +623,7 @@ class MultiServerManager {
     _plexServers.remove(serverId);
     _clientIdByServer.remove(serverId);
     _plexAccountByServer.remove(serverId);
+    _borrowedServers.remove(serverId);
     _plexScopeByServer.remove(serverId);
     _serverStatus.remove(serverId);
     _authErrorServers.remove(serverId);
@@ -648,6 +659,7 @@ class MultiServerManager {
   Future<Set<String>> refreshTokensForProfile(
     PlexAccountConnection connection, {
     required String profileId,
+    bool borrowed = false,
     Duration timeout = MediaServerTimeouts.perServerConnect,
   }) async {
     final accountId = connection.id;
@@ -678,6 +690,7 @@ class MultiServerManager {
             clientIdentifier: connection.clientIdentifier,
             accountId: connection.id,
             scope: profileScopeId,
+            borrowed: borrowed,
           );
           _authErrorServers.remove(serverId);
           _serverStatus[serverId] = true;
@@ -708,6 +721,7 @@ class MultiServerManager {
         clientIdentifier: connection.clientIdentifier,
         accountId: connection.id,
         scope: profileScopeId,
+        borrowed: borrowed,
       );
       try {
         final client =

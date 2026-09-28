@@ -528,12 +528,17 @@ class ActiveProfileBinder {
       'ActiveProfileBinder: cache lookup for ${profile.displayName} (account=${account.id}, '
       'uuid=$homeUuid, useCache=$useCache, preVerified=$preVerified): ${cachedToken == null ? (useCache ? "MISS" : "BYPASS") : "HIT"}',
     );
-    return _bindPlexWithTokenPolicy(
+    final borrows = profile.plexRestrictionLevel != PlexRestrictionLevel.none;
+    final parentListing = borrows
+        ? _settleServerFetch(_fetchServersTimed(auth, account.accountToken, '${profile.displayName} parent'))
+        : null;
+    final own = await _bindPlexWithTokenPolicy(
       auth: auth,
       account: account,
       profileId: profile.id,
       profileLabel: profile.displayName,
       generation: generation,
+      awaitFreshListing: borrows,
       cachedToken: cachedToken,
       invalidateCachedToken: () => profileConnections.recordToken(profile.id, parentId, ''),
       mintToken: () async {
@@ -575,6 +580,50 @@ class ActiveProfileBinder {
           '(account=${account.id}, uuid=$homeUuid, tokenLen=${token.length})',
         );
       },
+    );
+    if (parentListing == null) return own;
+    return _attachBorrowedServers(
+      own,
+      parentListing: parentListing,
+      account: account,
+      profile: profile,
+      generation: generation,
+    );
+  }
+
+  Future<_ProfileBindResult> _attachBorrowedServers(
+    _ProfileBindResult own, {
+    required Future<_FetchOutcome> parentListing,
+    required PlexAccountConnection account,
+    required Profile profile,
+    required int generation,
+  }) async {
+    final ownListing = own.discoveredMembership[account.id];
+    final parentServers = (await parentListing).servers;
+    if (!_isCurrentBind(profile.id, generation)) return const _ProfileBindResult.empty();
+    if (ownListing == null || parentServers == null) {
+      appLogger.w(
+        'ActiveProfileBinder: no borrowed servers for ${profile.displayName}; a server listing is unavailable',
+      );
+      return own;
+    }
+    final borrowed = [
+      for (final server in parentServers)
+        if (!ownListing.contains(server.clientIdentifier)) server,
+    ];
+    if (borrowed.isEmpty) return own;
+    final bound = await serverManager.refreshTokensForProfile(
+      account.copyWith(servers: borrowed),
+      profileId: profile.id,
+      borrowed: true,
+    );
+    appLogger.i(
+      'ActiveProfileBinder: borrowed ${bound.length}/${borrowed.length} parent servers for ${profile.displayName}',
+    );
+    return _ProfileBindResult(
+      visibleServerIds: {...own.visibleServerIds, ...bound},
+      expectedServerIds: {...own.expectedServerIds, for (final server in borrowed) server.clientIdentifier},
+      discoveredMembership: own.discoveredMembership,
     );
   }
 
@@ -698,6 +747,7 @@ class ActiveProfileBinder {
     required String profileId,
     required String profileLabel,
     required int generation,
+    bool awaitFreshListing = false,
     required String? cachedToken,
     required Future<void> Function() invalidateCachedToken,
     required Future<String?> Function() mintToken,
@@ -735,7 +785,7 @@ class ActiveProfileBinder {
         );
         if (!_isCurrentBind(profileId, generation)) return const _ProfileBindResult.empty();
         final cachedServerIds = account.servers.map((server) => server.clientIdentifier).toSet();
-        if (optimistic != null && setEquals(optimistic.visibleServerIds, cachedServerIds)) {
+        if (!awaitFreshListing && optimistic != null && setEquals(optimistic.visibleServerIds, cachedServerIds)) {
           _reconcileWhenFetchLands(
             fetchOutcome: fetchOutcome,
             account: account,
