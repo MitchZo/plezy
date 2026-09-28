@@ -223,8 +223,28 @@ void main() {
         expect(box.width, closeTo(size.width * 0.25, 0.01));
         expect(box.height, closeTo(size.height * 0.15, 0.01));
         final logo = tester.getRect(find.byType(Image));
-        expect(logo.bottomLeft, box.bottomLeft, reason: 'the wordmark sits bottom-left in its box');
+        expect(logo.topLeft, box.topLeft, reason: 'the wordmark sits top-left in its box');
         expect(tester.widget<Image>(find.byType(Image)).fit, BoxFit.contain);
+        await dispose(tester);
+      });
+    }
+
+    for (final size in const [Size(1920, 1080), Size(960, 540)]) {
+      testWidgets('the text block sits top-left and its type scales with the screen at $size', (tester) async {
+        await pumpCarousel(
+          tester,
+          size: size,
+          items: [movie('1', addedAt: 3, clearLogoPath: 'https://example.com/logo-1.png'), movie('2', addedAt: 2)],
+        );
+
+        final h = size.height / 1080;
+        final kicker = find.text('RECENTLY ADDED · MOVIE');
+        final synopsis = find.text('Synopsis for 1.');
+        expect(tester.getRect(kicker).top, closeTo(80 * h, 0.5), reason: 'the block hangs from the top of the hero');
+        expect(tester.getRect(kicker).bottom, lessThanOrEqualTo(tester.getRect(find.byType(ClearLogoImage)).top));
+        expect(tester.getRect(synopsis).top, greaterThanOrEqualTo(tester.getRect(find.byType(ClearLogoImage)).bottom));
+        expect(tester.widget<Text>(kicker).style!.fontSize, closeTo(18 * h, 0.01));
+        expect(tester.widget<Text>(synopsis).style!.fontSize, closeTo(24 * h, 0.01));
         await dispose(tester);
       });
     }
@@ -249,7 +269,7 @@ void main() {
       final paragraph = tester.renderObject<RenderParagraph>(title);
       expect(paragraph.didExceedMaxLines, isFalse, reason: 'the title shrinks rather than ellipsizing');
       final rect = tester.getRect(title);
-      expect(rect.bottomLeft, box.bottomLeft);
+      expect(rect.topLeft, box.topLeft);
       expect(rect.width, lessThanOrEqualTo(box.width));
       expect(rect.height, lessThanOrEqualTo(box.height));
       expect(rect.height / tester.widget<Text>(title).style!.fontSize!, closeTo(2, 0.1));

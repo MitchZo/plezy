@@ -275,6 +275,8 @@ class _TvHomeCarouselState extends State<TvHomeCarousel> {
     if (widget.items.isEmpty) return const SizedBox.shrink();
     final item = widget.items[_slide];
     final s = TvLayoutConstants.scaleOf(context);
+    final screen = MediaQuery.sizeOf(context);
+    final h = screen.height / 1080;
     final mono = tokens(context);
     final hasFocus = widget.focusNode.hasFocus;
     return Focus(
@@ -321,13 +323,21 @@ class _TvHomeCarouselState extends State<TvHomeCarousel> {
                       stops: const [0, 0.55],
                     ),
                   ),
+                  RasterizedGradient(
+                    gradient: LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      colors: [mono.bg.withValues(alpha: 0.6), mono.bg.withValues(alpha: 0)],
+                      stops: const [0, 0.4],
+                    ),
+                  ),
                 ],
               ),
             ),
             Positioned(
               left: TvBrowseRailLayout.horizontalInsetForScale(s) + 16 * s,
-              bottom: constraints.maxHeight * 140 / 860,
-              width: 900 * s,
+              top: 80 * h,
+              width: screen.width * 0.47,
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 mainAxisSize: MainAxisSize.min,
@@ -335,7 +345,7 @@ class _TvHomeCarouselState extends State<TvHomeCarousel> {
                   AnimatedSwitcher(
                     duration: _switchDuration,
                     layoutBuilder: (current, previous) =>
-                        Stack(alignment: Alignment.bottomLeft, children: [...previous, ?current]),
+                        Stack(alignment: Alignment.topLeft, children: [...previous, ?current]),
                     child: KeyedSubtree(
                       key: ValueKey(item.globalKey),
                       child: _SlideText(
@@ -346,7 +356,7 @@ class _TvHomeCarouselState extends State<TvHomeCarousel> {
                       ),
                     ),
                   ),
-                  SizedBox(height: 36 * s),
+                  SizedBox(height: 28 * h),
                   AnimatedOpacity(
                     key: const ValueKey('tv_home_carousel_dots'),
                     opacity: hasFocus ? 1 : 0.4,
@@ -354,15 +364,15 @@ class _TvHomeCarouselState extends State<TvHomeCarousel> {
                     child: Row(
                       children: [
                         for (var i = 0; i < widget.items.length; i++) ...[
-                          if (i > 0) SizedBox(width: 12 * s),
+                          if (i > 0) SizedBox(width: 10 * h),
                           AnimatedContainer(
                             key: ValueKey('tv_home_carousel_dot_$i'),
                             duration: mono.normal,
-                            width: (i == _slide ? 36 : 12) * s,
-                            height: 12 * s,
+                            width: (i == _slide ? 30 : 10) * h,
+                            height: 10 * h,
                             decoration: BoxDecoration(
                               color: i == _slide ? mono.text : mono.text.withValues(alpha: 0.35),
-                              borderRadius: BorderRadius.circular(6 * s),
+                              borderRadius: BorderRadius.circular(5 * h),
                             ),
                           ),
                         ],
@@ -419,8 +429,8 @@ class _SlideText extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final s = TvLayoutConstants.scaleOf(context);
     final screen = MediaQuery.sizeOf(context);
+    final h = screen.height / 1080;
     final box = Size(screen.width * 0.25, screen.height * 0.15);
     final mono = tokens(context);
     final kind = item.kind == MediaKind.movie ? t.discover.movie : t.discover.tvShow;
@@ -428,13 +438,13 @@ class _SlideText extends StatelessWidget {
     final title = FittingTitleText(
       item.displayTitle,
       maxLines: _titleLines,
-      alignment: Alignment.bottomLeft,
+      alignment: Alignment.topLeft,
       style: TextStyle(
         color: mono.text,
         fontSize: box.height / _titleLines,
         height: 1,
         fontWeight: FontWeight.w800,
-        letterSpacing: -2 * s,
+        letterSpacing: -2 * h,
       ),
     );
     return Column(
@@ -443,26 +453,26 @@ class _SlideText extends StatelessWidget {
       children: [
         Text(
           '${t.discover.recentlyAdded} · $kind'.toUpperCase(),
-          style: TextStyle(color: mono.textMuted, fontSize: 22 * s, fontWeight: FontWeight.w700, letterSpacing: 3 * s),
+          style: TextStyle(color: mono.textMuted, fontSize: 18 * h, fontWeight: FontWeight.w700, letterSpacing: 2.5 * h),
         ),
-        SizedBox(height: 10 * s),
+        SizedBox(height: 8 * h),
         ClearLogoImage(
           client: client,
           logoPath: logoPath,
           width: box.width,
           height: box.height,
           fallbackWidth: box.width,
-          alignment: Alignment.bottomLeft,
+          alignment: Alignment.topLeft,
           logoToneTarget: logoToneTargetFor(surface: mono.bg, foreground: mono.text),
           fallbackBuilder: (context) => title,
         ),
         if (summary != null && summary.isNotEmpty) ...[
-          SizedBox(height: 14 * s),
+          SizedBox(height: 12 * h),
           Text(
             summary,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
-            style: TextStyle(color: mono.textMuted, fontSize: 30 * s),
+            style: TextStyle(color: mono.textMuted, fontSize: 24 * h),
           ),
         ],
       ],
