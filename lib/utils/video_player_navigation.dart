@@ -11,11 +11,13 @@ import '../media/media_item.dart';
 import '../media/media_version.dart';
 import '../media/media_version_preference.dart';
 import '../media/merged_item.dart';
+import '../media/play_queue.dart';
 import '../mpv/mpv.dart';
 import '../models/transcode_quality_preset.dart';
 import '../providers/discover_provider.dart';
 import '../providers/download_provider.dart';
 import '../providers/multi_server_provider.dart';
+import '../providers/playback_state_provider.dart';
 import '../providers/watch_state_store.dart';
 import '../watch_together/providers/watch_together_provider.dart';
 import '../watch_together/services/watch_together_controller.dart';
@@ -512,25 +514,36 @@ MergedItem? mergedTitleFor(BuildContext context, String globalKey) {
       context.read<DiscoverProvider?>()?.continueWatchingTitle(globalKey);
 }
 
-Future<bool?> navigateToChosenCopy(BuildContext context, MergedItem title) {
+Future<bool?> navigateToChosenCopy(BuildContext context, MergedItem title, {List<MergedItem> season = const []}) {
   final manager = context.read<MultiServerProvider>().serverManager;
   bool online(MediaCopy copy) {
     final serverId = serverIdOrNull(copy.serverId);
     return serverId != null && manager.isClientOnline(serverId);
   }
 
-  final ordered = orderPlaybackCopies(
+  List<MediaCopy> ordered(MergedItem title) => orderPlaybackCopies(
     [for (final copy in title.copies) MediaCopy(copy.item, reachable: online(copy))],
     ownedServerIds: {
       for (final copy in title.copies)
         if (serverIdOrNull(copy.serverId) case final serverId? when manager.isOwnerOrAdmin(serverId)) serverId,
     },
   );
-  if (ordered.isEmpty) return navigateToVideoPlayer(context, metadata: title.preferred.item);
+  MediaItem chosen(MergedItem title) => ordered(title).firstOrNull?.item ?? title.preferred.item;
+
+  final alternateCopies = [for (final copy in ordered(title).skip(1)) copy.item];
+  final anchor = season.indexOf(title);
+  if (anchor == -1) return navigateToVideoPlayer(context, metadata: chosen(title), alternateCopies: alternateCopies);
+
+  final queue = [for (final episode in season) context.readFreshWatchState(chosen(episode))];
+  context.read<PlaybackStateProvider>().setPlaybackFromLocalQueue(
+    LocalPlayQueue(items: queue, currentIndex: anchor),
+    contextKey: queue[anchor].grandparentId,
+  );
   return navigateToVideoPlayer(
     context,
-    metadata: ordered.first.item,
-    alternateCopies: [for (final copy in ordered.skip(1)) copy.item],
+    metadata: queue[anchor],
+    resolveWatchState: false,
+    alternateCopies: alternateCopies,
   );
 }
 
