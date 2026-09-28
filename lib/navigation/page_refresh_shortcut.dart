@@ -25,7 +25,9 @@ KeyEventResult handlePageRefreshShortcut(KeyEvent event, VoidCallback? onRefresh
   return KeyEventResult.handled;
 }
 
+VoidCallback? manualRefreshOf(Object? screen) => screen is ManualRefreshable ? screen.manualRefresh : null;
+
 /// Dispatches the refresh chord to a current screen with manual refresh support.
 KeyEventResult dispatchPageRefreshShortcut(KeyEvent event, Object? currentScreen) {
-  return handlePageRefreshShortcut(event, currentScreen is ManualRefreshable ? currentScreen.manualRefresh : null);
+  return handlePageRefreshShortcut(event, manualRefreshOf(currentScreen));
 }
