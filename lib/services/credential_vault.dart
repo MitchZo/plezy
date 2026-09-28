@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart' show visibleForTesting;
 
 import '../utils/app_logger.dart';
 import 'base_shared_preferences_service.dart';
+import 'keychain_store.dart';
 import 'sensitive_prefs.dart';
 
 /// Encrypts credentials before they are persisted in Drift config/token
@@ -25,6 +26,13 @@ class CredentialVault {
   static final Map<String, Future<String?>> _decryptionCache = {};
   static Future<SecretKey>? _secretKey;
   static int _cacheGeneration = 0;
+  static KeychainStore? _keychain = platformKeychain;
+
+  @visibleForTesting
+  static set keychainForTesting(KeychainStore? keychain) {
+    _keychain = keychain;
+    invalidateCache();
+  }
 
   /// Invalidates the memoized key and decrypted credentials after the
   /// underlying preference store is repaired or replaced.

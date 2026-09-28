@@ -15,6 +15,7 @@ import 'tvos_database_recovery_store.dart';
 import '../models/download_models.dart';
 import '../services/base_shared_preferences_service.dart';
 import '../services/credential_vault.dart';
+import '../services/keychain_store.dart';
 import '../utils/app_logger.dart';
 import '../utils/serial_future_queue.dart';
 import '../utils/global_key_utils.dart';
@@ -102,7 +103,7 @@ class AppDatabase extends _$AppDatabase {
     }
 
     final prefs = preferences ?? await BaseSharedPreferencesService.sharedCache();
-    final store = recoveryStore ?? TvosDatabaseRecoveryStore(prefs, isTvos: isTvos);
+    final store = recoveryStore ?? TvosDatabaseRecoveryStore(prefs, isTvos: isTvos, keychain: platformKeychain);
     final database = AppDatabase._((executorFactory ?? _createNativeDatabase)(file), recoveryStore: store);
     try {
       if (!isTvos) {

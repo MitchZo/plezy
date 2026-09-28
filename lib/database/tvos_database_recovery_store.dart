@@ -6,6 +6,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../utils/app_logger.dart';
 import '../services/base_shared_preferences_service.dart';
+import '../services/keychain_store.dart';
 
 /// Startup result after reconciling the purgeable tvOS database with its
 /// bounded standard-domain recovery image.
@@ -65,6 +66,7 @@ final class TvosDatabaseRecoveryStore {
     this.preferenceImageByteCeiling = defaultPreferenceImageByteCeiling,
     this.debugCrash,
     this.debugBeforePreferenceWrite,
+    this.keychain,
   });
 
   static const int recoveryFormatVersion = 1;
@@ -75,6 +77,7 @@ final class TvosDatabaseRecoveryStore {
   static const String pendingKey = 'tvos_db_recovery_pending_v1';
   static const String recoveryRequiredKey = 'tvos_db_recovery_required_v1';
   static const String keyPrefix = 'tvos_db_recovery_';
+  static const String keychainIdentityAccount = 'recovery.identity.v1';
 
   static const String _stateInvalidated = 'invalidated';
   static const String _stateCommitted = 'committed';
@@ -84,6 +87,7 @@ final class TvosDatabaseRecoveryStore {
   final int preferenceImageByteCeiling;
   final TvosDatabaseRecoveryDebugCrash? debugCrash;
   final TvosDatabaseRecoveryDebugBeforePreferenceWrite? debugBeforePreferenceWrite;
+  final KeychainStore? keychain;
 
   bool _recoveryDisabled = false;
   bool _manifestCacheNeedsReload = false;
