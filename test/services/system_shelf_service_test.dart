@@ -10,6 +10,7 @@ import 'package:plezy/media/media_item.dart';
 import 'package:plezy/media/media_kind.dart';
 import 'package:plezy/media/media_server_client.dart';
 import 'package:plezy/media/server_capabilities.dart';
+import 'package:plezy/models/plex/plex_restriction.dart';
 import 'package:plezy/services/jellyfin_api_cache.dart';
 import 'package:plezy/services/plex_api_cache.dart';
 import 'package:plezy/services/system_shelf_service.dart';
@@ -342,6 +343,36 @@ void main() {
     expect(servers[2]['kind'], 'emby');
     expect(servers[2]['userId'], 'emby-user');
     expect(servers[2]['token'], 'emby-token');
+  });
+
+  test('updateSources carries the restricted profile level and an adult profile after a switch writes none', () async {
+    final calls = <MethodCall>[];
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      calls.add(call);
+      return true;
+    });
+    final service = SystemShelfService.forTesting(channel: channel, isTvosTarget: () => true);
+    var activeLevel = PlexRestrictionLevel.olderKid;
+    final plex = testPlexClient(serverId: ServerId('plex-1'), token: 'plex-token')
+      ..readRestrictionLevel = () => activeLevel;
+    final jellyfin = testJellyfinClient(
+      connection: testJellyfinConnection(machineId: 'jf-1', userId: 'user-7', accessToken: 'jf-token'),
+    );
+
+    service.beginProfileSession('kid');
+    expect(await service.syncServerSources('kid', [jellyfin, plex]), isTrue);
+    await service.endProfileSession('kid');
+    activeLevel = PlexRestrictionLevel.none;
+    service.beginProfileSession('admin');
+    expect(await service.syncServerSources('admin', [jellyfin, plex]), isTrue);
+
+    final published = [
+      for (final call in calls)
+        if (call.method == 'updateSources') call.arguments as Map,
+    ];
+    expect(published.map((envelope) => envelope['ownerId']), ['kid', 'admin']);
+    expect(published.first['restrictionLevel'], 'olderKid');
+    expect(published.last.containsKey('restrictionLevel'), isFalse);
   });
 
   test('syncServerSources is a no-op off tvOS', () async {
