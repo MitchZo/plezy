@@ -4,6 +4,7 @@ import 'package:crypto/crypto.dart';
 import 'package:freezed_annotation/freezed_annotation.dart';
 
 import '../models/plex/plex_home_user.dart';
+import '../models/plex/plex_restriction.dart';
 
 part 'profile.freezed.dart';
 
@@ -52,6 +53,7 @@ sealed class Profile with _$Profile {
     /// Plex's `protected` flag — true when the home user has a PIN that must
     /// be entered before `/home/users/{uuid}/switch` will succeed.
     @Default(false) bool plexProtected,
+    PlexRestrictionProfile? plexRestrictionProfile,
     @Default(0) int sortOrder,
     required DateTime createdAt,
     DateTime? lastUsedAt,
@@ -74,6 +76,7 @@ sealed class Profile with _$Profile {
     plexRestricted: homeUser.restricted,
     plexAdmin: homeUser.admin,
     plexProtected: homeUser.protected,
+    plexRestrictionProfile: homeUser.restrictionProfile,
     sortOrder: homeUser.admin ? 0 : 1,
     createdAt: DateTime.fromMillisecondsSinceEpoch(0),
     lastUsedAt: lastUsedAt,
@@ -108,6 +111,7 @@ sealed class Profile with _$Profile {
         plexRestricted: json['restricted'] as bool? ?? false,
         plexAdmin: json['admin'] as bool? ?? false,
         plexProtected: (json['protected'] as bool?) ?? (json['hasPassword'] as bool? ?? false),
+        plexRestrictionProfile: PlexRestrictionProfile.fromWire(json['restrictionProfile']),
         sortOrder: sortOrder,
         createdAt: createdAt,
         lastUsedAt: lastUsedAt,
@@ -165,14 +169,30 @@ sealed class Profile with _$Profile {
     PlexHomeProfile(:final plexProtected) => plexProtected,
   };
 
+  PlexRestrictionLevel get plexRestrictionLevel => switch (this) {
+    LocalProfile() => PlexRestrictionLevel.none,
+    PlexHomeProfile(:final plexRestricted, :final plexRestrictionProfile) => PlexRestrictionLevel.resolve(
+      restricted: plexRestricted,
+      profile: plexRestrictionProfile,
+    ),
+  };
+
   Map<String, Object?> toConfigJson() => switch (this) {
     LocalProfile(:final pinHash) => {'pinHash': pinHash},
-    PlexHomeProfile(:final parentConnectionId, :final plexRestricted, :final plexAdmin, :final plexProtected) => {
-      'parentConnectionId': parentConnectionId,
-      'restricted': plexRestricted,
-      'admin': plexAdmin,
-      'protected': plexProtected,
-    },
+    PlexHomeProfile(
+      :final parentConnectionId,
+      :final plexRestricted,
+      :final plexAdmin,
+      :final plexProtected,
+      :final plexRestrictionProfile,
+    ) =>
+      {
+        'parentConnectionId': parentConnectionId,
+        'restricted': plexRestricted,
+        'admin': plexAdmin,
+        'protected': plexProtected,
+        'restrictionProfile': PlexRestrictionProfile.toWire(plexRestrictionProfile),
+      },
   };
 }
 

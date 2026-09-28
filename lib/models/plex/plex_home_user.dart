@@ -2,6 +2,7 @@ import 'package:json_annotation/json_annotation.dart';
 
 import '../../i18n/strings.g.dart';
 import '../../utils/json_utils.dart';
+import 'plex_restriction.dart';
 
 part 'plex_home_user.g.dart';
 
@@ -36,6 +37,8 @@ class PlexHomeUser {
   final bool guest;
   @JsonKey(fromJson: flexibleBool)
   final bool protected;
+  @JsonKey(fromJson: PlexRestrictionProfile.fromWire, toJson: PlexRestrictionProfile.toWire)
+  final PlexRestrictionProfile? restrictionProfile;
 
   PlexHomeUser({
     required this.id,
@@ -51,6 +54,7 @@ class PlexHomeUser {
     required this.admin,
     required this.guest,
     required this.protected,
+    this.restrictionProfile,
   });
 
   factory PlexHomeUser.fromJson(Map<String, dynamic> json) => _$PlexHomeUserFromJson(json);
@@ -68,4 +72,26 @@ class PlexHomeUser {
   bool get isRestrictedUser => restricted;
   bool get isGuestUser => guest;
   bool get requiresPassword => protected;
+
+  PlexRestrictionLevel get restrictionLevel =>
+      PlexRestrictionLevel.resolve(restricted: restricted, profile: restrictionProfile);
+
+  bool get lacksRestrictionProfile => restricted && restrictionProfile == null;
+
+  PlexHomeUser withRestrictionProfile(PlexRestrictionProfile? profile) => PlexHomeUser(
+    id: id,
+    uuid: uuid,
+    title: title,
+    username: username,
+    email: email,
+    friendlyName: friendlyName,
+    thumb: thumb,
+    hasPassword: hasPassword,
+    restricted: restricted,
+    updatedAt: updatedAt,
+    admin: admin,
+    guest: guest,
+    protected: protected,
+    restrictionProfile: profile,
+  );
 }

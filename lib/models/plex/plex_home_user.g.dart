@@ -20,6 +20,9 @@ PlexHomeUser _$PlexHomeUserFromJson(Map<String, dynamic> json) => PlexHomeUser(
   admin: flexibleBool(json['admin']),
   guest: flexibleBool(json['guest']),
   protected: flexibleBool(json['protected']),
+  restrictionProfile: PlexRestrictionProfile.fromWire(
+    json['restrictionProfile'],
+  ),
 );
 
 Map<String, dynamic> _$PlexHomeUserToJson(PlexHomeUser instance) =>
@@ -37,4 +40,7 @@ Map<String, dynamic> _$PlexHomeUserToJson(PlexHomeUser instance) =>
       'admin': instance.admin,
       'guest': instance.guest,
       'protected': instance.protected,
+      'restrictionProfile': PlexRestrictionProfile.toWire(
+        instance.restrictionProfile,
+      ),
     };
