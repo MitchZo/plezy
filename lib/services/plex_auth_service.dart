@@ -10,6 +10,7 @@ import '../media/account_preferences.dart';
 import '../models/plex/plex_account_preferences.dart';
 import '../models/plex/plex_home.dart';
 import '../models/plex/plex_home_user.dart';
+import '../models/plex/plex_restriction.dart';
 import '../models/plex/plex_switch_response.dart';
 import '../utils/app_logger.dart';
 import '../utils/device_identity.dart';
@@ -301,7 +302,38 @@ class PlexAuthService {
   Future<PlexHome> getHomeUsers(String authToken) async {
     final response = await _getClientsApi('/home/users', headers: _getCommonHeaders(authToken: authToken));
     _checkStatus(response);
-    return PlexHome.fromJson(response.data as Map<String, dynamic>);
+    final home = PlexHome.fromJson(response.data as Map<String, dynamic>);
+    if (!home.users.any((user) => user.lacksRestrictionProfile)) return home;
+    final derived = await _getRestrictionProfilesFromUserFilters(authToken);
+    return PlexHome(
+      id: home.id,
+      users: [
+        for (final user in home.users)
+          user.lacksRestrictionProfile ? user.withRestrictionProfile(derived[user.id]) : user,
+      ],
+    );
+  }
+
+  Future<Map<int, PlexRestrictionProfile>> _getRestrictionProfilesFromUserFilters(String authToken) async {
+    try {
+      final response = await _http.get(
+        'https://plex.tv/api/users',
+        headers: {
+          ..._getCommonHeaders(authToken: authToken),
+          'Accept': 'application/xml',
+        },
+        timeout: MediaServerTimeouts.plexTvReceive,
+      );
+      _checkStatus(response);
+      final body = response.data;
+      return body is String ? restrictionProfilesFromUsersXml(body) : const {};
+    } on Exception catch (e) {
+      appLogger.w(
+        'Plex users filter lookup failed; restricted users without a restriction profile stay older kid',
+        error: e,
+      );
+      return const {};
+    }
   }
 
   /// Switch to a different user in the home, returning the freshly minted

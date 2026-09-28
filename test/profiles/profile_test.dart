@@ -1,4 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:plezy/models/plex/plex_home_user.dart';
+import 'package:plezy/models/plex/plex_restriction.dart';
 import 'package:plezy/profiles/profile.dart';
 
 void main() {
@@ -98,6 +100,93 @@ void main() {
       // 15 and 17 hex chars are not uuids.
       expect(parsePlexHomeProfileId('plex-home-acct-aaaaaaaaaaaaaaa'), isNull);
       expect(parsePlexHomeProfileId('plex-home-acct-aaaaaaaaaaaaaaaaa'), isNull);
+    });
+  });
+
+  group('Plex restriction level on the profile', () {
+    PlexHomeUser homeUser({required bool restricted, PlexRestrictionProfile? profile}) => PlexHomeUser(
+      id: 2,
+      uuid: 'bbbbbbbbbbbbbbbb',
+      title: 'Kid',
+      thumb: '',
+      hasPassword: false,
+      restricted: restricted,
+      updatedAt: null,
+      admin: false,
+      guest: false,
+      protected: false,
+      restrictionProfile: profile,
+    );
+
+    for (final (profile, level) in [
+      (PlexRestrictionProfile.littleKid, PlexRestrictionLevel.youngerKid),
+      (PlexRestrictionProfile.olderKid, PlexRestrictionLevel.olderKid),
+      (PlexRestrictionProfile.teen, PlexRestrictionLevel.teen),
+    ]) {
+      test('virtual Plex Home profile for $profile has level $level', () {
+        final p = Profile.virtualPlexHome(
+          connectionId: 'acct1',
+          homeUser: homeUser(restricted: true, profile: profile),
+        );
+
+        expect(p.plexRestrictionLevel, level);
+      });
+    }
+
+    test('virtual Plex Home profile for a restricted user with no profile is older kid', () {
+      final p = Profile.virtualPlexHome(connectionId: 'acct1', homeUser: homeUser(restricted: true));
+
+      expect(p.plexRestrictionLevel, PlexRestrictionLevel.olderKid);
+    });
+
+    test('virtual Plex Home profile for an unrestricted user is none', () {
+      final p = Profile.virtualPlexHome(connectionId: 'acct1', homeUser: homeUser(restricted: false));
+
+      expect(p.plexRestrictionLevel, PlexRestrictionLevel.none);
+    });
+
+    test('local profile is none', () {
+      final p = Profile.local(id: 'local-1', displayName: 'Kids', createdAt: DateTime(2026, 1, 1));
+
+      expect(p.plexRestrictionLevel, PlexRestrictionLevel.none);
+    });
+
+    test('plex_home configJson round-trips the restriction profile', () {
+      final p = Profile.plexHome(
+        id: 'plex-home-acct1-bbbbbbbbbbbbbbbb',
+        displayName: 'Kid',
+        parentConnectionId: 'acct1',
+        plexRestricted: true,
+        plexRestrictionProfile: PlexRestrictionProfile.littleKid,
+        createdAt: DateTime(2026, 1, 1),
+      );
+      final restored = Profile.fromRow(
+        id: p.id,
+        kind: 'plex_home',
+        displayName: p.displayName,
+        avatarThumbUrl: null,
+        json: p.toConfigJson(),
+        sortOrder: 0,
+        createdAt: p.createdAt,
+        lastUsedAt: null,
+      );
+
+      expect(restored.plexRestrictionLevel, PlexRestrictionLevel.youngerKid);
+    });
+
+    test('a persisted restricted row written before the level existed is older kid', () {
+      final restored = Profile.fromRow(
+        id: 'plex-home-acct1-bbbbbbbbbbbbbbbb',
+        kind: 'plex_home',
+        displayName: 'Kid',
+        avatarThumbUrl: null,
+        json: {'parentConnectionId': 'acct1', 'restricted': true, 'admin': false, 'protected': false},
+        sortOrder: 0,
+        createdAt: DateTime(2026, 1, 1),
+        lastUsedAt: null,
+      );
+
+      expect(restored.plexRestrictionLevel, PlexRestrictionLevel.olderKid);
     });
   });
 
