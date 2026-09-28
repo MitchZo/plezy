@@ -323,6 +323,29 @@ void main() {
     expect(find.text(t.downloads.backgroundWarning.statusTile), findsNothing);
   });
 
+  testWidgets('Apple TV settings carry Log out, which confirms before signing out', (tester) async {
+    TvDetectionService.debugSetAppleTVOverride(true);
+    final harness = await _pumpSettingsScreen(tester);
+    addTearDown(() => harness.dispose(tester));
+
+    final logout = _focusableTileFor(t.common.logout);
+    expect(logout, findsOneWidget);
+    await tester.tap(logout);
+    await _pumpUi(tester);
+
+    expect(find.text(t.messages.logoutConfirm), findsOneWidget);
+    await tester.tap(find.text(t.common.cancel));
+    await _pumpUi(tester);
+    expect(find.text(t.messages.logoutConfirm), findsNothing);
+  });
+
+  testWidgets('settings elsewhere leave Log out in the home user menu', (tester) async {
+    final harness = await _pumpSettingsScreen(tester);
+    addTearDown(() => harness.dispose(tester));
+
+    expect(find.text(t.common.logout), findsNothing);
+  });
+
   testWidgets('relay dialog rejects invalid bases without persisting them', (tester) async {
     final harness = await _pumpSettingsScreen(tester);
     addTearDown(() => harness.dispose(tester));

@@ -58,7 +58,7 @@ import 'general_settings_screen.dart';
 import 'keyboard_shortcuts_screen.dart';
 import 'logs_screen.dart';
 import 'playback_settings_screen.dart';
-import '../profile/profile_switch_screen.dart';
+import '../../navigation/home_actions.dart';
 import 'services_settings_screen.dart';
 import 'settings_utils.dart';
 import 'tracker_service_info.dart';
@@ -353,6 +353,12 @@ class _SettingsScreenState extends State<SettingsScreen> with FocusableTab, Moun
         _buildProfilesTile(context),
         if (context.select<AccountPreferencesController, bool>((c) => c.accounts.isNotEmpty))
           _buildAccountPreferencesTile(context),
+        if (PlatformDetector.isAppleTV())
+          SettingNavigationTile(
+            icon: Symbols.logout_rounded,
+            title: t.common.logout,
+            onTap: () => unawaited(confirmAndLogOut(context)),
+          ),
       ],
     );
   }
@@ -391,10 +397,7 @@ class _SettingsScreenState extends State<SettingsScreen> with FocusableTab, Moun
       icon: Symbols.group_rounded,
       title: t.profiles.sectionTitle,
       subtitle: subtitle,
-      onTap: () => Navigator.of(
-        context,
-        rootNavigator: true,
-      ).push(MaterialPageRoute(builder: (_) => const ProfileSwitchScreen())),
+      onTap: () => openProfilePicker(context),
     );
   }
 
