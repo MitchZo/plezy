@@ -96,6 +96,42 @@ void main() {
 
   tearDown(() => TvDetectionService.debugSetAppleTVOverride(null));
 
+  testWidgets('tvOS shows one merged Movies library across servers, each title once, with no server labels', (
+    tester,
+  ) async {
+    TvDetectionService.debugSetAppleTVOverride(true);
+    SharedPreferencesAsyncPlatform.instance = _GatedPreferences({});
+    await SettingsService.getInstance();
+    await StorageService.getInstance();
+    final manager = MultiServerManager();
+    for (final client in [
+      _MovieServer('s1', 'Server One', ['Alien', 'Heat']),
+      _MovieServer('s2', 'Server Two', ['Alien', 'Up']),
+      _MovieServer('s3', 'Server Three', ['Heat']),
+    ]) {
+      manager.debugRegisterClientForTesting(client);
+    }
+    final multiServer = testMultiServerProvider(manager);
+    final libraries = LibrariesProvider(multiServer: multiServer)..initialize(multiServer.aggregationService);
+    await libraries.loadLibraries();
+    final hiddenLibraries = HiddenLibrariesProvider();
+    await hiddenLibraries.ensureInitialized();
+    final harness = _Harness(libraries: libraries, hiddenLibraries: hiddenLibraries, multiServer: multiServer);
+    addTearDown(harness.dispose);
+    final selected = <String>[];
+
+    await harness.pump(tester, onLibrarySelected: selected.add);
+
+    expect(find.text(t.libraries.tabs.browse), findsOneWidget);
+    expect(find.text(t.libraries.tabs.recommended), findsNothing);
+    for (final title in ['Alien', 'Heat', 'Up']) {
+      expect(find.text(title), findsOneWidget, reason: '$title is listed once');
+    }
+    expect(find.textContaining('Server'), findsNothing);
+    expect(libraries.libraries.map((library) => library.title), ['Movies']);
+    expect(selected, [libraries.libraries.single.globalKey]);
+  });
+
   testWidgets('a sidebar selection at first mount survives initialization', (tester) async {
     final preferences = _GatedPreferences({'selected_library_key': _libraryA.globalKey});
     final harness = await _Harness.create(preferences);
@@ -682,6 +718,67 @@ class _PagedClient implements MediaServerClient {
       ],
       totalCount: 1,
     );
+  }
+
+  @override
+  void close() {}
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _MovieServer implements MediaServerClient {
+  _MovieServer(String serverId, this.serverName, this.titles) : serverId = ServerId(serverId);
+
+  @override
+  final ServerId serverId;
+  @override
+  final String serverName;
+  final List<String> titles;
+
+  @override
+  MediaBackend get backend => MediaBackend.plex;
+
+  @override
+  ServerCapabilities get capabilities => ServerCapabilities.plex;
+
+  @override
+  Future<List<MediaLibrary>> fetchLibraries() async => [
+    MediaLibrary(
+      id: 'movies',
+      backend: MediaBackend.plex,
+      title: '$serverName Movies',
+      kind: MediaKind.movie,
+      serverId: serverId.value,
+      serverName: serverName,
+    ),
+  ];
+
+  @override
+  Future<List<MediaSort>> fetchSortOptions(String libraryId, {String? libraryType}) async => const [];
+
+  @override
+  Future<LibraryFilterResult> fetchLibraryFiltersWithValues(String libraryId, {MediaKind? libraryKind}) async =>
+      LibraryFilterResult.empty;
+
+  @override
+  Future<LibraryPage<MediaItem>> fetchLibraryPagedContent(
+    String libraryId, {
+    required LibraryQuery query,
+    MediaKind? libraryKind,
+    AbortController? abort,
+  }) async {
+    final rows = [
+      for (final title in titles)
+        testMediaItem(
+          id: '$serverId-$title',
+          title: title,
+          guid: 'plex://movie/$title',
+          serverId: serverId.value,
+          serverName: serverName,
+        ),
+    ];
+    return LibraryPage(items: rows.skip(query.offset).take(query.limit).toList(), totalCount: rows.length);
   }
 
   @override

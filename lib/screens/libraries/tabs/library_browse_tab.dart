@@ -10,7 +10,11 @@ import '../../../media/library_query.dart';
 import '../../../media/media_item.dart';
 import '../../../media/media_kind.dart';
 import '../../../media/media_library.dart';
+import '../../../media/media_server_client.dart';
+import '../../../media/merged_library.dart';
+import '../../../providers/libraries_provider.dart';
 import '../../../providers/multi_server_provider.dart';
+import '../../../services/merged_library_browser.dart';
 import '../../../utils/media_server_http_client.dart';
 import '../../../focus/dpad_navigator.dart';
 import '../../../focus/input_mode_tracker.dart';
@@ -225,6 +229,7 @@ class _LibraryBrowseTabState extends BaseLibraryTabState<MediaItem, LibraryBrows
     // anchor on it only when its item is known.
     final anchorId = anchorIndex == null ? null : loadedItems[anchorIndex]?.id;
     final epoch = snapshotLibraryContentEpoch();
+    if (widget.library case final MergedLibrary merged) _mergedBrowser.invalidate(merged);
     // Bound the refetch: after an alpha jump the map holds disjoint clusters
     // whose naive span is nearly the whole library. Keep per-index caches in
     // lockstep with the dropped entries.
@@ -339,8 +344,21 @@ class _LibraryBrowseTabState extends BaseLibraryTabState<MediaItem, LibraryBrows
   bool _rangeLoadScheduled = false;
   bool _topScrollResetScheduled = false;
 
+  MergedLibraryBrowser get _mergedBrowser => context.read<LibrariesProvider>().mergedBrowser;
+
   LibraryAlphaBarStrategy _createAlphaStrategy() {
     final library = widget.library;
+    if (library is MergedLibrary) {
+      return MergedAlphaBarStrategy(
+        loadFirstCharacters: () => switch (widget.library) {
+          final MergedLibrary current => _mergedBrowser.firstCharacters(
+            current,
+            _buildQuery(clauses: _selectedFilters, offset: 0, limit: 0),
+          ),
+          _ => Future.value(const <LibraryFirstCharacter>[]),
+        },
+      );
+    }
     return LibraryAlphaBarStrategy.forBackend(
       library.backend,
       // Resolved on demand and only invoked by [PlexAlphaBarStrategy], which is
@@ -605,7 +623,10 @@ class _LibraryBrowseTabState extends BaseLibraryTabState<MediaItem, LibraryBrows
     // shape with values pre-cached and a hardcoded client-side sort list. Both
     // flow through [MediaServerClient.fetchLibraryFiltersWithValues].
     try {
-      final client = context.getMediaClientForLibrary(library);
+      final loadFiltersAndSorts = switch (library) {
+        final MergedLibrary merged => _mergedFiltersAndSorts(merged, _mergedBrowser),
+        _ => _serverFiltersAndSorts(library, context.getMediaClientForLibrary(library)),
+      };
       final storage = await StorageService.getInstance();
       if (!isCurrentLibraryLoad(generation, libraryGlobalKey)) return;
 
@@ -615,31 +636,7 @@ class _LibraryBrowseTabState extends BaseLibraryTabState<MediaItem, LibraryBrows
       // Resolve the restored grouping before the sort fetch — music groupings
       // (albums/tracks) request their own per-type sort list.
       final restoredGrouping = _normalizeGrouping(savedGrouping);
-      final sortLibraryType = _sortOptionsLibraryType(restoredGrouping);
-
-      final LoadedFiltersAndSorts loaded;
-      if (library.backend.usesMediaBrowserApi) {
-        // MediaBrowser filter discovery can be much slower than the paged
-        // `/Items` browse request on large libraries. Load only the local sort
-        // list before page 1, then fill filter values in the background.
-        final sorts = await client.fetchSortOptions(library.id, libraryType: sortLibraryType);
-        loaded = LoadedFiltersAndSorts(filters: const [], sorts: sorts);
-      } else {
-        // Plex filters+sorts must resolve before items so saved-sort restoration
-        // can match a saved key against the just-loaded sort list, and so the
-        // first item fetch already includes the restored sort param.
-        final filtersFuture = client.fetchLibraryFiltersWithValues(library.id, libraryKind: library.kind);
-        final sortsFuture = client.fetchSortOptions(library.id, libraryType: sortLibraryType);
-        // Settle both before reading either so a dual failure can't leave an
-        // unhandled error; the first error propagates as-is.
-        await Future.wait([filtersFuture, sortsFuture]);
-        final filterResult = await filtersFuture;
-        loaded = LoadedFiltersAndSorts(
-          filters: filterResult.filters,
-          sorts: await sortsFuture,
-          cachedValues: filterResult.cachedValues,
-        );
-      }
+      final loaded = await loadFiltersAndSorts(_sortOptionsLibraryType(restoredGrouping));
 
       if (!isCurrentLibraryLoad(generation, libraryGlobalKey)) return;
       setState(() {
@@ -692,6 +689,43 @@ class _LibraryBrowseTabState extends BaseLibraryTabState<MediaItem, LibraryBrows
       });
     }
   }
+
+  Future<LoadedFiltersAndSorts> Function(String? sortLibraryType) _mergedFiltersAndSorts(
+    MergedLibrary library,
+    MergedLibraryBrowser browser,
+  ) => (sortLibraryType) async {
+    final filtersFuture = browser.fetchFilters(library);
+    final sortsFuture = browser.fetchSortOptions(library, libraryType: sortLibraryType);
+    await Future.wait([filtersFuture, sortsFuture]);
+    return LoadedFiltersAndSorts(filters: (await filtersFuture).filters, sorts: await sortsFuture);
+  };
+
+  Future<LoadedFiltersAndSorts> Function(String? sortLibraryType) _serverFiltersAndSorts(
+    MediaLibrary library,
+    MediaServerClient client,
+  ) => (sortLibraryType) async {
+    if (library.backend.usesMediaBrowserApi) {
+      // MediaBrowser filter discovery can be much slower than the paged
+      // `/Items` browse request on large libraries. Load only the local sort
+      // list before page 1, then fill filter values in the background.
+      final sorts = await client.fetchSortOptions(library.id, libraryType: sortLibraryType);
+      return LoadedFiltersAndSorts(filters: const [], sorts: sorts);
+    }
+    // Plex filters+sorts must resolve before items so saved-sort restoration
+    // can match a saved key against the just-loaded sort list, and so the
+    // first item fetch already includes the restored sort param.
+    final filtersFuture = client.fetchLibraryFiltersWithValues(library.id, libraryKind: library.kind);
+    final sortsFuture = client.fetchSortOptions(library.id, libraryType: sortLibraryType);
+    // Settle both before reading either so a dual failure can't leave an
+    // unhandled error; the first error propagates as-is.
+    await Future.wait([filtersFuture, sortsFuture]);
+    final filterResult = await filtersFuture;
+    return LoadedFiltersAndSorts(
+      filters: filterResult.filters,
+      sorts: await sortsFuture,
+      cachedValues: filterResult.cachedValues,
+    );
+  };
 
   /// Settle a full load whose surface is the folder tree: the tree owns its
   /// own loading/error rendering and its root listing owns the epoch, while
@@ -854,6 +888,7 @@ class _LibraryBrowseTabState extends BaseLibraryTabState<MediaItem, LibraryBrows
     final generation = loadGeneration ?? libraryLoadGeneration;
     final acceptedLibraryGlobalKey = libraryGlobalKey ?? widget.library.globalKey;
     if (!isCurrentLibraryLoad(generation, acceptedLibraryGlobalKey)) return;
+    if (widget.library case final MergedLibrary merged) _mergedBrowser.invalidate(merged);
     final contentEpoch = epoch ?? snapshotLibraryContentEpoch();
     setState(() {
       isLoading = true;
@@ -915,10 +950,12 @@ class _LibraryBrowseTabState extends BaseLibraryTabState<MediaItem, LibraryBrows
 
   @override
   Future<LibraryPage<MediaItem>> fetchPage(int start, int size, AbortController? abort) async {
+    final query = _buildQuery(clauses: _selectedFilters, offset: start, limit: size);
+    if (widget.library case final MergedLibrary merged) return _mergedBrowser.fetchPage(merged, query, abort: abort);
     final client = context.getMediaClientForLibrary(widget.library);
     return client.fetchLibraryPagedContent(
       widget.library.id,
-      query: _buildQuery(clauses: _selectedFilters, offset: start, limit: size),
+      query: query,
       libraryKind: widget.library.kind,
       abort: abort,
     );
@@ -1128,8 +1165,11 @@ class _LibraryBrowseTabState extends BaseLibraryTabState<MediaItem, LibraryBrows
     final grouping = _selectedGrouping;
     var sorts = const <MediaSort>[];
     try {
-      final client = context.getMediaClientForLibrary(library);
-      sorts = await client.fetchSortOptions(library.id, libraryType: _sortOptionsLibraryType(grouping));
+      final libraryType = _sortOptionsLibraryType(grouping);
+      sorts = await switch (library) {
+        final MergedLibrary merged => _mergedBrowser.fetchSortOptions(merged, libraryType: libraryType),
+        _ => context.getMediaClientForLibrary(library).fetchSortOptions(library.id, libraryType: libraryType),
+      };
     } catch (e, st) {
       if (!isCurrentLibraryLoad(generation, libraryGlobalKey)) return;
       appLogger.w('Failed to load sort options for grouping $grouping', error: e, stackTrace: st);
@@ -1189,7 +1229,7 @@ class _LibraryBrowseTabState extends BaseLibraryTabState<MediaItem, LibraryBrows
     return FiltersBottomSheet(
       filters: _filters,
       selectedFilters: _selectedFilters,
-      serverId: widget.library.serverId!,
+      serverId: widget.library.serverId ?? '',
       libraryKey: widget.library.globalKey,
       loadFilterValues: _loadFilterValues,
       onBack: onBack,
@@ -1221,6 +1261,7 @@ class _LibraryBrowseTabState extends BaseLibraryTabState<MediaItem, LibraryBrows
 
   Future<List<MediaFilterValue>> _loadFilterValues(MediaFilter filter) async {
     if (!mounted) return const [];
+    if (widget.library case final MergedLibrary merged) return _mergedBrowser.fetchFilterValues(merged, filter);
 
     final client = context.tryGetPlexClientForServer(serverIdOrNull(widget.library.serverId));
     if (client != null) return client.getFilterValues(filter.key);
@@ -1242,7 +1283,7 @@ class _LibraryBrowseTabState extends BaseLibraryTabState<MediaItem, LibraryBrows
       filters: _filters,
       selectedFilters: _selectedFilters,
       onFiltersChanged: (filters) => pending = filters,
-      serverId: widget.library.serverId!,
+      serverId: widget.library.serverId ?? '',
       libraryKey: widget.library.globalKey,
       loadFilterValues: _loadFilterValues,
       cachedValues: _mediaBrowserFilterValues,
@@ -1861,8 +1902,6 @@ class _LibraryBrowseTabState extends BaseLibraryTabState<MediaItem, LibraryBrows
     // Prefetch 2 rows beyond visible area
     final prefetchEnd = visibleEnd + 2 * _scrollMetrics.columnCount;
 
-    final client = context.tryGetMediaClientForServer(serverIdOrNull(widget.library.serverId));
-    if (client == null) return;
     final episodePosterMode = context.settingsRead(SettingsService.episodePosterMode);
 
     for (var i = 0; i < items.length; i++) {
@@ -1870,6 +1909,8 @@ class _LibraryBrowseTabState extends BaseLibraryTabState<MediaItem, LibraryBrows
       if (index < firstVisible || index > prefetchEnd) continue;
 
       final item = items[i];
+      final client = context.tryGetMediaClientForServer(serverIdOrNull(item.serverId ?? widget.library.serverId));
+      if (client == null) continue;
       final thumb = item.posterThumb(mode: episodePosterMode);
       if (thumb == null || thumb.isEmpty) continue;
       final imageType = MediaImageHelper.cardImageType(item, episodePosterMode);

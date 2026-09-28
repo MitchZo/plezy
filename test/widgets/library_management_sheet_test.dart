@@ -230,7 +230,7 @@ void main() {
             id: 'section-$i',
             backend: MediaBackend.plex,
             title: 'Library $i',
-            kind: MediaKind.movie,
+            kind: MediaKind.photo,
             serverId: 'server-a',
           ),
       ],
@@ -340,6 +340,30 @@ void main() {
     );
     expect(optionsIn('Admin Movies'), findsOneWidget);
     expect(optionsIn('User Movies'), findsNothing);
+  });
+
+  testWidgets('a merged tvOS library offers no per-server admin actions', (tester) async {
+    TvDetectionService.debugSetAppleTVOverride(true);
+    MediaLibrary library(String serverId, MediaKind kind, String title) =>
+        MediaLibrary(id: '$serverId-$title', backend: MediaBackend.plex, title: title, kind: kind, serverId: serverId);
+
+    await _pumpLibraryManagementLauncher(
+      tester,
+      libraries: [
+        library('server-a', MediaKind.movie, 'A Movies'),
+        library('server-b', MediaKind.movie, 'B Movies'),
+        library('server-a', MediaKind.show, 'Shows'),
+      ],
+    );
+    await tester.tap(find.text('Open library management'));
+    await tester.pumpAndSettle();
+
+    Finder optionsIn(String title) => find.descendant(
+      of: find.ancestor(of: find.text(title), matching: find.byType(ListTile)),
+      matching: find.byTooltip(t.libraries.libraryOptions),
+    );
+    expect(optionsIn(t.libraries.groupings.movies), findsNothing);
+    expect(optionsIn('Shows'), findsOneWidget);
   });
 
   for (final action in ['scan', 'empty_trash']) {

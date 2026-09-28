@@ -1,19 +1,23 @@
 import 'dart:async';
 
+import 'package:collection/collection.dart';
 import 'package:flutter/foundation.dart';
 
 import '../i18n/strings.g.dart';
 import '../media/media_item.dart';
 import '../media/library_change_event.dart';
 import '../media/media_library.dart';
+import '../media/merged_library.dart';
 import '../mixins/disposable_change_notifier_mixin.dart';
 import '../services/data_aggregation_service.dart';
+import '../services/merged_library_browser.dart';
 import '../services/storage_service.dart';
 import '../utils/app_logger.dart';
 import '../utils/error_message_utils.dart';
 import '../utils/global_key_utils.dart';
 import '../utils/library_content_notifier.dart';
 import '../utils/coalesced_load_coordinator.dart';
+import '../utils/platform_detector.dart';
 import 'multi_server_provider.dart';
 
 /// Load state for the libraries provider
@@ -65,7 +69,20 @@ class LibrariesProvider extends ChangeNotifier with DisposableChangeNotifierMixi
   Set<String> _loadedServerIds = {};
 
   /// Unmodifiable list of all libraries (ordered)
-  List<MediaLibrary> get libraries => List.unmodifiable(_libraries);
+  List<MediaLibrary> get libraries {
+    if (!PlatformDetector.isAppleTV()) return List.unmodifiable(_libraries);
+    _ensureLookups();
+    return List.unmodifiable(_merged);
+  }
+
+  List<MediaLibrary> get serverLibraries => List.unmodifiable(_libraries);
+
+  late MergedLibraryBrowser _mergedBrowser = _newMergedBrowser();
+
+  MergedLibraryBrowser get mergedBrowser => _mergedBrowser;
+
+  MergedLibraryBrowser _newMergedBrowser() =>
+      MergedLibraryBrowser(() => _multiServer?.serverManager.visibleOnlineClients ?? const {});
 
   bool get isLoading => _loadState == LibrariesLoadState.loading;
 
@@ -95,7 +112,12 @@ class LibrariesProvider extends ChangeNotifier with DisposableChangeNotifierMixi
 
   /// The current content epoch for the library with [globalKey]; 0 until a
   /// push event first marks it.
-  int libraryContentEpoch(String globalKey) => _contentEpochByGlobalKey[globalKey] ?? 0;
+  int libraryContentEpoch(String globalKey) {
+    _ensureLookups();
+    final merged = _mergedByGlobalKey[globalKey];
+    if (merged == null) return _contentEpochByGlobalKey[globalKey] ?? 0;
+    return merged.members.length + merged.members.map((member) => libraryContentEpoch(member.globalKey)).sum;
+  }
 
   void _onLibraryContentChanged(LibraryChangeEvent event) {
     if (isDisposed || !event.hasChanges) return;
@@ -119,6 +141,7 @@ class LibrariesProvider extends ChangeNotifier with DisposableChangeNotifierMixi
   /// may belong to any loaded library, so every one of them is marked
   /// alongside the exact matches. Only a fully resolved id set stays precise.
   bool eventTargetsLibrary(LibraryChangeEvent event, MediaLibrary library) {
+    if (library is MergedLibrary) return library.members.any((member) => eventTargetsLibrary(event, member));
     if (library.serverId == null || library.serverId != event.serverId.value) return false;
     return event.libraryIds.contains(library.id) || _eventCoversServer(event);
   }
@@ -139,10 +162,14 @@ class LibrariesProvider extends ChangeNotifier with DisposableChangeNotifierMixi
   List<MediaLibrary>? _lookupSource;
   Map<String, MediaLibrary> _byGlobalKey = const {};
   Map<String, int> _libraryCountByServer = const {};
+  List<MediaLibrary> _merged = const [];
+  Map<String, MergedLibrary> _mergedByGlobalKey = const {};
 
   void _ensureLookups() {
     if (identical(_lookupSource, _libraries)) return;
     _byGlobalKey = {for (final library in _libraries) library.globalKey: library};
+    _merged = mergeLibrariesByKind(_libraries);
+    _mergedByGlobalKey = {for (final library in _merged.whereType<MergedLibrary>()) library.globalKey: library};
     final counts = <String, int>{};
     for (final library in _libraries) {
       final serverId = library.serverId;
@@ -397,6 +424,7 @@ class LibrariesProvider extends ChangeNotifier with DisposableChangeNotifierMixi
     void Function()? checkCurrent,
   }) async {
     if (isDisposed) return;
+    orderedLibraries = expandMergedLibraries(orderedLibraries);
     final previousLibraries = _libraries;
     // Save the new order
     var storage = _storageService;
@@ -426,6 +454,7 @@ class LibrariesProvider extends ChangeNotifier with DisposableChangeNotifierMixi
     _loadState = LibrariesLoadState.initial;
     _errorMessage = null;
     _loadedServerIds = {};
+    _mergedBrowser = _newMergedBrowser();
     _loadCoordinator.clearPending();
     safeNotifyListeners();
     appLogger.d('LibrariesProvider: Cleared library data');

@@ -543,7 +543,7 @@ class DiscoverProvider extends ChangeNotifier with DisposableChangeNotifierMixin
       }
 
       final filteredHubs = _filterDiscoverHubs(fetchedHubs.hubs);
-      sortMediaHubsByLibraryOrder(filteredHubs, _libraries.libraries);
+      sortMediaHubsByLibraryOrder(filteredHubs, _libraries.serverLibraries);
       await _resolveHubIdentities(filteredHubs);
       if (isDisposed) return;
 
@@ -696,7 +696,7 @@ class DiscoverProvider extends ChangeNotifier with DisposableChangeNotifierMixin
           ..._hubs.where((hub) => hub.serverId == null || !succeededHubIds.contains(hub.serverId)),
           ...freshDiscoverHubs,
         ];
-        sortMediaHubsByLibraryOrder(mergedHubs, _libraries.libraries);
+        sortMediaHubsByLibraryOrder(mergedHubs, _libraries.serverLibraries);
         _replaceHubs(mergedHubs);
         _loadedHubServerIds = {..._loadedHubServerIds, ...succeededHubIds}
           ..removeAll(freshHubs.failedServerIds)
@@ -1067,12 +1067,12 @@ class DiscoverProvider extends ChangeNotifier with DisposableChangeNotifierMixin
     if (_hubs.isEmpty) return;
 
     final sortedHubs = List<MediaHub>.from(_hubs);
-    if (!sortMediaHubsByLibraryOrder(sortedHubs, _libraries.libraries)) return;
+    if (!sortMediaHubsByLibraryOrder(sortedHubs, _libraries.serverLibraries)) return;
     _replaceHubs(sortedHubs);
     safeNotifyListeners();
   }
 
-  List<String> _libraryOrderKeys() => [for (final library in _libraries.libraries) library.globalKey];
+  List<String> _libraryOrderKeys() => [for (final library in _libraries.serverLibraries) library.globalKey];
 
   // --- Platform launcher shelf ----------------------------------------------
 

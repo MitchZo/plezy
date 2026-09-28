@@ -75,27 +75,12 @@ abstract class LibraryAlphaBarStrategy {
 /// Plex strategy — calls `/library/sections/{id}/firstCharacter` for real
 /// per-letter counts and uses the cumulative offsets to drive scroll
 /// position.
-class PlexAlphaBarStrategy implements LibraryAlphaBarStrategy {
+class PlexAlphaBarStrategy extends _CountedAlphaBarStrategy {
   final PlexClient Function() plexClientProvider;
   final String libraryKey;
   final bool isShared;
 
   PlexAlphaBarStrategy({required this.plexClientProvider, required this.libraryKey, required this.isShared});
-
-  @override
-  bool shouldShow({
-    required int totalItemCount,
-    required int loadedCharacterCount,
-    required String? sortKey,
-    required bool isFolderGrouping,
-    required String? mediaBrowserAlphaPrefix,
-    required bool isPhone,
-  }) {
-    if (isFolderGrouping) return false;
-    if (loadedCharacterCount < 6 || totalItemCount < 80) return false;
-    final s = sortKey ?? '';
-    return s.isEmpty || s.startsWith('titleSort');
-  }
 
   @override
   Future<({List<LibraryFirstCharacter> chars, AlphaJumpHelper helper})> loadCharacters({
@@ -112,6 +97,39 @@ class PlexAlphaBarStrategy implements LibraryAlphaBarStrategy {
     params['includeCollections'] = '1';
     final chars = await client.getFirstCharacters(libraryKey, type: typeId, filters: params.isNotEmpty ? params : null);
     return (chars: chars, helper: AlphaJumpHelper(chars, descending: descending));
+  }
+}
+
+class MergedAlphaBarStrategy extends _CountedAlphaBarStrategy {
+  MergedAlphaBarStrategy({required this.loadFirstCharacters});
+
+  final Future<List<LibraryFirstCharacter>> Function() loadFirstCharacters;
+
+  @override
+  Future<({List<LibraryFirstCharacter> chars, AlphaJumpHelper helper})> loadCharacters({
+    required Map<String, dynamic> filters,
+    required int? typeId,
+    required bool descending,
+  }) async {
+    final chars = await loadFirstCharacters();
+    return (chars: chars, helper: AlphaJumpHelper(chars, descending: descending));
+  }
+}
+
+abstract class _CountedAlphaBarStrategy implements LibraryAlphaBarStrategy {
+  @override
+  bool shouldShow({
+    required int totalItemCount,
+    required int loadedCharacterCount,
+    required String? sortKey,
+    required bool isFolderGrouping,
+    required String? mediaBrowserAlphaPrefix,
+    required bool isPhone,
+  }) {
+    if (isFolderGrouping) return false;
+    if (loadedCharacterCount < 6 || totalItemCount < 80) return false;
+    final s = sortKey ?? '';
+    return s.isEmpty || s.startsWith('titleSort');
   }
 
   @override

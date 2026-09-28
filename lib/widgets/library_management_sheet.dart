@@ -12,6 +12,7 @@ import '../media/ids.dart';
 import '../media/media_backend.dart';
 import '../media/media_library.dart';
 import '../media/media_server_client.dart';
+import '../media/merged_library.dart';
 import '../providers/hidden_libraries_provider.dart';
 import '../providers/libraries_provider.dart';
 import '../providers/multi_server_provider.dart';
@@ -103,7 +104,8 @@ Future<void> showLibraryManagementSheet(
       onOrderChanged?.call();
     },
     onToggleVisibility: onToggleVisibility ?? defaultToggleVisibility,
-    getLibraryMenuItems: (library) => canAdminister(library) ? _getLibraryMenuItems(library) : const [],
+    getLibraryMenuItems: (library) =>
+        library is! MergedLibrary && canAdminister(library) ? _getLibraryMenuItems(library) : const [],
     onLibraryMenuAction: (action, library) => _handleLibraryMenuAction(context, action, library),
   );
 
