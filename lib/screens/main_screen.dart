@@ -1442,10 +1442,12 @@ class _MainScreenState extends State<MainScreen>
     }
   }
 
-  void _focusSidebar() {
+  void _focusSidebarAccount() => _focusSidebar(targetKey: SideNavigationRailState.accountFocusKey);
+
+  void _focusSidebar({String? targetKey}) {
     // Capture target before requestFocus() auto-focuses a sidebar descendant
     // and overwrites lastFocusedKey (e.g. to the Libraries toggle button).
-    final targetKey = _sideNavKey.currentState?.lastFocusedKey;
+    targetKey ??= _sideNavKey.currentState?.lastFocusedKey;
     setState(() => _isSidebarFocused = true);
     _updateTvosMenuPassthrough();
     _sidebarFocusScope.requestFocus();
@@ -2102,6 +2104,7 @@ class _MainScreenState extends State<MainScreen>
                   );
                   return MainScreenFocusScope(
                     focusSidebar: _focusSidebar,
+                    focusSidebarAccount: _focusSidebarAccount,
                     sideNavigationWidth: targetContentOffset,
                     reservedSideNavigationWidth: reservedContentOffset,
                     foregroundLeft: contentLayout.left,
@@ -2182,6 +2185,7 @@ class _MainScreenState extends State<MainScreen>
                                   setState(() => _isSidebarFloatingPanel = floating);
                                 },
                                 onReconnect: _triggerReconnect,
+                                onRefresh: () => manualRefreshOf(_screenKeys[_currentTab]?.currentState)?.call(),
                               ),
                             ),
                           ),

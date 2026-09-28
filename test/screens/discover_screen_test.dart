@@ -24,6 +24,7 @@ import 'package:plezy/mixins/tab_visibility_aware.dart';
 import 'package:plezy/profiles/active_profile_provider.dart';
 import 'package:plezy/profiles/plex_home_service.dart';
 import 'package:plezy/profiles/profile.dart';
+import 'package:plezy/profiles/profile_avatar.dart';
 import 'package:plezy/profiles/profile_connection.dart';
 import 'package:plezy/profiles/profile_connection_registry.dart';
 import 'package:plezy/profiles/profile_registry.dart';
@@ -866,8 +867,8 @@ void main() {
       ),
     ];
 
-    Future<void> pumpHome(WidgetTester tester) async {
-      await _pumpDiscoverShell(tester, isTv: true, clients: home());
+    Future<void> pumpHome(WidgetTester tester, {VoidCallback? focusSidebarAccount}) async {
+      await _pumpDiscoverShell(tester, isTv: true, clients: home(), focusSidebarAccount: focusSidebarAccount);
       await tester.pump();
       await tester.pump(const Duration(seconds: 1));
     }
@@ -949,15 +950,30 @@ void main() {
       await tester.pumpWidget(const SizedBox());
     });
 
-    testWidgets('up from the carousel reaches the toolbar and down returns to the carousel', (tester) async {
+    testWidgets('no top bar renders except the clock', (tester) async {
       await pumpHome(tester);
 
-      await press(tester, LogicalKeyboardKey.arrowUp);
-      expect(focused(), 'ActionBar[0]');
-      expect(carousel(tester).top, 0);
+      expect(find.byType(SystemClock), findsOneWidget);
+      expect(find.byType(FocusableActionBar), findsNothing);
+      for (final icon in [
+        Symbols.refresh_rounded,
+        Symbols.group_rounded,
+        Symbols.phone_android_rounded,
+        Symbols.account_circle_rounded,
+      ]) {
+        expect(find.byIcon(icon), findsNothing);
+      }
+      expect(find.byType(ProfileAvatar), findsNothing);
+      await tester.pumpWidget(const SizedBox());
+    });
 
-      await press(tester, LogicalKeyboardKey.arrowDown);
-      expect(focused(), 'tv_home_carousel');
+    testWidgets("up from the carousel goes to the rail's account item", (tester) async {
+      var accountFocusRequests = 0;
+      await pumpHome(tester, focusSidebarAccount: () => accountFocusRequests++);
+
+      await press(tester, LogicalKeyboardKey.arrowUp);
+      expect(accountFocusRequests, 1);
+      expect(carousel(tester).top, 0);
       await tester.pumpWidget(const SizedBox());
     });
 
@@ -982,27 +998,35 @@ void main() {
       await tester.pumpWidget(const SizedBox());
     });
 
-    testWidgets('without Recently Added rows the page opens on the rows', (tester) async {
-      await _pumpDiscoverShell(
-        tester,
-        isTv: true,
-        clients: [
-          _FakeMediaServerClient(
-            hubs: [
-              row('movie.toprated', 'Top Rated', [item('top')]),
-            ],
-            continueWatching: [item('resume')],
-          ),
-        ],
-      );
-      await tester.pump();
-      await tester.pump(const Duration(seconds: 1));
+    testWidgets(
+      "without Recently Added rows the page opens on the rows and up from the first row goes to the rail's account item",
+      (tester) async {
+        var accountFocusRequests = 0;
+        await _pumpDiscoverShell(
+          tester,
+          isTv: true,
+          focusSidebarAccount: () => accountFocusRequests++,
+          clients: [
+            _FakeMediaServerClient(
+              hubs: [
+                row('movie.toprated', 'Top Rated', [item('top')]),
+              ],
+              continueWatching: [item('resume')],
+            ),
+          ],
+        );
+        await tester.pump();
+        await tester.pump(const Duration(seconds: 1));
 
-      expect(find.byType(TvHomeCarousel), findsNothing);
-      expect(focused(), 'tv_browse_rail');
-      expect(rows(tester).top, closeTo(28 * mockup, 0.5));
-      await tester.pumpWidget(const SizedBox());
-    });
+        expect(find.byType(TvHomeCarousel), findsNothing);
+        expect(focused(), 'tv_browse_rail');
+        expect(rows(tester).top, closeTo(28 * mockup, 0.5));
+
+        await press(tester, LogicalKeyboardKey.arrowUp);
+        expect(accountFocusRequests, 1);
+        await tester.pumpWidget(const SizedBox());
+      },
+    );
   });
 
   testWidgets('a pending TV rail focus is dropped once the user has moved to the sidebar', (tester) async {
@@ -1227,7 +1251,12 @@ Future<_GatedDiscover> _pumpGatedDiscover(WidgetTester tester) async {
 
 /// Mounts [DiscoverScreen] in the smallest graph both layout branches need, so
 /// one test can compare the TV and non-TV chrome without rebuilding it twice.
-Future<void> _pumpDiscoverShell(WidgetTester tester, {required bool isTv, List<MediaServerClient>? clients}) async {
+Future<void> _pumpDiscoverShell(
+  WidgetTester tester, {
+  required bool isTv,
+  List<MediaServerClient>? clients,
+  VoidCallback? focusSidebarAccount,
+}) async {
   TvDetectionService.debugSetAppleTVOverride(isTv);
   await SettingsService.getInstance();
   tester.view.devicePixelRatio = 1.0;
@@ -1301,6 +1330,7 @@ Future<void> _pumpDiscoverShell(WidgetTester tester, {required bool isTv, List<M
             theme: monoTheme(dark: true),
             home: MainScreenFocusScope(
               focusSidebar: () {},
+              focusSidebarAccount: focusSidebarAccount,
               sideNavigationWidth: SideNavigationRailState.expandedWidth,
               reservedSideNavigationWidth: SideNavigationRailState.tvCollapsedWidth,
               foregroundLeft: 0,

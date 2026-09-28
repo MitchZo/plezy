@@ -32,8 +32,7 @@ import '../widgets/app_menu.dart';
 import '../widgets/clickable_cursor.dart';
 import '../widgets/loading_indicator_box.dart';
 import '../widgets/profile_switching_overlay.dart';
-import 'profile/profile_switch_screen.dart';
-import 'profile/profile_teardown.dart';
+import '../navigation/home_actions.dart';
 import '../profiles/active_profile_provider.dart';
 import '../profiles/profile.dart';
 import '../profiles/profile_activation.dart';
@@ -48,7 +47,6 @@ import '../mixins/refreshable.dart';
 import '../mixins/tab_visibility_aware.dart';
 import '../i18n/strings.g.dart';
 import '../utils/app_logger.dart';
-import '../utils/dialogs.dart';
 import '../utils/formatters.dart';
 import '../utils/hub_icons.dart';
 import '../utils/media_navigation_helper.dart';
@@ -65,8 +63,6 @@ import 'main_screen.dart';
 import '../navigation/settings_shortcut.dart';
 import '../watch_together/watch_together.dart';
 import '../providers/companion_remote_provider.dart';
-import '../widgets/companion_remote/remote_session_dialog.dart';
-import 'companion_remote/mobile_remote_screen.dart';
 
 class DiscoverScreen extends StatefulWidget {
   const DiscoverScreen({super.key});
@@ -251,6 +247,10 @@ class _DiscoverScreenState extends State<DiscoverScreen>
 
   void _focusTopActions() {
     if (!(ModalRoute.of(context)?.isCurrent ?? false)) return;
+    if (PlatformDetector.isAppleTV()) {
+      MainScreenFocusScope.focusSidebarAccountOf(context);
+      return;
+    }
     final actionBar = _actionBarKey.currentState;
     if (actionBar != null) {
       actionBar.requestFocusOnFirst();
@@ -708,27 +708,6 @@ class _DiscoverScreenState extends State<DiscoverScreen>
     return serverIds.length > 1;
   }
 
-  Future<void> _handleLogout() async {
-    final confirm = await showConfirmDialog(
-      context,
-      title: t.common.logout,
-      message: t.messages.logoutConfirm,
-      confirmText: t.common.logout,
-      isDestructive: true,
-    );
-
-    if (confirm && mounted) {
-      await logoutAllProfiles(context);
-    }
-  }
-
-  void _handleSwitchProfile(BuildContext context) {
-    Navigator.of(
-      context,
-      rootNavigator: true,
-    ).push(MaterialPageRoute(builder: (context) => const ProfileSwitchScreen()));
-  }
-
   void _handleOpenSettings(BuildContext context) {
     final mainScope = MainScreenFocusScope.of(context, listen: false);
     if (mainScope != null) {
@@ -795,11 +774,11 @@ class _DiscoverScreenState extends State<DiscoverScreen>
   Future<void> _handleUserMenuAction(BuildContext context, String value) async {
     if (_switchingProfile) return;
     if (value == 'logout') {
-      unawaited(_handleLogout());
+      unawaited(confirmAndLogOut(context));
       return;
     }
     if (value == 'manage_profiles') {
-      _handleSwitchProfile(context);
+      openProfilePicker(context);
       return;
     }
     if (value == 'settings') {
@@ -841,113 +820,110 @@ class _DiscoverScreenState extends State<DiscoverScreen>
           const Spacer(),
           // TV only: a fullscreen leanback app hides the system clock, while a
           // phone status bar and a desktop menu bar already show one.
-          if (PlatformDetector.isTV()) ...[
+          if (PlatformDetector.isTV())
             SystemClock(
               style: Theme.of(context).textTheme.titleMedium?.copyWith(color: foregroundColor, fontWeight: .w500),
             ),
-            const SizedBox(width: 12),
+          if (!PlatformDetector.isAppleTV()) ...[
+            if (PlatformDetector.isTV()) const SizedBox(width: 12),
+            _buildTopBarActions(foregroundColor, colorScheme),
           ],
-          Consumer2<WatchTogetherProvider, CompanionRemoteProvider>(
-            builder: (context, watchTogether, companionRemote, _) {
-              final isDesktop = PlatformDetector.shouldActAsRemoteHost(context);
-              void openWatchTogether() =>
-                  Navigator.push(context, MaterialPageRoute(builder: (_) => const WatchTogetherScreen()));
-              void openCompanionRemote() {
-                if (isDesktop) {
-                  RemoteSessionDialog.show(context);
-                } else {
-                  Navigator.push(context, MaterialPageRoute(builder: (context) => const MobileRemoteScreen()));
-                }
-              }
-
-              return FocusableActionBar(
-                key: _actionBarKey,
-                onNavigateLeft: _navigateToSidebar,
-                onNavigateDown: _focusContentFromAppBar,
-                actions: [
-                  FocusableAction(icon: Symbols.refresh_rounded, iconColor: foregroundColor, onPressed: manualRefresh),
-                  // Watch Together
-                  FocusableAction(
-                    onPressed: openWatchTogether,
-                    child: Stack(
-                      children: [
-                        IconButton(
-                          icon: AppIcon(
-                            Symbols.group_rounded,
-                            fill: watchTogether.isInSession ? 1 : 0,
-                            color: watchTogether.isInSession ? colorScheme.primary : foregroundColor,
-                          ),
-                          onPressed: openWatchTogether,
-                          tooltip: t.watchTogether.title,
-                        ),
-                        if (watchTogether.isInSession && watchTogether.participantCount > 1)
-                          Positioned(
-                            top: 6,
-                            right: 6,
-                            child: Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
-                              decoration: BoxDecoration(
-                                color: colorScheme.primary,
-                                borderRadius: const BorderRadius.all(Radius.circular(8)),
-                              ),
-                              child: Text(
-                                '${watchTogether.participantCount}',
-                                style: TextStyle(color: colorScheme.onPrimary, fontSize: 10, fontWeight: .bold),
-                              ),
-                            ),
-                          ),
-                      ],
-                    ),
-                  ),
-                  // Companion Remote
-                  FocusableAction(
-                    onPressed: openCompanionRemote,
-                    child: Stack(
-                      children: [
-                        IconButton(
-                          icon: AppIcon(
-                            Symbols.phone_android_rounded,
-                            fill: companionRemote.isConnected ? 1 : 0,
-                            color: companionRemote.isConnected ? colorScheme.primary : foregroundColor,
-                          ),
-                          onPressed: openCompanionRemote,
-                          tooltip: t.companionRemote.title,
-                        ),
-                        if (companionRemote.isConnected)
-                          Positioned(
-                            top: 6,
-                            right: 6,
-                            child: Container(
-                              width: 8,
-                              height: 8,
-                              decoration: BoxDecoration(
-                                color: Colors.green,
-                                shape: BoxShape.circle,
-                                border: Border.fromBorderSide(BorderSide(color: foregroundColor, width: 1)),
-                              ),
-                            ),
-                          ),
-                      ],
-                    ),
-                  ),
-                  // Server Tasks — Plex-only (`/activities` API has no
-                  // Jellyfin equivalent), hide the button entirely on
-                  // Jellyfin-only profiles so the chrome doesn't show
-                  // a permanently empty popover.
-                  if (PlatformDetector.isDesktop(context) &&
-                      context.select<MultiServerProvider, bool>((p) => p.hasOnlinePlexServers))
-                    FocusableAction(
-                      onPressed: () => _serverActivitiesButtonKey.currentState?.togglePanel(),
-                      child: ServerActivitiesButton(key: _serverActivitiesButtonKey),
-                    ),
-                  // User menu — profiles + sign out
-                  _buildUserMenuAction(context),
-                ],
-              );
-            },
-          ),
         ],
       ),
+    );
+  }
+
+  Widget _buildTopBarActions(Color foregroundColor, ColorScheme colorScheme) {
+    return Consumer2<WatchTogetherProvider, CompanionRemoteProvider>(
+      builder: (context, watchTogether, companionRemote, _) {
+        void onWatchTogether() => openWatchTogether(context);
+        void onCompanionRemote() => openCompanionRemote(context);
+
+        return FocusableActionBar(
+          key: _actionBarKey,
+          onNavigateLeft: _navigateToSidebar,
+          onNavigateDown: _focusContentFromAppBar,
+          actions: [
+            FocusableAction(icon: Symbols.refresh_rounded, iconColor: foregroundColor, onPressed: manualRefresh),
+            // Watch Together
+            FocusableAction(
+              onPressed: onWatchTogether,
+              child: Stack(
+                children: [
+                  IconButton(
+                    icon: AppIcon(
+                      Symbols.group_rounded,
+                      fill: watchTogether.isInSession ? 1 : 0,
+                      color: watchTogether.isInSession ? colorScheme.primary : foregroundColor,
+                    ),
+                    onPressed: onWatchTogether,
+                    tooltip: t.watchTogether.title,
+                  ),
+                  if (watchTogether.isInSession && watchTogether.participantCount > 1)
+                    Positioned(
+                      top: 6,
+                      right: 6,
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
+                        decoration: BoxDecoration(
+                          color: colorScheme.primary,
+                          borderRadius: const BorderRadius.all(Radius.circular(8)),
+                        ),
+                        child: Text(
+                          '${watchTogether.participantCount}',
+                          style: TextStyle(color: colorScheme.onPrimary, fontSize: 10, fontWeight: .bold),
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+            // Companion Remote
+            FocusableAction(
+              onPressed: onCompanionRemote,
+              child: Stack(
+                children: [
+                  IconButton(
+                    icon: AppIcon(
+                      Symbols.phone_android_rounded,
+                      fill: companionRemote.isConnected ? 1 : 0,
+                      color: companionRemote.isConnected ? colorScheme.primary : foregroundColor,
+                    ),
+                    onPressed: onCompanionRemote,
+                    tooltip: t.companionRemote.title,
+                  ),
+                  if (companionRemote.isConnected)
+                    Positioned(
+                      top: 6,
+                      right: 6,
+                      child: Container(
+                        width: 8,
+                        height: 8,
+                        decoration: BoxDecoration(
+                          color: Colors.green,
+                          shape: BoxShape.circle,
+                          border: Border.fromBorderSide(BorderSide(color: foregroundColor, width: 1)),
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+            // Server Tasks — Plex-only (`/activities` API has no
+            // Jellyfin equivalent), hide the button entirely on
+            // Jellyfin-only profiles so the chrome doesn't show
+            // a permanently empty popover.
+            if (PlatformDetector.isDesktop(context) &&
+                context.select<MultiServerProvider, bool>((p) => p.hasOnlinePlexServers))
+              FocusableAction(
+                onPressed: () => _serverActivitiesButtonKey.currentState?.togglePanel(),
+                child: ServerActivitiesButton(key: _serverActivitiesButtonKey),
+              ),
+            // User menu — profiles + sign out
+            _buildUserMenuAction(context),
+          ],
+        );
+      },
     );
   }
 

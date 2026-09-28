@@ -21,6 +21,7 @@ enum MainScreenScopeAspect {
 
 class MainScreenFocusScope extends InheritedModel<MainScreenScopeAspect> {
   final VoidCallback focusSidebar;
+  final VoidCallback? focusSidebarAccount;
   final double sideNavigationWidth;
   final double? reservedSideNavigationWidth;
   final double? foregroundLeft;
@@ -32,6 +33,7 @@ class MainScreenFocusScope extends InheritedModel<MainScreenScopeAspect> {
   const MainScreenFocusScope({
     super.key,
     required this.focusSidebar,
+    this.focusSidebarAccount,
     required this.sideNavigationWidth,
     this.reservedSideNavigationWidth,
     this.foregroundLeft,
@@ -54,6 +56,10 @@ class MainScreenFocusScope extends InheritedModel<MainScreenScopeAspect> {
   /// Focuses the sidebar without registering an inherited dependency.
   static void focusSidebarOf(BuildContext context) {
     of(context, listen: false)?.focusSidebar();
+  }
+
+  static void focusSidebarAccountOf(BuildContext context) {
+    of(context, listen: false)?.focusSidebarAccount?.call();
   }
 
   static MainScreenFocusScope? _dependOn(BuildContext context, MainScreenScopeAspect aspect) {

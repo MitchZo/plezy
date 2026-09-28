@@ -14,20 +14,28 @@ import 'package:plezy/media/media_library.dart';
 import 'package:plezy/media/media_server_client.dart';
 import 'package:plezy/media/server_capabilities.dart';
 import 'package:plezy/navigation/navigation_tabs.dart';
+import 'package:plezy/profiles/profile.dart';
+import 'package:plezy/profiles/active_profile_provider.dart';
+import 'package:plezy/profiles/profile_avatar.dart';
 import 'package:plezy/providers/catalog_sources_provider.dart';
+import 'package:plezy/providers/companion_remote_provider.dart';
 import 'package:plezy/providers/hidden_libraries_provider.dart';
 import 'package:plezy/providers/libraries_provider.dart';
 import 'package:plezy/providers/multi_server_provider.dart';
+import 'package:plezy/screens/profile/profile_switch_screen.dart';
+import 'package:plezy/watch_together/watch_together.dart';
 import 'package:plezy/services/multi_server_manager.dart';
 import 'package:plezy/services/settings_service.dart';
 import 'package:plezy/theme/mono_tokens.dart';
 import 'package:plezy/utils/platform_detector.dart';
 import 'package:plezy/widgets/app_icon.dart';
+import 'package:plezy/widgets/companion_remote/remote_session_dialog.dart';
 import 'package:plezy/widgets/side_navigation_rail.dart';
 import 'package:provider/provider.dart';
 
 import '../test_helpers/multi_server_fixtures.dart';
 import '../test_helpers/prefs.dart';
+import '../test_helpers/profile_stack.dart';
 import '../test_helpers/theme.dart';
 
 /// A server whose library fetch waits on [libraries], holding the provider in
@@ -125,6 +133,55 @@ Finder _librariesChevron(IconData icon) {
   return find.descendant(of: find.widgetWithText(NavigationRailItem, 'Libraries'), matching: find.byIcon(icon));
 }
 
+class _TopBarProviders {
+  _TopBarProviders._(this.profiles, this.watchTogether, this.companionRemote);
+
+  final ProfileStack profiles;
+  final WatchTogetherProvider watchTogether;
+  final CompanionRemoteProvider companionRemote;
+
+  static const activeName = 'Parent';
+
+  static Future<_TopBarProviders> create() async {
+    final profiles = await ProfileStack.create();
+    await profiles.profiles.upsert(Profile.local(id: 'parent', displayName: activeName, createdAt: DateTime(2026)));
+    await profiles.storage.setActiveProfileId('parent');
+    await profiles.active.initialize();
+    final providers = _TopBarProviders._(profiles, WatchTogetherProvider(), CompanionRemoteProvider());
+    addTearDown(providers._dispose);
+    return providers;
+  }
+
+  Future<void> _dispose() async {
+    watchTogether.dispose();
+    companionRemote.dispose();
+    await profiles.dispose();
+  }
+}
+
+List<String?> _railItemLabelsTopToBottom(WidgetTester tester) {
+  final items = find.byType(NavigationRailItem).evaluate().toList()
+    ..sort(
+      (a, b) => tester.getTopLeft(find.byWidget(a.widget)).dy.compareTo(tester.getTopLeft(find.byWidget(b.widget)).dy),
+    );
+  return [for (final item in items) (item.widget as NavigationRailItem).collapsedLabel];
+}
+
+Future<void> _forceNonAppleTv() async {
+  TvDetectionService.debugSetAppleTVOverride(null);
+  await TvDetectionService.getInstance(forceTv: true);
+  TvDetectionService.setForceTVSync(true);
+  addTearDown(() => TvDetectionService.setForceTVSync(false));
+}
+
+String? _focusedRailItemLabel(WidgetTester tester) => tester
+    .widgetList<NavigationRailItem>(find.byType(NavigationRailItem))
+    .where((item) => item.focusNode.hasFocus)
+    .singleOrNull
+    ?.collapsedLabel;
+
+Finder _railItem(String label) => find.byWidgetPredicate((w) => w is NavigationRailItem && w.collapsedLabel == label);
+
 Future<void> _pumpBasicRail(
   WidgetTester tester, {
   GlobalKey<SideNavigationRailState>? sideNavKey,
@@ -137,6 +194,9 @@ Future<void> _pumpBasicRail(
   CatalogSourcesProvider? catalogSources,
   ValueChanged<bool>? onFloatingPanelChanged,
   MultiServerProvider? servers,
+  ValueChanged<NavigationTabId>? onDestinationSelected,
+  VoidCallback? onRefresh,
+  _TopBarProviders? topBar,
 }) async {
   await SettingsService.getInstance();
 
@@ -159,9 +219,10 @@ Future<void> _pumpBasicRail(
     selectedLibraryKey: selectedLibraryKey,
     isSidebarFocused: isSidebarFocused,
     alwaysExpanded: alwaysExpanded,
-    onDestinationSelected: (_) {},
+    onDestinationSelected: onDestinationSelected ?? (_) {},
     onLibrarySelected: (_) {},
     onFloatingPanelChanged: onFloatingPanelChanged,
+    onRefresh: onRefresh,
   );
 
   await tester.pumpWidget(
@@ -172,6 +233,11 @@ Future<void> _pumpBasicRail(
           ChangeNotifierProvider<HiddenLibrariesProvider>.value(value: hiddenLibrariesProvider),
           ChangeNotifierProvider<MultiServerProvider>.value(value: multiServerProvider),
           if (catalogSources != null) ChangeNotifierProvider<CatalogSourcesProvider>.value(value: catalogSources),
+          if (topBar != null) ...[
+            ChangeNotifierProvider<ActiveProfileProvider>.value(value: topBar.profiles.active),
+            ChangeNotifierProvider<WatchTogetherProvider>.value(value: topBar.watchTogether),
+            ChangeNotifierProvider<CompanionRemoteProvider>.value(value: topBar.companionRemote),
+          ],
         ],
         child: MaterialApp(
           theme: ThemeData(extensions: const [testMonoTokens]),
@@ -798,61 +864,125 @@ void main() {
     expect(_railSurfaceOpacity(tester).opacity, 0.0);
   });
 
-  testWidgets('Apple TV D-pad focus skips hidden downloads item', (tester) async {
-    TvDetectionService.debugSetAppleTVOverride(true);
-    addTearDown(() => TvDetectionService.debugSetAppleTVOverride(null));
-    await SettingsService.getInstance();
+  group('Apple TV rail carries the home top bar', () {
+    setUp(() => TvDetectionService.debugSetAppleTVOverride(true));
+    tearDown(() => TvDetectionService.debugSetAppleTVOverride(null));
 
-    final librariesProvider = LibrariesProvider();
-    addTearDown(librariesProvider.dispose);
+    testWidgets('lists account, tabs, top bar actions and Settings top to bottom; D-pad walks the same order', (
+      tester,
+    ) async {
+      final topBar = await _TopBarProviders.create();
+      final sideNavKey = GlobalKey<SideNavigationRailState>();
+      NavigationTabId? selectedTab;
+      await _pumpBasicRail(
+        tester,
+        sideNavKey: sideNavKey,
+        isSidebarFocused: true,
+        alwaysExpanded: true,
+        catalogSources: _FakeCatalogSourcesProvider(),
+        topBar: topBar,
+        onDestinationSelected: (tab) => selectedTab = tab,
+      );
 
-    final hiddenLibrariesProvider = HiddenLibrariesProvider();
-    await hiddenLibrariesProvider.ensureInitialized();
-    addTearDown(hiddenLibrariesProvider.dispose);
+      final order = [
+        _TopBarProviders.activeName,
+        t.common.home,
+        t.common.search,
+        t.navigation.libraries,
+        t.navigation.explore,
+        t.watchTogether.title,
+        t.companionRemote.title,
+        t.common.refresh,
+        t.common.settings,
+      ];
+      expect(_railItemLabelsTopToBottom(tester), order);
+      expect(_railItem(t.navigation.downloads), findsNothing);
 
-    final manager = MultiServerManager();
-    final multiServerProvider = testMultiServerProvider(manager);
-    addTearDown(multiServerProvider.dispose);
+      sideNavKey.currentState!.focusActiveItem(targetKey: SideNavigationRailState.accountFocusKey);
+      await tester.pumpAndSettle();
+      final walked = [_focusedRailItemLabel(tester)];
+      for (var i = 1; i < order.length; i++) {
+        await _press(tester, LogicalKeyboardKey.arrowDown);
+        walked.add(_focusedRailItemLabel(tester));
+      }
+      expect(walked, order);
 
-    final sideNavKey = GlobalKey<SideNavigationRailState>();
-    NavigationTabId? selectedTab;
+      await _press(tester, LogicalKeyboardKey.enter);
+      expect(selectedTab, NavigationTabId.settings);
+    });
 
-    await tester.pumpWidget(
-      TranslationProvider(
-        child: MultiProvider(
-          providers: [
-            ChangeNotifierProvider<LibrariesProvider>.value(value: librariesProvider),
-            ChangeNotifierProvider<HiddenLibrariesProvider>.value(value: hiddenLibrariesProvider),
-            ChangeNotifierProvider<MultiServerProvider>.value(value: multiServerProvider),
-          ],
-          child: MaterialApp(
-            theme: ThemeData(extensions: const [testMonoTokens]),
-            home: Scaffold(
-              body: SideNavigationRail(
-                key: sideNavKey,
-                selectedTab: NavigationTabId.discover,
-                isSidebarFocused: true,
-                alwaysExpanded: true,
-                onDestinationSelected: (tab) => selectedTab = tab,
-                onLibrarySelected: (_) {},
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-    await tester.pumpAndSettle();
+    testWidgets('account item shows the active user avatar and Select opens the picker', (tester) async {
+      final topBar = await _TopBarProviders.create();
+      final sideNavKey = GlobalKey<SideNavigationRailState>();
+      await _pumpBasicRail(tester, sideNavKey: sideNavKey, isSidebarFocused: true, topBar: topBar);
 
-    sideNavKey.currentState!.focusActiveItem();
-    await tester.pumpAndSettle();
+      final avatar = tester.widget<ProfileAvatar>(
+        find.descendant(of: _railItem(_TopBarProviders.activeName), matching: find.byType(ProfileAvatar)),
+      );
+      expect(avatar.profile?.id, 'parent');
 
-    // Home -> Libraries -> Search -> Settings. Downloads is hidden on Apple TV.
-    await _press(tester, LogicalKeyboardKey.arrowDown);
-    await _press(tester, LogicalKeyboardKey.arrowDown);
-    await _press(tester, LogicalKeyboardKey.arrowDown);
-    await _press(tester, LogicalKeyboardKey.enter);
+      sideNavKey.currentState!.focusActiveItem(targetKey: SideNavigationRailState.accountFocusKey);
+      await tester.pumpAndSettle();
+      await _press(tester, LogicalKeyboardKey.enter);
 
-    expect(selectedTab, NavigationTabId.settings);
+      expect(find.byType(ProfileSwitchScreen), findsOneWidget);
+    });
+
+    testWidgets('Refresh, Watch Together and Companion Remote do what their top bar buttons did', (tester) async {
+      tester.view.physicalSize = const Size(1920, 1080);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final topBar = await _TopBarProviders.create();
+      var refreshes = 0;
+      await _pumpBasicRail(tester, alwaysExpanded: true, topBar: topBar, onRefresh: () => refreshes++);
+
+      await tester.tap(_railItem(t.common.refresh));
+      await tester.pumpAndSettle();
+      expect(refreshes, 1);
+
+      await tester.tap(_railItem(t.watchTogether.title));
+      await tester.pumpAndSettle();
+      expect(find.byType(WatchTogetherScreen), findsOneWidget);
+      tester.state<NavigatorState>(find.byType(Navigator)).pop();
+      await tester.pumpAndSettle();
+
+      await tester.tap(_railItem(t.companionRemote.title));
+      await tester.pumpAndSettle();
+      expect(find.byType(RemoteSessionDialog), findsOneWidget, reason: 'Apple TV hosts the companion remote session');
+    });
+
+    testWidgets('the offline glyph sits just above Settings, which is pinned at the foot', (tester) async {
+      final offline = _ServerClient('server-b');
+      final servers = testMultiServer(clients: [_ServerClient('server-a'), offline], offline: [offline]);
+      await _pumpBasicRail(tester, servers: servers.provider, height: 600);
+
+      expect(_railItemLabelsTopToBottom(tester).last, t.common.settings);
+      final glyph = tester.getRect(_offlineGlyph);
+      final refresh = tester.getRect(_railItem(t.common.refresh));
+      final settings = tester.getRect(_railItem(t.common.settings));
+      final railBottom = tester.getBottomLeft(find.byType(SideNavigationRail)).dy;
+      expect(glyph.top, greaterThan(refresh.bottom));
+      expect(glyph.bottom, lessThanOrEqualTo(settings.top));
+      expect(settings.top - glyph.bottom, lessThan(16));
+      expect(railBottom - settings.bottom, lessThan(48));
+      expect(settings.top - refresh.bottom, greaterThan(100), reason: 'Settings is pinned, not the next list row');
+    });
+  });
+
+  testWidgets('other TV rails keep their items without the top bar actions', (tester) async {
+    await _forceNonAppleTv();
+    expect(PlatformDetector.isTV() && !PlatformDetector.isAppleTV(), isTrue);
+
+    await _pumpBasicRail(tester, alwaysExpanded: true, catalogSources: _FakeCatalogSourcesProvider());
+
+    expect(_railItemLabelsTopToBottom(tester), [
+      t.common.home,
+      t.navigation.libraries,
+      t.navigation.explore,
+      t.common.search,
+      t.navigation.downloads,
+      t.common.settings,
+    ]);
   });
 
   testWidgets('D-pad down from a hidden server header focuses that hidden server library', (tester) async {
@@ -979,9 +1109,8 @@ void main() {
   });
 
   group('offline source glyph', () {
-    testWidgets('TV rail shows a dimmed glyph at its foot while a server is unreachable', (tester) async {
-      TvDetectionService.debugSetAppleTVOverride(true);
-      addTearDown(() => TvDetectionService.debugSetAppleTVOverride(null));
+    testWidgets('non-Apple TV rail shows a dimmed glyph at its foot while a server is unreachable', (tester) async {
+      await _forceNonAppleTv();
       final servers = testMultiServer(clients: [_ServerClient('server-a'), _ServerClient('server-b')]);
 
       await _pumpBasicRail(tester, servers: servers.provider, height: 600);
