@@ -3,7 +3,6 @@ import 'dart:async';
 import 'package:collection/collection.dart';
 import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/material.dart';
-import 'package:material_symbols_icons/symbols.dart';
 
 import '../focus/key_event_utils.dart';
 import '../i18n/strings.g.dart';
@@ -16,7 +15,6 @@ import '../media/merged_item.dart';
 import '../navigation/main_screen_scope.dart';
 import '../theme/mono_tokens.dart';
 import '../utils/layout_constants.dart';
-import 'app_icon.dart';
 import 'cycling_media_backdrop.dart';
 import 'optimized_media_image.dart' show blurArtwork;
 import 'rasterized_gradient.dart';
@@ -145,8 +143,7 @@ class TvHomeCarousel extends StatefulWidget {
     required this.autoAdvance,
     required this.hideSpoilers,
     required this.resolveClient,
-    required this.onPlay,
-    required this.onMoreInfo,
+    required this.onSelect,
     this.onNavigateUp,
     this.onNavigateDown,
     this.onNavigateToSidebar,
@@ -160,8 +157,7 @@ class TvHomeCarousel extends StatefulWidget {
   final bool autoAdvance;
   final bool hideSpoilers;
   final MediaServerClient? Function(MediaItem item) resolveClient;
-  final ValueChanged<MediaItem> onPlay;
-  final ValueChanged<MediaItem> onMoreInfo;
+  final ValueChanged<MediaItem> onSelect;
   final VoidCallback? onNavigateUp;
   final VoidCallback? onNavigateDown;
   final VoidCallback? onNavigateToSidebar;
@@ -171,14 +167,10 @@ class TvHomeCarousel extends StatefulWidget {
 }
 
 class _TvHomeCarouselState extends State<TvHomeCarousel> {
-  static const _pillCount = 2;
   static const _switchDuration = Duration(milliseconds: 500);
 
-  int _position = 0;
+  int _slide = 0;
   Timer? _advanceTimer;
-
-  int get _slide => _position ~/ _pillCount;
-  bool get _playFocused => _position % _pillCount == 0;
 
   @override
   void initState() {
@@ -198,7 +190,7 @@ class _TvHomeCarouselState extends State<TvHomeCarousel> {
       oldWidget.items.map((item) => item.globalKey),
       widget.items.map((item) => item.globalKey),
     );
-    if (slidesChanged) _position = 0;
+    if (slidesChanged) _slide = 0;
     if (slidesChanged || oldWidget.autoAdvance != widget.autoAdvance) {
       _scheduleAdvance(TvHomeCarousel.advanceInterval);
     }
@@ -217,25 +209,20 @@ class _TvHomeCarouselState extends State<TvHomeCarousel> {
     _advanceTimer?.cancel();
     if (!widget.autoAdvance || widget.items.length < 2) return;
     _advanceTimer = Timer(delay, () {
-      setState(() => _position = (_slide + 1) % widget.items.length * _pillCount + _position % _pillCount);
+      setState(() => _slide = (_slide + 1) % widget.items.length);
       _scheduleAdvance(TvHomeCarousel.advanceInterval);
     });
   }
 
   void _step(int delta) {
-    final next = _position + delta;
+    final next = _slide + delta;
     if (next < 0) {
       widget.onNavigateToSidebar?.call();
       return;
     }
-    if (next >= widget.items.length * _pillCount) return;
-    setState(() => _position = next);
+    if (next >= widget.items.length) return;
+    setState(() => _slide = next);
     _scheduleAdvance(TvHomeCarousel.resumeAfterIdle + TvHomeCarousel.advanceInterval);
-  }
-
-  void _activate() {
-    final item = widget.items[_slide];
-    _playFocused ? widget.onPlay(item) : widget.onMoreInfo(item);
   }
 
   @override
@@ -252,7 +239,7 @@ class _TvHomeCarouselState extends State<TvHomeCarousel> {
         onDown: widget.onNavigateDown,
         onLeft: () => _step(-1),
         onRight: () => _step(1),
-        onSelect: _activate,
+        onSelect: () => widget.onSelect(widget.items[_slide]),
       ),
       child: LayoutBuilder(
         builder: (context, constraints) => Stack(
@@ -310,18 +297,7 @@ class _TvHomeCarouselState extends State<TvHomeCarousel> {
                     ),
                   ),
                   SizedBox(height: 36 * s),
-                  Row(
-                    children: [
-                      _Pill(
-                        icon: Symbols.play_arrow_rounded,
-                        label: t.common.play,
-                        primary: true,
-                        focused: hasFocus && _playFocused,
-                      ),
-                      SizedBox(width: 20 * s),
-                      _Pill(label: t.discover.moreInfo, primary: false, focused: hasFocus && !_playFocused),
-                    ],
-                  ),
+                  _Pill(label: t.discover.moreInfo, focused: hasFocus),
                   SizedBox(height: 28 * s),
                   Row(
                     children: [
@@ -425,18 +401,15 @@ class _SlideText extends StatelessWidget {
 }
 
 class _Pill extends StatelessWidget {
-  const _Pill({this.icon, required this.label, required this.primary, required this.focused});
+  const _Pill({required this.label, required this.focused});
 
-  final IconData? icon;
   final String label;
-  final bool primary;
   final bool focused;
 
   @override
   Widget build(BuildContext context) {
     final s = TvLayoutConstants.scaleOf(context);
     final mono = tokens(context);
-    final foreground = primary ? mono.bg : mono.text;
     return AnimatedScale(
       scale: focused ? 1.08 : 1,
       duration: mono.fast,
@@ -444,7 +417,7 @@ class _Pill extends StatelessWidget {
         duration: mono.fast,
         padding: EdgeInsets.symmetric(horizontal: 40 * s, vertical: 18 * s),
         decoration: BoxDecoration(
-          color: primary ? mono.text : mono.text.withValues(alpha: 0.16),
+          color: mono.text.withValues(alpha: 0.16),
           borderRadius: BorderRadius.circular(MonoTokens.radiusFull),
           boxShadow: focused
               ? [
@@ -454,15 +427,9 @@ class _Pill extends StatelessWidget {
                 ]
               : null,
         ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            if (icon != null) ...[AppIcon(icon!, fill: 1, size: 34 * s, color: foreground), SizedBox(width: 14 * s)],
-            Text(
-              label,
-              style: TextStyle(color: foreground, fontSize: 30 * s, fontWeight: FontWeight.w600),
-            ),
-          ],
+        child: Text(
+          label,
+          style: TextStyle(color: mono.text, fontSize: 30 * s, fontWeight: FontWeight.w600),
         ),
       ),
     );
