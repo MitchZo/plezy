@@ -289,6 +289,99 @@ final class TopShelfFetchContractTests: XCTestCase {
     XCTAssertEqual(survivors.servers.map(\.descriptor.serverId), ["srv-jelly"])
   }
 
+  // MARK: - Content rating cap
+
+  func testRestrictionLevelsAdmitTheirCumulativeRatingsAfterNormalising() {
+    let admitted: [ShelfRestrictionLevel: [String]] = [
+      .youngerKid: ["G", "TV-Y", "TV-G", "us/TV-G", "GB/g", " tv-y ", "TVG"],
+      .olderKid: ["G", "TV-G", "PG", "TV-Y7", "tv pg", "gb/PG"],
+      .teen: ["G", "PG", "TV-PG", "PG-13", "TV-14", "us/pg-13", "TV 14"],
+    ]
+    let refused: [ShelfRestrictionLevel: [String?]] = [
+      .youngerKid: [nil, "", "PG", "TV-Y7", "TV-PG", "PG-13", "TV-14", "R"],
+      .olderKid: [nil, "", "PG-13", "TV-14", "gb/15", "R", "TV-MA", "NR"],
+      .teen: [nil, "", "R", "TV-MA", "NC-17", "Not Rated"],
+    ]
+    for (level, ratings) in admitted {
+      for rating in ratings {
+        XCTAssertTrue(level.admits(rating), "\(level) should admit \(rating)")
+      }
+    }
+    for (level, ratings) in refused {
+      for rating in ratings {
+        XCTAssertFalse(level.admits(rating), "\(level) should refuse \(rating ?? "nil")")
+      }
+    }
+  }
+
+  func testSourcesCarryTheRestrictionLevelAndAnAdultPayloadCarriesNone() throws {
+    let tokens = ["srv-plex": "tok-a", "srv-jelly": "tok-b"]
+    let adult = try XCTUnwrap(
+      ShelfSourceStore.resolve(payloadData: Data(Self.sourcesFixture.utf8), tokensByServerId: tokens)
+    )
+    XCTAssertNil(adult.restrictionLevel)
+
+    let child = try XCTUnwrap(
+      ShelfSourceStore.resolve(payloadData: restrictedSources("olderKid"), tokensByServerId: tokens)
+    )
+    XCTAssertEqual(child.restrictionLevel, .olderKid)
+
+    XCTAssertNil(ShelfSourceStore.resolve(payloadData: restrictedSources("toddler"), tokensByServerId: tokens))
+  }
+
+  func testPublishedItemsUnderACapDropEverythingAboveItAndUnratedBeforeMerging() throws {
+    let tokens = ["srv-plex": "tok-a", "srv-jelly": "tok-b"]
+    let groups = [
+      [rated("heat", "R", recency: 90), rated("up", "PG", recency: 80), rated("home-video", nil, recency: 70)],
+      [
+        rated("bluey", "TV-Y", recency: 60),
+        rated("footloose", "PG-13", recency: 50),
+        rated("office", "TV-14", recency: 40),
+        rated("arthur", "TV-PG", recency: 30),
+      ],
+    ]
+
+    let child = try XCTUnwrap(
+      ShelfSourceStore.resolve(payloadData: restrictedSources("olderKid", maxItems: 2), tokensByServerId: tokens)
+    )
+    XCTAssertEqual(ShelfFetcher.publishable(groups, sources: child).map(\.contentId), ["up", "bluey"])
+
+    let adult = try XCTUnwrap(
+      ShelfSourceStore.resolve(payloadData: Data(Self.sourcesFixture.utf8), tokensByServerId: tokens)
+    )
+    XCTAssertEqual(
+      ShelfFetcher.publishable(groups, sources: adult).map(\.contentId),
+      ["heat", "up", "home-video", "bluey", "footloose", "office", "arthur"]
+    )
+  }
+
+  func testMappersCarryTheServerContentRating() {
+    let plex = ShelfItemMapper.plexItem(
+      ["ratingKey": "1", "type": "movie", "title": "Up", "contentRating": "PG"],
+      serverId: serverId,
+      baseUrl: baseUrl,
+      token: token
+    )
+    XCTAssertEqual(plex?.contentRating, "PG")
+
+    let unrated = ShelfItemMapper.plexItem(
+      ["ratingKey": "2", "type": "movie", "title": "Home Video"],
+      serverId: serverId,
+      baseUrl: baseUrl,
+      token: token
+    )
+    XCTAssertNotNil(unrated)
+    XCTAssertNil(unrated?.contentRating)
+
+    let mediaBrowser = ShelfItemMapper.mediaBrowserItem(
+      ["Id": "m1", "Type": "Movie", "Name": "Up", "OfficialRating": "PG"],
+      serverId: serverId,
+      baseUrl: baseUrl,
+      token: token
+    )
+    XCTAssertEqual(mediaBrowser?.contentRating, "PG")
+  }
+
   // MARK: - Merge
 
   func testMergeOrdersByRecencyDescendingDeduplicatesAndCaps() {
@@ -565,6 +658,21 @@ final class TopShelfFetchContractTests: XCTestCase {
       lastPlaybackPositionMilliseconds: nil,
       posterUrl: nil,
       recency: recency
+    )
+  }
+
+  private func rated(_ contentId: String, _ contentRating: String?, recency: Double) -> ShelfFetchedItem {
+    var item = makeItem(contentId, recency: recency)
+    item.contentRating = contentRating
+    return item
+  }
+
+  private func restrictedSources(_ level: String, maxItems: Int = 20) -> Data {
+    Data(
+      Self.sourcesFixture.replacingOccurrences(
+        of: "\"maxItems\": 20,",
+        with: "\"maxItems\": \(maxItems), \"restrictionLevel\": \"\(level)\","
+      ).utf8
     )
   }
 

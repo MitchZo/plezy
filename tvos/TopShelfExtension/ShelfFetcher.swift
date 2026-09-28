@@ -34,7 +34,14 @@ enum ShelfFetcher {
     }
     let succeeded = groups.compactMap { $0 }
     guard !succeeded.isEmpty else { return nil }
-    return ShelfItemMapper.merge(succeeded, maxItems: sources.maxItems)
+    return publishable(succeeded, sources: sources)
+  }
+
+  static func publishable(_ groups: [[ShelfFetchedItem]], sources: ShelfSourceStore.Sources) -> [ShelfFetchedItem] {
+    let admitted = sources.restrictionLevel.map { level in
+      groups.map { $0.filter { level.admits($0.contentRating) } }
+    }
+    return ShelfItemMapper.merge(admitted ?? groups, maxItems: sources.maxItems)
   }
 
   // MARK: - Request construction (pure; exercised by RunnerTests)

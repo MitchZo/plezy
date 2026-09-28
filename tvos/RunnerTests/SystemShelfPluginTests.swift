@@ -151,12 +151,18 @@ private final class SystemShelfSyncHarness {
 
   private(set) var storedSourceTokens: [String: [String: String]] = [:]
 
-  func updateSources(generation: Int64, ownerId: String, servers: [[String: Any]]) -> Bool {
+  func updateSources(
+    generation: Int64,
+    ownerId: String,
+    servers: [[String: Any]],
+    restrictionLevel: String? = nil
+  ) -> Bool {
     SystemShelfPlugin.updateSources(
       envelope: envelope(generation: generation, ownerId: ownerId),
       rawServers: servers,
       maxItems: nil,
       sectionTitle: nil,
+      restrictionLevel: restrictionLevel,
       state: &state,
       defaults: defaults,
       storeTokens: { [unowned self] owner, tokens in
@@ -348,6 +354,28 @@ final class SystemShelfPluginTests: XCTestCase {
     XCTAssertEqual(sources.ownerId, "kid")
     XCTAssertEqual(sources.servers.map(\.token), ["kid-srv-own", "kid-srv-friend"])
     XCTAssertEqual(Array(harness.storedSourceTokens.keys), ["kid"])
+  }
+
+  func testSourcesCarryTheActiveProfilesRestrictionLevelUntilAnAdultProfilePublishes() throws {
+    let harness = try SystemShelfSyncHarness()
+    defer { harness.cleanup() }
+    let servers: [[String: Any]] = [
+      ["serverId": "srv-own", "kind": "plex", "name": "Den", "baseUrl": "https://srv-own.test", "token": "tok"]
+    ]
+    func publishedLevel(_ ownerId: String) throws -> ShelfRestrictionLevel? {
+      let payload = try XCTUnwrap(harness.defaults.data(forKey: SystemShelfPlugin.sourcesKey))
+      let tokens = harness.storedSourceTokens[ownerId] ?? [:]
+      return try XCTUnwrap(ShelfSourceStore.resolve(payloadData: payload, tokensByServerId: tokens)).restrictionLevel
+    }
+
+    XCTAssertTrue(
+      harness.updateSources(generation: 1, ownerId: "kid", servers: servers, restrictionLevel: "youngerKid")
+    )
+    XCTAssertEqual(try publishedLevel("kid"), .youngerKid)
+
+    XCTAssertTrue(harness.clear(generation: 2, ownerId: "kid"))
+    XCTAssertTrue(harness.updateSources(generation: 3, ownerId: "admin", servers: servers))
+    XCTAssertNil(try publishedLevel("admin"))
   }
 
   func testSyncPersistsLocalizedSectionTitleWithEnglishFallback() throws {

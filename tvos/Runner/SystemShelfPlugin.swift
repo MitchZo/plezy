@@ -454,12 +454,14 @@ import TVServices
         }
         let maxItems = (raw["maxItems"] as? NSNumber)?.intValue
         let sectionTitle = raw["sectionTitle"] as? String
+        let restrictionLevel = raw["restrictionLevel"] as? String
         Self.perform(result) {
           Self.updateSources(
             envelope: envelope,
             rawServers: servers,
             maxItems: maxItems,
-            sectionTitle: sectionTitle
+            sectionTitle: sectionTitle,
+            restrictionLevel: restrictionLevel
           )
         }
       case "clear":
@@ -688,7 +690,8 @@ import TVServices
       envelope: SystemShelfMutationEnvelope,
       rawServers: [[String: Any]],
       maxItems: Int?,
-      sectionTitle: String?
+      sectionTitle: String?,
+      restrictionLevel: String?
     ) -> Bool {
       guard let defaults = sharedDefaults else { return false }
       return updateSources(
@@ -696,6 +699,7 @@ import TVServices
         rawServers: rawServers,
         maxItems: maxItems,
         sectionTitle: sectionTitle,
+        restrictionLevel: restrictionLevel,
         state: &mutationState,
         defaults: defaults,
         storeTokens: storeSourceTokens,
@@ -713,6 +717,7 @@ import TVServices
       rawServers: [[String: Any]],
       maxItems: Int?,
       sectionTitle: String?,
+      restrictionLevel: String?,
       state: inout SystemShelfMutationState,
       defaults: UserDefaults,
       storeTokens: (String, [String: String]) -> Bool,
@@ -748,6 +753,7 @@ import TVServices
       if let sectionTitle, !sectionTitle.isEmpty {
         payload["sectionTitle"] = sectionTitle
       }
+      payload["restrictionLevel"] = restrictionLevel
       guard
         state.commit(
           envelope,
