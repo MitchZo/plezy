@@ -1383,6 +1383,7 @@ class _CapturingMultiServerManager extends MultiServerManager {
   Future<Set<String>> refreshTokensForProfile(
     PlexAccountConnection connection, {
     required String profileId,
+    bool borrowed = false,
     Duration timeout = MediaServerTimeouts.perServerConnect,
   }) async {
     refreshCalls++;
@@ -1399,6 +1400,7 @@ class _AuthRejectingPlexManager extends MultiServerManager {
   Future<Set<String>> refreshTokensForProfile(
     PlexAccountConnection connection, {
     required String profileId,
+    bool borrowed = false,
     Duration timeout = MediaServerTimeouts.perServerConnect,
   }) async {
     for (final server in connection.servers) {
@@ -1426,6 +1428,7 @@ class _SweptAuthRejectingPlexManager extends MultiServerManager {
   Future<Set<String>> refreshTokensForProfile(
     PlexAccountConnection connection, {
     required String profileId,
+    bool borrowed = false,
     Duration timeout = MediaServerTimeouts.perServerConnect,
   }) async {
     for (final server in connection.servers) {
@@ -1443,6 +1446,7 @@ class _FailingPlexMultiServerManager extends MultiServerManager {
   Future<Set<String>> refreshTokensForProfile(
     PlexAccountConnection connection, {
     required String profileId,
+    bool borrowed = false,
     Duration timeout = MediaServerTimeouts.perServerConnect,
   }) async {
     refreshCalls++;
@@ -1460,6 +1464,7 @@ class _RecordingPlexManager extends MultiServerManager {
   Future<Set<String>> refreshTokensForProfile(
     PlexAccountConnection connection, {
     required String profileId,
+    bool borrowed = false,
     Duration timeout = MediaServerTimeouts.perServerConnect,
   }) async {
     calls++;
@@ -1480,6 +1485,7 @@ class _BlockingMixedMultiServerManager extends MultiServerManager {
   Future<Set<String>> refreshTokensForProfile(
     PlexAccountConnection connection, {
     required String profileId,
+    bool borrowed = false,
     Duration timeout = MediaServerTimeouts.perServerConnect,
   }) async {
     if (!plexStarted.isCompleted) plexStarted.complete();
@@ -1536,11 +1542,13 @@ class _ControlledConnectManager extends MultiServerManager {
   Future<Set<String>> refreshTokensForProfile(
     PlexAccountConnection connection, {
     required String profileId,
+    bool borrowed = false,
     Duration timeout = MediaServerTimeouts.perServerConnect,
   }) {
     return super.refreshTokensForProfile(
       connection.copyWith(servers: [for (final server in connection.servers) _GatedPlexServer(server, this)]),
       profileId: profileId,
+      borrowed: borrowed,
       timeout: timeout,
     );
   }
