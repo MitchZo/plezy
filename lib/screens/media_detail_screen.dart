@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:math' as math;
+import 'package:collection/collection.dart';
 import '../media/ids.dart';
 
 import 'package:flutter/material.dart';
@@ -37,6 +38,7 @@ import '../media/media_item_types.dart';
 import '../media/media_kind.dart';
 import '../media/media_source_info.dart';
 import '../media/media_role.dart';
+import '../media/merged_item.dart';
 import '../media/paged_media_list_state.dart';
 import '../widgets/media_card.dart';
 import '../widgets/media_rating_badge.dart';
@@ -53,6 +55,7 @@ import '../services/media_list_playback_launcher.dart';
 import '../utils/content_utils.dart';
 import '../models/download_models.dart';
 import '../services/download_storage_service.dart';
+import '../services/episode_union.dart';
 import '../utils/download_version_utils.dart';
 import '../utils/download_utils.dart';
 import '../services/settings_service.dart';
@@ -104,6 +107,7 @@ import '../services/playback_track_preview.dart';
 import '../utils/error_message_utils.dart';
 
 part 'media_detail/action_buttons.dart';
+part 'media_detail/merged_copies.dart';
 part 'media_detail/playback_tracks_status.dart';
 
 /// Ceiling for the detail hero's backdrop box, as a fraction of the window
@@ -348,6 +352,10 @@ class _MediaDetailScreenState extends State<MediaDetailScreen>
   bool _isLoadingSeasons = false;
   bool _seasonsLoadFailed = false; // the seasons fetch threw (vs. a genuinely empty show)
   Completer<void>? _seasonsCompleter;
+  Future<List<MediaItem>>? _otherCopiesLookup;
+  List<MediaItem> _otherCopies = const [];
+  final Map<String, MergedItem> _mergedSeasons = {};
+  final Map<String, List<MergedItem>> _mergedSeasonEpisodes = {};
   List<MediaItem> _episodes = [];
   PagedMediaListState<MediaItem> _allEpisodes = const PagedMediaListState<MediaItem>();
   int _episodesLoadGeneration = 0;
@@ -1677,6 +1685,7 @@ class _MediaDetailScreenState extends State<MediaDetailScreen>
 
       if (!_canUseDetail) return;
       final base = publish(metadata ?? _metadata, onDeckEpisode: result.onDeckEpisode, onDeckSettled: true);
+      _lookUpOtherCopies(base);
 
       if (base.isShow) {
         unawaited(_loadSeasons());
@@ -1750,7 +1759,7 @@ class _MediaDetailScreenState extends State<MediaDetailScreen>
       final prefs = results[1] as Map<String, dynamic>;
 
       // Preserve serverId for each season.
-      final seasonsWithServerId = seasons
+      final ownSeasons = seasons
           .map(
             (season) => _withFallbackLibrary(
               season.copyWith(serverId: serverId, serverName: _metadata.serverName ?? season.serverName),
@@ -1758,11 +1767,15 @@ class _MediaDetailScreenState extends State<MediaDetailScreen>
             ),
           )
           .toList();
+      final seasonsWithServerId = await _unionSeasonsAcrossCopies(ownSeasons);
+      if (!_canUseDetail) return;
 
       // Plex can override the library season mode per show; Jellyfin falls
       // through to "flatten when there's a single season".
       bool shouldShowEpisodesDirectly;
-      if (client is PlexClient) {
+      if (_mergedSeasons.isNotEmpty) {
+        shouldShowEpisodesDirectly = false;
+      } else if (client is PlexClient) {
         shouldShowEpisodesDirectly = shouldShowPlexEpisodesDirectly(
           show: _metadata,
           seasons: seasonsWithServerId,
@@ -2124,6 +2137,8 @@ class _MediaDetailScreenState extends State<MediaDetailScreen>
 
   /// One page of [season]'s episodes, sized for the detail lists.
   Future<LibraryPage<MediaItem>> _fetchSeasonPage(MediaServerClient client, MediaItem season, {required int start}) {
+    final merged = _mergedSeasons[season.id];
+    if (merged != null) return _fetchMergedSeasonPage(merged, start: start);
     return fetchSeasonEpisodePage(client, show: _metadata, season: season, start: start, size: _episodesPageSize);
   }
 
@@ -3252,11 +3267,10 @@ class _MediaDetailScreenState extends State<MediaDetailScreen>
       } else {
         final client = getServerBoundMediaClient(context);
         if (client == null) return;
-        firstEpisode = await fetchFirstEpisodeForSeason(
-          client,
-          firstSeason.id,
-          seriesId: _seriesIdForSeason(firstSeason),
-        );
+        final mergedSeason = _mergedSeasons[firstSeason.id];
+        firstEpisode = mergedSeason != null
+            ? (await _fetchMergedSeasonPage(mergedSeason, start: 0)).items.firstOrNull
+            : await fetchFirstEpisodeForSeason(client, firstSeason.id, seriesId: _seriesIdForSeason(firstSeason));
       }
 
       if (!_canUseDetail) return;
@@ -3271,6 +3285,7 @@ class _MediaDetailScreenState extends State<MediaDetailScreen>
       // Hide the spinner before pushing the player so the pop cannot land on
       // the player route.
       await loadingDialog.dismiss();
+      if (await _playMergedEpisode(firstEpisode)) return;
 
       // Play the first episode
       // Preserve serverId for the episode
@@ -3329,7 +3344,7 @@ class _MediaDetailScreenState extends State<MediaDetailScreen>
     }
     // Session-fresh hero: server snapshot resolved against the watch-state
     // store (onWatchStateChanged rebuilds on relevant events).
-    final metadata = _fresh(_metadata);
+    final metadata = _mergedMovie?.displayItem ?? _fresh(_metadata);
     final isShow = metadata.isShow;
     final isMobile = PlatformDetector.isMobile(context);
     final isTv = PlatformDetector.isTV();
@@ -4353,6 +4368,8 @@ class _MediaDetailScreenState extends State<MediaDetailScreen>
 
   Future<bool> _handleTvDetailRailItemActivated(MediaHub hub, MediaItem item) async {
     if (_isTvDetailEpisodeHub(hub) && item.isEpisode) {
+      if (await _playMergedEpisode(item)) return true;
+      if (!mounted) return true;
       await navigateToVideoPlayerWithRefresh(
         context,
         metadata: item,

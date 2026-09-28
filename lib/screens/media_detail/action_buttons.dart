@@ -66,6 +66,8 @@ extension _MediaDetailActionButtons on _MediaDetailScreenState {
       // otherwise on-deck); with neither, the first episode of the first season.
       if (metadata.isShow) {
         final episode = _showPlayEpisode();
+        if (episode != null && await _playMergedEpisode(episode)) return;
+        if (!context.mounted) return;
         if (episode != null) {
           appLogger.d('Playing episode: ${episode.title}');
           await navigateToVideoPlayerWithRefresh(
@@ -91,6 +93,8 @@ extension _MediaDetailActionButtons on _MediaDetailScreenState {
         } else {
           await _playFirstEpisode();
         }
+      } else if (_mergedMovie case final movie?) {
+        await _playMergedMovie(movie);
       } else {
         appLogger.d('Playing: ${metadata.title}');
         // For movies or episodes, play directly
