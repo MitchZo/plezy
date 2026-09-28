@@ -11,13 +11,13 @@ void main() {
   });
 
   test('adjust steps by the field size and clamps at the bounds; reset returns the default', () {
-    var layout = HeroLayout.defaults.adjust(HeroLayoutField.kickerSize, 1);
-    expect(layout[HeroLayoutField.kickerSize], 19);
+    var layout = HeroLayout.defaults.adjust(HeroLayoutField.synopsisSize, 1);
+    expect(layout[HeroLayoutField.synopsisSize], 25);
     for (var i = 0; i < 100; i++) {
-      layout = layout.adjust(HeroLayoutField.kickerSize, -1);
+      layout = layout.adjust(HeroLayoutField.synopsisSize, -1);
     }
-    expect(layout[HeroLayoutField.kickerSize], HeroLayoutField.kickerSize.min);
-    expect(layout.reset(HeroLayoutField.kickerSize)[HeroLayoutField.kickerSize], 18);
+    expect(layout[HeroLayoutField.synopsisSize], HeroLayoutField.synopsisSize.min);
+    expect(layout.reset(HeroLayoutField.synopsisSize)[HeroLayoutField.synopsisSize], 24);
   });
 
   test('encodes only the changed fields and decodes back, ignoring junk', () {

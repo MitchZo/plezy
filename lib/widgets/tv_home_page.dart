@@ -5,7 +5,6 @@ import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/material.dart';
 
 import '../focus/key_event_utils.dart';
-import '../i18n/strings.g.dart';
 import '../media/media_hub.dart';
 import '../media/media_item.dart';
 import '../media/media_item_types.dart';
@@ -544,12 +543,11 @@ class _SlideText extends StatelessWidget {
       screen.height * layout[HeroLayoutField.wordmarkHeight],
     );
     final mono = tokens(context);
-    final kind = item.kind == MediaKind.movie ? t.discover.movie : t.discover.tvShow;
     final summary = hideSpoilers && item.shouldHideSpoiler ? null : item.summary;
     final title = FittingTitleText(
       item.displayTitle,
       maxLines: _titleLines,
-      alignment: Alignment.topLeft,
+      alignment: Alignment.bottomLeft,
       style: TextStyle(
         color: mono.text,
         fontSize: box.height / _titleLines,
@@ -562,23 +560,13 @@ class _SlideText extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
       children: [
-        Text(
-          '${t.discover.recentlyAdded} · $kind'.toUpperCase(),
-          style: TextStyle(
-            color: mono.textMuted,
-            fontSize: layout[HeroLayoutField.kickerSize] * h,
-            fontWeight: FontWeight.w700,
-            letterSpacing: 2.5 * h,
-          ),
-        ),
-        SizedBox(height: 8 * h),
         ClearLogoImage(
           client: client,
           logoPath: logoPath,
           width: box.width,
           height: box.height,
           fallbackWidth: box.width,
-          alignment: Alignment.topLeft,
+          alignment: Alignment.bottomLeft,
           logoToneTarget: logoToneTargetFor(surface: mono.bg, foreground: mono.text),
           fallbackBuilder: (context) => title,
         ),

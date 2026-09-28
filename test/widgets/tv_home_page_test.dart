@@ -165,10 +165,10 @@ void main() {
     double dotsOpacity(WidgetTester tester) =>
         tester.widget<AnimatedOpacity>(find.byKey(const ValueKey('tv_home_carousel_dots'))).opacity;
 
-    testWidgets('shows the kicker, text title and a short synopsis with no pill', (tester) async {
+    testWidgets('shows the text title and a short synopsis with no kicker and no pill', (tester) async {
       await pumpCarousel(tester);
 
-      expect(find.text('RECENTLY ADDED · MOVIE'), findsOneWidget);
+      expect(find.text('RECENTLY ADDED · MOVIE'), findsNothing);
       expect(find.text('Title 1'), findsOneWidget);
       expect(find.byType(Image), findsNothing, reason: 'no clear logo, so the title is plain text');
       final synopsis = tester.widget<Text>(find.text('Synopsis for 1.'));
@@ -191,11 +191,10 @@ void main() {
 
       expect(find.byType(Image), findsOneWidget);
       expect(find.text('Title 1'), findsNothing);
-      expect(find.text('RECENTLY ADDED · MOVIE'), findsOneWidget);
       expect(find.text('Synopsis for 1.'), findsOneWidget);
       final logo = tester.getRect(find.byType(Image));
-      final kicker = tester.getRect(find.text('RECENTLY ADDED · MOVIE'));
-      expect(logo.left, kicker.left, reason: 'the wordmark is left-aligned with the kicker');
+      final synopsis = tester.getRect(find.text('Synopsis for 1.'));
+      expect(logo.left, synopsis.left, reason: 'the wordmark is left-aligned with the synopsis');
 
       await press(tester, LogicalKeyboardKey.arrowRight);
       await tester.pump(const Duration(seconds: 1));
@@ -224,7 +223,7 @@ void main() {
         expect(box.width, closeTo(size.width * 0.275, 0.01));
         expect(box.height, closeTo(size.height * 0.165, 0.01));
         final logo = tester.getRect(find.byType(Image));
-        expect(logo.topLeft, box.topLeft, reason: 'the wordmark sits top-left in its box');
+        expect(logo.bottomLeft, box.bottomLeft, reason: 'the wordmark sits bottom-left in its box, on the synopsis');
         expect(tester.widget<Image>(find.byType(Image)).fit, BoxFit.contain);
         await dispose(tester);
       });
@@ -242,12 +241,10 @@ void main() {
         );
 
         final h = size.height / 1080;
-        final kicker = find.text('RECENTLY ADDED · MOVIE');
+        final box = tester.getRect(find.byType(ClearLogoImage));
         final synopsis = find.text('Synopsis for 1.');
-        expect(tester.getRect(kicker).top, closeTo(80 * h, 0.5), reason: 'the block hangs from the top of the hero');
-        expect(tester.getRect(kicker).bottom, lessThanOrEqualTo(tester.getRect(find.byType(ClearLogoImage)).top));
-        expect(tester.getRect(synopsis).top, greaterThanOrEqualTo(tester.getRect(find.byType(ClearLogoImage)).bottom));
-        expect(tester.widget<Text>(kicker).style!.fontSize, closeTo(18 * h, 0.01));
+        expect(box.top, closeTo(80 * h, 0.5), reason: 'the block hangs from the top of the hero');
+        expect(tester.getRect(synopsis).top, closeTo(box.bottom + 12 * h, 0.5), reason: 'synopsis hugs the box');
         expect(tester.widget<Text>(synopsis).style!.fontSize, closeTo(24 * h, 0.01));
         await dispose(tester);
       });
@@ -280,7 +277,7 @@ void main() {
         closeTo(1920 * 0.005, 0.01),
         reason: 'right grows the wordmark width one step',
       );
-      expect(after.topLeft, before.topLeft);
+      expect(after.bottomLeft, before.bottomLeft);
       expect(
         HeroLayout.decode(SettingsService.instance.read(SettingsService.heroLayout))[HeroLayoutField.wordmarkWidth],
         0.28,
@@ -329,7 +326,7 @@ void main() {
       final paragraph = tester.renderObject<RenderParagraph>(title);
       expect(paragraph.didExceedMaxLines, isFalse, reason: 'the title shrinks rather than ellipsizing');
       final rect = tester.getRect(title);
-      expect(rect.topLeft, box.topLeft);
+      expect(rect.bottomLeft, box.bottomLeft);
       expect(rect.width, lessThanOrEqualTo(box.width));
       expect(rect.height, lessThanOrEqualTo(box.height));
       expect(rect.height / tester.widget<Text>(title).style!.fontSize!, closeTo(2, 0.1));

@@ -5,7 +5,6 @@ import 'dart:convert';
 enum HeroLayoutField {
   wordmarkWidth('Wordmark width', fraction: true, step: 0.005, min: 0.1, max: 0.6, fallback: 0.275),
   wordmarkHeight('Wordmark height', fraction: true, step: 0.005, min: 0.05, max: 0.4, fallback: 0.165),
-  kickerSize('Kicker size', step: 1, min: 10, max: 40, fallback: 18),
   synopsisSize('Synopsis size', step: 1, min: 12, max: 48, fallback: 24),
   synopsisLines('Synopsis lines', step: 1, min: 1, max: 5, fallback: 3),
   blockTop('Block top', step: 4, min: 0, max: 400, fallback: 80),
