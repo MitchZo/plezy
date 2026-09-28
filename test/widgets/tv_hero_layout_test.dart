@@ -4,9 +4,12 @@ import 'package:plezy/widgets/tv_hero_layout.dart';
 void main() {
   test('defaults are the shipped hero sizes', () {
     const layout = HeroLayout.defaults;
-    expect(layout[HeroLayoutField.wordmarkWidth], 0.275);
-    expect(layout[HeroLayoutField.wordmarkHeight], 0.165);
+    expect(layout[HeroLayoutField.wordmarkWidth], 0.44);
+    expect(layout[HeroLayoutField.wordmarkHeight], 0.25);
+    expect(layout[HeroLayoutField.blockTop], 312);
+    expect(layout[HeroLayoutField.blockWidth], 0.44);
     expect(layout[HeroLayoutField.synopsisLines], 3);
+    expect(HeroLayoutField.synopsisLines.min, 0, reason: 'zero lines is allowed and hides the synopsis');
     expect(layout[HeroLayoutField.dotsBottom], 110);
   });
 
@@ -22,7 +25,7 @@ void main() {
 
   test('encodes only the changed fields and decodes back, ignoring junk', () {
     final layout = HeroLayout.defaults.adjust(HeroLayoutField.blockTop, 2);
-    expect(layout.encode(), '{"blockTop":88.0}');
+    expect(layout.encode(), '{"blockTop":320.0}');
     expect(HeroLayout.decode(layout.encode()), layout);
     expect(HeroLayout.decode(''), HeroLayout.defaults);
     expect(HeroLayout.decode('not json'), HeroLayout.defaults);

@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:collection/collection.dart';
 import 'package:flutter/foundation.dart' show ValueListenable;
@@ -337,21 +338,13 @@ class _TvHomeCarouselState extends State<TvHomeCarousel> {
                       stops: const [0, 0.55],
                     ),
                   ),
-                  RasterizedGradient(
-                    gradient: LinearGradient(
-                      begin: Alignment.topCenter,
-                      end: Alignment.bottomCenter,
-                      colors: [mono.bg.withValues(alpha: 0.6), mono.bg.withValues(alpha: 0)],
-                      stops: const [0, 0.4],
-                    ),
-                  ),
                 ],
               ),
             ),
             Positioned(
               left: inset,
               top: layout[HeroLayoutField.blockTop] * h,
-              width: screen.width * layout[HeroLayoutField.blockWidth],
+              width: screen.width * math.max(layout[HeroLayoutField.blockWidth], layout[HeroLayoutField.wordmarkWidth]),
               child: AnimatedSwitcher(
                 duration: _switchDuration,
                 layoutBuilder: (current, previous) =>
@@ -544,6 +537,7 @@ class _SlideText extends StatelessWidget {
     );
     final mono = tokens(context);
     final summary = hideSpoilers && item.shouldHideSpoiler ? null : item.summary;
+    final synopsisLines = layout[HeroLayoutField.synopsisLines].round();
     final title = FittingTitleText(
       item.displayTitle,
       maxLines: _titleLines,
@@ -570,13 +564,16 @@ class _SlideText extends StatelessWidget {
           logoToneTarget: logoToneTargetFor(surface: mono.bg, foreground: mono.text),
           fallbackBuilder: (context) => title,
         ),
-        if (summary != null && summary.isNotEmpty) ...[
+        if (summary != null && summary.isNotEmpty && synopsisLines > 0) ...[
           SizedBox(height: 12 * h),
-          Text(
-            summary,
-            maxLines: layout[HeroLayoutField.synopsisLines].round(),
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(color: mono.textMuted, fontSize: layout[HeroLayoutField.synopsisSize] * h),
+          SizedBox(
+            width: screen.width * layout[HeroLayoutField.blockWidth],
+            child: Text(
+              summary,
+              maxLines: synopsisLines,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(color: mono.textMuted, fontSize: layout[HeroLayoutField.synopsisSize] * h),
+            ),
           ),
         ],
       ],

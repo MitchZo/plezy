@@ -212,7 +212,7 @@ void main() {
     });
 
     for (final size in const [Size(1920, 1080), Size(2400, 1350), Size(960, 540)]) {
-      testWidgets('the wordmark box is 27.5% of the width by 16.5% of the height at $size', (tester) async {
+      testWidgets('the wordmark box is 44% of the width by 25% of the height at $size', (tester) async {
         await pumpCarousel(
           tester,
           size: size,
@@ -220,8 +220,8 @@ void main() {
         );
 
         final box = tester.getRect(find.byType(ClearLogoImage));
-        expect(box.width, closeTo(size.width * 0.275, 0.01));
-        expect(box.height, closeTo(size.height * 0.165, 0.01));
+        expect(box.width, closeTo(size.width * 0.44, 0.01));
+        expect(box.height, closeTo(size.height * 0.25, 0.01));
         final logo = tester.getRect(find.byType(Image));
         expect(logo.bottomLeft, box.bottomLeft, reason: 'the wordmark sits bottom-left in its box, on the synopsis');
         expect(tester.widget<Image>(find.byType(Image)).fit, BoxFit.contain);
@@ -243,7 +243,7 @@ void main() {
         final h = size.height / 1080;
         final box = tester.getRect(find.byType(ClearLogoImage));
         final synopsis = find.text('Synopsis for 1.');
-        expect(box.top, closeTo(80 * h, 0.5), reason: 'the block hangs from the top of the hero');
+        expect(box.top, closeTo(312 * h, 0.5), reason: 'the block hangs from the top of the hero');
         expect(tester.getRect(synopsis).top, closeTo(box.bottom + 12 * h, 0.5), reason: 'synopsis hugs the box');
         expect(tester.widget<Text>(synopsis).style!.fontSize, closeTo(24 * h, 0.01));
         await dispose(tester);
@@ -258,6 +258,18 @@ void main() {
       expect(hero.bottom - dots.bottom, closeTo(110 * 0.5, 0.5));
       expect(tester.widget<Text>(find.text('Synopsis for 1.')).maxLines, 3);
       expect(find.byKey(const ValueKey('tv_home_hero_tuner')), findsNothing);
+      await dispose(tester);
+    });
+
+    testWidgets('zero synopsis lines hides the synopsis entirely', (tester) async {
+      await SettingsService.instance.write(
+        SettingsService.heroLayout,
+        HeroLayout.defaults.set(HeroLayoutField.synopsisLines, 0).encode(),
+      );
+      await pumpCarousel(tester);
+
+      expect(find.text('Title 1'), findsOneWidget);
+      expect(find.text('Synopsis for 1.'), findsNothing);
       await dispose(tester);
     });
 
@@ -280,7 +292,7 @@ void main() {
       expect(after.bottomLeft, before.bottomLeft);
       expect(
         HeroLayout.decode(SettingsService.instance.read(SettingsService.heroLayout))[HeroLayoutField.wordmarkWidth],
-        0.28,
+        closeTo(0.445, 1e-9),
       );
       expect(events, isEmpty, reason: 'the slide did not change and nothing navigated');
 
@@ -319,8 +331,8 @@ void main() {
       );
 
       final box = tester.getRect(find.byType(ClearLogoImage));
-      expect(box.width, closeTo(528, 0.01));
-      expect(box.height, closeTo(178.2, 0.01));
+      expect(box.width, closeTo(844.8, 0.01));
+      expect(box.height, closeTo(270, 0.01));
       final title = find.text(long);
       expect(tester.widget<Text>(title).maxLines, 2);
       final paragraph = tester.renderObject<RenderParagraph>(title);
@@ -335,7 +347,7 @@ void main() {
       await tester.pump(const Duration(seconds: 1));
       expect(
         tester.widget<Text>(find.text('Title 2')).style!.fontSize,
-        closeTo(178.2 / 2, 0.01),
+        closeTo(270 / 2, 0.01),
         reason: 'a short title takes half the box height, one line of two',
       );
       await dispose(tester);
