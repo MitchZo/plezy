@@ -81,6 +81,7 @@ Future<void> runCopyPlayback(
   required List<CopyClient> clients,
   required Set<String> failingUrls,
   String? failureCause,
+  Map<String, int> loggedHttpStatuses = const {},
   required void Function(BuildContext context) launch,
   required Future<void> Function(CopyPlayback playback) body,
 }) async {
@@ -134,6 +135,14 @@ Future<void> runCopyPlayback(
       final player = tester.state<VideoPlayerScreenState>(find.byType(VideoPlayerScreen)).player! as PlayerBase;
       player.handlePlayerEvent('start-file', {'sourceId': sourceId});
       if (failingUrls.contains(url)) {
+        final status = loggedHttpStatuses[url];
+        if (status != null) {
+          player.handlePlayerEvent('log-message', {
+            'prefix': 'ffmpeg',
+            'level': 'warn',
+            'text': 'https: HTTP error $status Server Error',
+          });
+        }
         player.handlePlayerEvent('end-file', {
           'sourceId': sourceId,
           'reason': 4,

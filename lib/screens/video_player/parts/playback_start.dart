@@ -15,6 +15,7 @@ extension _VideoPlayerPlaybackStartMethods on VideoPlayerScreenState {
     bool isCurrentStart() => attempt.isCurrent && (watchTogetherLease == null || watchTogetherLease.isCurrent);
     _firstFrame.resetRenderedForAttempt();
     _hasFatalPlaybackError = false;
+    _fatalHttpStatuses.clear();
     _dismissPlaybackFailure();
     // 503s observed from here on belong to this attempt's open.
     _http503Watchdog.disarm();

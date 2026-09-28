@@ -417,6 +417,7 @@ extension _VideoPlayerReloadMethods on VideoPlayerScreenState {
       final previousOpenRequest = _currentOpenRequest;
       final previousPlaybackFailureMessage = _playbackFailureMessage;
       _hasFatalPlaybackError = false;
+      _fatalHttpStatuses.clear();
       _dismissPlaybackFailure();
       final isItemChange = previousMetadata.globalKey != metadata.globalKey;
 
