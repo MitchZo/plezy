@@ -11,6 +11,7 @@ import 'package:plezy/connection/connection.dart';
 import 'package:plezy/connection/connection_registry.dart';
 import 'package:plezy/database/app_database.dart';
 import 'package:plezy/models/plex/plex_home_user.dart';
+import 'package:plezy/models/plex/plex_restriction.dart';
 import 'package:plezy/profiles/active_profile_binder.dart';
 import 'package:plezy/profiles/active_profile_provider.dart';
 import 'package:plezy/profiles/plex_home_service.dart';
@@ -139,6 +140,31 @@ void main() {
     expect(binder.debugLastBoundProfileId, profile.id);
     expect(notifications, lessThan(8));
   });
+
+  test(
+    'the server manager reads the active profile restriction level, so a switch applies or lifts the cap at once',
+    () async {
+      final kid = Profile.plexHome(
+        id: 'plex-home-kid',
+        displayName: 'Kid',
+        plexRestricted: true,
+        plexRestrictionProfile: PlexRestrictionProfile.littleKid,
+        createdAt: DateTime(2026, 1, 1),
+      );
+      final adult = await createActiveLocalProfile('local-adult');
+      binder.start();
+
+      expect(manager.readRestrictionLevel(), PlexRestrictionLevel.none);
+
+      await activeProfile.activate(kid);
+      expect(manager.readRestrictionLevel(), PlexRestrictionLevel.youngerKid);
+
+      await activeProfile.activate(adult);
+      expect(manager.readRestrictionLevel(), PlexRestrictionLevel.none);
+
+      await pumpUntil(() async => !activeProfile.isBinding);
+    },
+  );
 
   test('start() marks binding synchronously so first-frame readers see it', () async {
     await createActiveLocalProfile('local-sync-start');

@@ -15,6 +15,7 @@ import 'jellyfin_client.dart';
 import 'jellyfin_endpoint_discovery.dart';
 import 'plex_client.dart';
 import '../models/plex/plex_config.dart';
+import '../models/plex/plex_restriction.dart';
 import '../utils/app_logger.dart';
 import '../utils/media_server_timeouts.dart';
 import '../utils/active_client_scope.dart';
@@ -37,6 +38,8 @@ typedef PlexClientFactory =
       VoidCallback? onAllEndpointsExhausted,
       bool? seedTranscoderVideoSupport,
     });
+
+PlexRestrictionLevel _unrestricted() => PlexRestrictionLevel.none;
 
 bool _isMediaServerAuthFailure(Object error) =>
     error is MediaServerAuthException ||
@@ -63,6 +66,8 @@ class MultiServerManager {
   final Stream<List<ConnectivityResult>> Function() _connectivityChanges;
   final Duration _connectivityDebounceDuration;
   FutureOr<void> Function(JellyfinConnection connection)? onJellyfinConnectionUpdated;
+
+  PlexRestrictionLevel Function() readRestrictionLevel = _unrestricted;
 
   final Map<String, MediaServerClient> _clients = {};
 
@@ -462,6 +467,7 @@ class MultiServerManager {
       seedTranscoderVideoSupport: observedTranscoderVideo,
     );
     client.plexAccountId = _plexAccountByServer[serverId];
+    client.readRestrictionLevel = () => readRestrictionLevel();
 
     // Save the initial endpoint (relay is refused — see _savePreferredEndpoint)
     await _savePreferredEndpoint(ServerId(serverId), storage, baseUrl, capturedServer: server);

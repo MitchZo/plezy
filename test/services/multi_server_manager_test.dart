@@ -15,6 +15,7 @@ import 'package:plezy/connection/connection.dart';
 import 'package:plezy/connection/connection_registry.dart';
 import 'package:plezy/database/app_database.dart';
 import 'package:plezy/models/plex/plex_config.dart';
+import 'package:plezy/models/plex/plex_restriction.dart';
 import 'package:plezy/services/plex_api_cache.dart';
 import 'package:plezy/services/plex_auth_service.dart';
 import 'package:plezy/services/plex_client.dart';
@@ -767,6 +768,33 @@ void main() {
 
       expect(client.config.baseUrl, promoted.uri);
       expect(storage.getServerEndpoint(ServerId('fresh-server')), promoted.uri);
+    });
+
+    test('a client the manager creates follows the restriction level the manager reads now', () async {
+      await _prepareFreshPlexManagerTest();
+      final endpoint = _plexEndpoint('only');
+      final server = _ControlledPlexServer(
+        serverId: 'kid-server',
+        endpoints: [endpoint],
+        discoveryStreams: [() => Stream.value(endpoint)],
+      );
+      final factory = _RecordingPlexFactory();
+      final manager = MultiServerManager(
+        plexClientFactory: factory.create,
+        connectivityChanges: () => const Stream.empty(),
+      );
+      addTearDown(manager.dispose);
+      var level = PlexRestrictionLevel.youngerKid;
+      manager.readRestrictionLevel = () => level;
+
+      await manager.refreshTokensForProfile(_plexAccount('kid-account', [server]), profileId: 'kid');
+      final client = factory.clients['kid-server']!;
+
+      expect(client.readRestrictionLevel(), PlexRestrictionLevel.youngerKid);
+      level = PlexRestrictionLevel.none;
+      expect(client.readRestrictionLevel(), PlexRestrictionLevel.none);
+      manager.readRestrictionLevel = () => PlexRestrictionLevel.teen;
+      expect(client.readRestrictionLevel(), PlexRestrictionLevel.teen);
     });
 
     test('fresh bind isolates a sibling factory failure and publishes both outcomes', () async {
