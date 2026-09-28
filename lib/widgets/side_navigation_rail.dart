@@ -15,7 +15,6 @@ import '../focus/input_mode_tracker.dart';
 import '../media/media_item.dart';
 import '../media/media_kind.dart';
 import '../media/media_library.dart';
-import '../media/merged_library.dart';
 import '../mixins/mounted_set_state_mixin.dart';
 import '../navigation/home_actions.dart';
 import '../navigation/navigation_tabs.dart';
@@ -790,11 +789,10 @@ class SideNavigationRailState extends State<SideNavigationRail> with MountedSetS
   }
 
   static List<MediaLibrary> _rootLibraries(List<MediaLibrary> libraries, Set<String> hiddenKeys) => [
-    for (final kind in const [MediaKind.movie, MediaKind.show])
-      ?libraries
-          .whereType<MergedLibrary>()
-          .where((library) => library.kind == kind && !hiddenKeys.contains(library.globalKey))
-          .firstOrNull,
+    for (final library in libraries)
+      if ((library.kind == MediaKind.movie || library.kind == MediaKind.show) &&
+          !hiddenKeys.contains(library.globalKey))
+        library,
   ];
 
   static String _slotFocusKey(_RailEntry slot) => switch (slot) {
