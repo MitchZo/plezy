@@ -4556,6 +4556,32 @@ class PlexClient
     return (items: page.items, totalSize: page.totalCount);
   }
 
+  Future<({List<MediaItem> items, Map<String, ExternalIds> externalIds})> fetchLibraryCatalogue(
+    String sectionId, {
+    required MediaKind kind,
+  }) async {
+    final response = await _getWithFailover(
+      '/library/sections/$sectionId/all',
+      queryParameters: _withCapFilter({'type': kind == MediaKind.show ? 2 : 1, 'includeGuids': 1}),
+    );
+    final items = _admitted(
+      _extractMetadataListWithLibrary(response, librarySectionID: _librarySectionIdFromString(sectionId)),
+    );
+    final idsByRatingKey = {
+      for (final row in flexibleMapList(_getMediaContainer(response)?['Metadata']))
+        '${row['ratingKey']}': ExternalIds.fromGuids(
+          flexibleMapList(row['Guid']),
+        ).fillFrom(ExternalIds.fromLegacyPlexGuid(row['guid'])),
+    };
+    return (
+      items: items,
+      externalIds: {
+        for (final item in items)
+          if (idsByRatingKey[item.id] case final ids? when ids.hasAny) item.globalKey: ids,
+      },
+    );
+  }
+
   /// Full item with on-deck episode from a single `/library/metadata/{id}`
   /// round-trip. Implements [MediaServerClient.fetchItemWithOnDeck]. Both
   /// halves arrive together, so there is no window in which the item is known
