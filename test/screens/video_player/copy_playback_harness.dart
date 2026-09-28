@@ -82,6 +82,7 @@ Future<void> runCopyPlayback(
   required Set<String> failingUrls,
   String? failureCause,
   Map<String, int> loggedHttpStatuses = const {},
+  Map<String, String> loggedErrorLines = const {},
   required void Function(BuildContext context) launch,
   required Future<void> Function(CopyPlayback playback) body,
 }) async {
@@ -142,6 +143,10 @@ Future<void> runCopyPlayback(
             'level': 'warn',
             'text': 'https: HTTP error $status Server Error',
           });
+        }
+        final errorLine = loggedErrorLines[url];
+        if (errorLine != null) {
+          player.handlePlayerEvent('log-message', {'prefix': 'ffmpeg', 'level': 'error', 'text': errorLine});
         }
         player.handlePlayerEvent('end-file', {
           'sourceId': sourceId,

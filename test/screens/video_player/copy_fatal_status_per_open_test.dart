@@ -17,6 +17,8 @@ void main() {
   late AppDatabase db;
   setUp(() async => db = await setUpCopyPlayback());
 
+  const copyAErrorLine = 'copy A demuxer gave up';
+
   Future<void> copyAThenCopyB(
     WidgetTester tester, {
     required String label,
@@ -34,6 +36,7 @@ void main() {
       clients: [serverA, serverB],
       failingUrls: {serverA.streamUrl(copyA), serverB.streamUrl(copyB)},
       loggedHttpStatuses: {serverA.streamUrl(copyA): 500, serverB.streamUrl(copyB): ?copyBStatus},
+      loggedErrorLines: {serverA.streamUrl(copyA): copyAErrorLine},
       launch: (context) => unawaited(
         VideoPlayerRoute(
           builder: (_) => VideoPlayerScreen(
@@ -75,6 +78,11 @@ void main() {
         await tester.pump();
         expect(serverLimit, findsNothing, reason: "copy A's 500 must not classify copy B's failure");
         expect(genericFailure, findsOneWidget);
+        expect(
+          find.textContaining(copyAErrorLine),
+          findsNothing,
+          reason: "copy B's failure message must not name copy A's last logged error",
+        );
         expect(find.textContaining(t.messages.playFromServer(server: '')), findsNothing);
         expect(find.widgetWithText(FilledButton, t.common.retry), findsOneWidget);
       },
