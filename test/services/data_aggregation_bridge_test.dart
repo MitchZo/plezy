@@ -41,6 +41,16 @@ JellyfinConnection _conn() => testJellyfinConnection(
   createdAt: DateTime.fromMillisecondsSinceEpoch(0),
 );
 
+Future<({List<MediaItem> items, Set<String> succeededServerIds})> _onDeckCards(
+  Future<OnDeckAggregationResult> fetch,
+) async {
+  final result = await fetch;
+  return (
+    items: [for (final title in result.titles) continueWatchingCard(title)],
+    succeededServerIds: result.succeededServerIds,
+  );
+}
+
 http.Response _json(Object body) => http.Response(jsonEncode(body), 200, headers: {'content-type': 'application/json'});
 
 /// Minimal client with independently configurable library and search outcomes.
@@ -498,7 +508,7 @@ void main() {
       expect(search.cancelledServerIds, isEmpty);
       expect(search.failedServerIds, isEmpty);
       final onDeck = await service.getOnDeckFromAllServers();
-      expect(onDeck.items, isEmpty);
+      expect(onDeck.titles, isEmpty);
       expect(onDeck.succeededServerIds, isEmpty);
     });
 
@@ -765,7 +775,7 @@ void main() {
         {'ratingKey': 'movie-1', 'type': 'movie', 'title': 'Movie 1'},
       ]);
 
-      final result = await service.getOnDeckFromAllServers(limit: 21);
+      final result = await _onDeckCards(service.getOnDeckFromAllServers(limit: 21));
 
       expect(result.items.map((item) => item.id), ['movie-1']);
       expect(result.succeededServerIds, {'plex-1'});
@@ -791,7 +801,7 @@ void main() {
         },
       ]);
 
-      final result = await service.getOnDeckFromAllServers(limit: 10, hiddenLibraryKeys: {'plex-1:2'});
+      final result = await _onDeckCards(service.getOnDeckFromAllServers(limit: 10, hiddenLibraryKeys: {'plex-1:2'}));
 
       expect(result.items.map((item) => item.id), ['movie-visible']);
       expect(result.succeededServerIds, {'plex-1'});
@@ -834,7 +844,7 @@ void main() {
         },
       );
 
-      final result = await service.getOnDeckFromAllServers(limit: 10);
+      final result = await _onDeckCards(service.getOnDeckFromAllServers(limit: 10));
 
       expect(result.items.map((item) => item.id), ['new-episode']);
       expect(result.succeededServerIds, {'plex-1'});
@@ -887,7 +897,7 @@ void main() {
       final settings = await SettingsService.getInstance();
       await settings.write(SettingsService.localLastPlayedAt, {'plex-1:uhd-show': 999999});
 
-      final result = await service.getOnDeckFromAllServers(limit: 10);
+      final result = await _onDeckCards(service.getOnDeckFromAllServers(limit: 10));
 
       // uhd-episode wins the duplicate group and takes the group's slot
       // (before the movie); without local history hd-episode (newest
@@ -931,7 +941,7 @@ void main() {
       final settings = await SettingsService.getInstance();
       await settings.write(SettingsService.localLastPlayedAt, {'plex-1:movie-uhd': 999999});
 
-      final result = await service.getOnDeckFromAllServers(limit: 10);
+      final result = await _onDeckCards(service.getOnDeckFromAllServers(limit: 10));
 
       expect(result.items.map((item) => item.id), ['movie-uhd']);
     });
@@ -964,7 +974,7 @@ void main() {
         },
       );
 
-      final result = await service.getOnDeckFromAllServers(limit: 10);
+      final result = await _onDeckCards(service.getOnDeckFromAllServers(limit: 10));
 
       expect(result.items.map((item) => item.id), ['new-unmatched', 'old-unmatched']);
       expect(result.succeededServerIds, {'plex-1'});
@@ -1003,7 +1013,7 @@ void main() {
         test('two copies of one movie produce one card with the furthest progress', () async {
           registerSharedMovie(viewOffsetOnFirst: 1000, viewOffsetOnSecond: 6000);
 
-          final result = await service.getOnDeckFromAllServers(limit: 10);
+          final result = await _onDeckCards(service.getOnDeckFromAllServers(limit: 10));
 
           expect(result.items.map((item) => item.globalKey), ['plex-1:movie-a']);
           expect(result.items.single.viewOffsetMs, 6000);
@@ -1013,7 +1023,7 @@ void main() {
         test('the card is watched when any copy is watched', () async {
           registerSharedMovie(viewOffsetOnFirst: 1000, viewCountOnSecond: 1);
 
-          final result = await service.getOnDeckFromAllServers(limit: 10);
+          final result = await _onDeckCards(service.getOnDeckFromAllServers(limit: 10));
 
           expect(result.items.single.globalKey, 'plex-1:movie-a');
           expect(result.items.single.isWatched, isTrue);
@@ -1024,10 +1034,10 @@ void main() {
           final existing = await service.getOnDeckFromAllServers(limit: 10, serverIds: {'plex-1'});
           final fresh = await service.getOnDeckFromAllServers(limit: 10, serverIds: {'plex-2'});
 
-          final merged = await service.mergeContinueWatching(existing.items, fresh.items, limit: 10);
+          final merged = await service.mergeContinueWatching(existing.titles, fresh.titles, limit: 10);
 
-          expect(merged.map((item) => item.globalKey), ['plex-1:movie-a']);
-          expect(merged.single.viewOffsetMs, 6000);
+          expect(merged.map((title) => continueWatchingCard(title).globalKey), ['plex-1:movie-a']);
+          expect(continueWatchingCard(merged.single).viewOffsetMs, 6000);
         });
 
         test('titles with no GUID or external id each keep a card', () async {
@@ -1038,7 +1048,7 @@ void main() {
             {'ratingKey': 'movie-b', 'type': 'movie', 'title': 'Home Video', 'lastViewedAt': 100},
           ], serverId: 'plex-2');
 
-          final result = await service.getOnDeckFromAllServers(limit: 10);
+          final result = await _onDeckCards(service.getOnDeckFromAllServers(limit: 10));
 
           expect(result.items.map((item) => item.globalKey), ['plex-1:movie-a', 'plex-2:movie-b']);
         });
@@ -1049,7 +1059,7 @@ void main() {
         addTearDown(() => TvDetectionService.debugSetAppleTVOverride(null));
         registerSharedMovie(viewOffsetOnFirst: 1000, viewOffsetOnSecond: 6000, viewCountOnSecond: 1);
 
-        final result = await service.getOnDeckFromAllServers(limit: 10);
+        final result = await _onDeckCards(service.getOnDeckFromAllServers(limit: 10));
 
         expect(result.items.map((item) => item.globalKey), ['plex-1:movie-a']);
         expect(result.items.single.viewOffsetMs, 1000);

@@ -32,12 +32,16 @@ typedef ObservedRow = ({MediaItem item, String? clientScope});
 /// copy in favour of another's, and a dropped copy would otherwise leave that
 /// key unreconciled even though its server did return it (#1829).
 typedef OnDeckAggregationResult = ({
-  List<MediaItem> items,
+  List<MergedItem> titles,
   List<ObservedRow> observedItems,
   Set<String> succeededServerIds,
   Set<String> cancelledServerIds,
   Set<String> failedServerIds,
 });
+
+MediaItem continueWatchingCard(MergedItem title) =>
+    PlatformDetector.isAppleTV() ? title.displayItem : title.preferred.item;
+
 typedef HubAggregationResult = ({
   List<MediaHub> hubs,
   List<ObservedRow> observedItems,
@@ -234,8 +238,8 @@ class DataAggregationService {
   }
 
   /// Fetch "On Deck" (Continue Watching) from all servers and merge by recency.
-  /// Items are tagged with server info by the underlying client. Returns
-  /// neutral [MediaItem]s plus the ids of servers whose fetch succeeded.
+  /// Items are tagged with server info by the underlying client. Returns one
+  /// [MergedItem] per title plus the ids of servers whose fetch succeeded.
   /// [serverIds] restricts the fan-out to those servers.
   Future<OnDeckAggregationResult> getOnDeckFromAllServers({
     int? limit,
@@ -245,7 +249,7 @@ class DataAggregationService {
     final clients = _clientsFor(serverIds);
     if (clients.isEmpty) {
       return (
-        items: const <MediaItem>[],
+        titles: const <MergedItem>[],
         observedItems: const <ObservedRow>[],
         succeededServerIds: const <String>{},
         cancelledServerIds: const <String>{},
@@ -270,21 +274,21 @@ class DataAggregationService {
       },
     );
     // Filter out items from hidden libraries
-    var filteredOnDeck = _withoutHiddenLibraries(fetched.items, hiddenLibraryKeys);
+    final filteredOnDeck = _withoutHiddenLibraries(fetched.items, hiddenLibraryKeys);
 
     // Sort by most recently viewed, falling back to addedAt for unwatched items.
     // Same key as JellyfinClient's continue-watching merge (MediaItem.recencySortKey)
     // so per-server and cross-server ordering can't drift apart.
     filteredOnDeck.sort((a, b) => b.recencySortKey.compareTo(a.recencySortKey));
 
-    filteredOnDeck = await _deduplicateContinueWatching(filteredOnDeck);
+    final merged = await _deduplicateContinueWatching(filteredOnDeck);
 
-    final items = limit != null && limit < filteredOnDeck.length ? filteredOnDeck.sublist(0, limit) : filteredOnDeck;
+    final titles = limit != null && limit < merged.length ? merged.sublist(0, limit) : merged;
 
-    appLogger.i('Fetched ${items.length} on deck items from all servers');
+    appLogger.i('Fetched ${titles.length} on deck items from all servers');
 
     return (
-      items: items,
+      titles: titles,
       // Pre-dedup, pre-limit: a copy dropped by dedup or trimmed by the limit
       // was still authoritatively returned by its server.
       observedItems: observedRows,
@@ -297,25 +301,25 @@ class DataAggregationService {
   /// Merge an [existing] Continue Watching list with [fresh] rows from
   /// newly-online servers: same recency ordering and cross-server identity
   /// dedup as [getOnDeckFromAllServers], applied to the union.
-  Future<List<MediaItem>> mergeContinueWatching(List<MediaItem> existing, List<MediaItem> fresh, {int? limit}) async {
-    final combined = [...existing, ...fresh]..sort((a, b) => b.recencySortKey.compareTo(a.recencySortKey));
+  Future<List<MergedItem>> mergeContinueWatching(
+    List<MergedItem> existing,
+    List<MergedItem> fresh, {
+    int? limit,
+  }) async {
+    final combined = [for (final title in [...existing, ...fresh]) continueWatchingCard(title)]
+      ..sort((a, b) => b.recencySortKey.compareTo(a.recencySortKey));
     final deduped = await _deduplicateContinueWatching(combined);
     return limit != null && limit < deduped.length ? deduped.sublist(0, limit) : deduped;
   }
 
-  Future<List<MediaItem>> _deduplicateContinueWatching(List<MediaItem> items) async {
+  Future<List<MergedItem>> _deduplicateContinueWatching(List<MediaItem> items) async {
+    final online = _serverManager.onlineClients;
+    final copies = [for (final item in items) MediaCopy(item, reachable: online.containsKey(item.serverId))];
     final needingIdentity = itemsNeedingIdentity(items);
-    if (needingIdentity.isEmpty) return items;
+    if (needingIdentity.isEmpty) return [for (final copy in copies) MergedItem(copy)];
     final externalIds = await _externalIdsByItem(needingIdentity);
     final lastPlayed = await LocalPlaybackHistory.snapshot();
-    final online = _serverManager.onlineClients;
-    final merged = mergeCopies(
-      [for (final item in items) MediaCopy(item, reachable: online.containsKey(item.serverId))],
-      externalIds: externalIds,
-      lastPlayed: lastPlayed,
-    );
-    final appleTv = PlatformDetector.isAppleTV();
-    return [for (final title in merged) appleTv ? title.displayItem : title.preferred.item];
+    return mergeCopies(copies, externalIds: externalIds, lastPlayed: lastPlayed);
   }
 
   Future<Map<String, ExternalIds>> hubRowIdentities(

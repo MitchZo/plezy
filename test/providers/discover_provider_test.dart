@@ -10,6 +10,7 @@ import 'package:plezy/media/media_library.dart';
 import 'package:plezy/media/media_server_client.dart';
 import 'package:plezy/media/server_capabilities.dart';
 import 'package:plezy/media/library_change_event.dart';
+import 'package:plezy/media/merged_item.dart';
 import 'package:plezy/providers/discover_provider.dart';
 import 'package:plezy/providers/hidden_libraries_provider.dart';
 import 'package:plezy/providers/libraries_provider.dart';
@@ -78,6 +79,7 @@ class _FakeAggregationService extends DataAggregationService {
   Set<String> onDeckFailedServerIds = const {};
   Set<String> hubFailedServerIds = const {};
   List<MediaItem> Function() onDeckResult = () => const [];
+  List<MergedItem> Function()? onDeckTitlesResult;
   List<MediaHub> Function() hubsResult = () => const [];
   Future<void>? onDeckGate;
   Future<void>? hubGate;
@@ -96,10 +98,14 @@ class _FakeAggregationService extends DataAggregationService {
     if (started != null && !started.isCompleted) started.complete();
     final gate = onDeckGate;
     if (gate != null) await gate;
-    final items = onDeckResult();
+    final titles =
+        onDeckTitlesResult?.call() ?? [for (final item in onDeckResult()) MergedItem(MediaCopy(item, reachable: true))];
     return (
-      items: limit != null && items.length > limit ? items.sublist(0, limit) : items,
-      observedItems: [for (final item in items) (item: item, clientScope: null)],
+      titles: limit != null && titles.length > limit ? titles.sublist(0, limit) : titles,
+      observedItems: [
+        for (final title in titles)
+          for (final copy in title.copies) (item: copy.item, clientScope: null),
+      ],
       succeededServerIds: onDeckSucceededServerIds ?? serverIds ?? const {'server_1'},
       cancelledServerIds: onDeckCancelledServerIds,
       failedServerIds: onDeckFailedServerIds,
