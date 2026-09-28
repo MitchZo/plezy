@@ -473,7 +473,7 @@ class AgentScopedSettingsCommands {
     final entries = <_ScopedSetting>[];
     // Ordering/selection are profile-wide resources, expressed as identity pairs.
     if (!scope.containsKey('libraryId')) {
-      List<MediaLibrary> visible() => libraries.libraries
+      List<MediaLibrary> visible() => libraries.serverLibraries
           .where(
             (l) =>
                 l.serverId != null &&
@@ -532,7 +532,7 @@ class AgentScopedSettingsCommands {
               await storage.clearLibraryOrder(profileId: guard.profileId, checkCurrent: guard.check);
             } else {
               final requested = v as List<MediaLibrary>;
-              final current = libraries.libraries;
+              final current = libraries.serverLibraries;
               final byKey = {for (final l in current) l.globalKey: l};
               if (requested.any((l) => !byKey.containsKey(l.globalKey))) {
                 throw const AgentControlException(
