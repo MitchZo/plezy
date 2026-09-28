@@ -247,6 +247,7 @@ class _ProfileSessionScreenState extends State<ProfileSessionScreen> {
                     // up — same playback-quiet policy as the resume gate.
                     isRefreshBlocked: () => VideoPlayerScreenState.activeGlobalKey != null,
                     profileId: activeId,
+                    profileName: () => activeProfile.active?.displayName ?? '',
                   );
                 },
               ),

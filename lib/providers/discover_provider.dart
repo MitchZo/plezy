@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math';
 
 import 'package:flutter/foundation.dart';
 
@@ -13,6 +14,7 @@ import '../mixins/event_aware.dart';
 import '../services/settings_service.dart';
 import '../services/data_aggregation_service.dart';
 import '../services/system_shelf_service.dart';
+import '../shelves/shelf_composer.dart';
 import '../utils/app_logger.dart';
 import '../utils/coalesced_load_coordinator.dart';
 import '../utils/deletion_notifier.dart';
@@ -28,6 +30,8 @@ import 'hidden_libraries_provider.dart';
 import 'libraries_provider.dart';
 import 'multi_server_provider.dart';
 import 'watch_state_store.dart';
+
+final int _launchShelfSeed = Random().nextInt(1 << 32);
 
 enum DiscoverLoadState { initial, loading, loaded, error }
 
@@ -102,10 +106,14 @@ class DiscoverProvider extends ChangeNotifier with DisposableChangeNotifierMixin
     this.libraryEventCooldown = const Duration(minutes: 2),
     Future<void> Function(String profileId, List<MediaItem>)? syncSystemShelf,
     Future<void> Function(String profileId, List<MediaServerClient> clients)? syncServerSources,
+    String Function()? profileName,
+    int? shelfSeed,
     // A private field cannot be a named initializing formal callers can pass.
     // ignore: prefer_initializing_formals
   }) : _watchStateStore = watchStateStore,
        _now = now ?? DateTime.now,
+       _profileName = profileName ?? _noProfileName,
+       _shelfSeed = shelfSeed ?? _launchShelfSeed,
        _isRefreshBlocked = isRefreshBlocked ?? _neverBlocked,
        _syncSystemShelfOverride = syncSystemShelf,
        _syncServerSourcesOverride = syncServerSources {
@@ -169,6 +177,13 @@ class DiscoverProvider extends ChangeNotifier with DisposableChangeNotifierMixin
   final Duration libraryEventCooldown;
 
   static bool _neverBlocked() => false;
+  static String _noProfileName() => '';
+
+  final String Function() _profileName;
+  final int _shelfSeed;
+  List<MergedItem>? _shelfTitles;
+  bool _shelfCatalogueLoading = false;
+  Timer? _shelfClock;
   StreamSubscription<LibraryChangeEvent>? _libraryEventSubscription;
   late final RefreshPacer _libraryEventPacer;
 
@@ -562,6 +577,7 @@ class DiscoverProvider extends ChangeNotifier with DisposableChangeNotifierMixin
       _libraryEventPacer.notePass();
       settlePassOutcome();
       safeNotifyListeners();
+      unawaited(_loadShelfCatalogue());
     } catch (e) {
       if (isDisposed) return;
       outcome = isProfileBinding() ? DiscoverRefreshOutcome.cancelled : DiscoverRefreshOutcome.failed;
@@ -941,7 +957,54 @@ class DiscoverProvider extends ChangeNotifier with DisposableChangeNotifierMixin
       return;
     }
     _rowsReachableServerIds = _multiServer.onlineServerIds.toSet();
-    _rows = mergeHubRows(_hubs, reachableServerIds: _rowsReachableServerIds, externalIds: _hubIdentities);
+    _rows = [
+      ..._composeShelfRows(),
+      ...mergeHubRows(_hubs, reachableServerIds: _rowsReachableServerIds, externalIds: _hubIdentities),
+    ];
+  }
+
+  List<MediaHub> _composeShelfRows() {
+    final titles = _shelfTitles;
+    if (titles == null) return const [];
+    final hidden = _hiddenLibraries.hiddenLibraryKeys;
+    bool visible(MediaItem item) =>
+        _rowsReachableServerIds.contains(item.serverId) && !hidden.contains(item.libraryGlobalKey);
+    final shelves = composeShelves(
+      catalogue: [
+        for (final title in titles)
+          if (_retainCopies(title, visible) case final kept?) ShelfCandidate(kept.displayItem),
+      ],
+      profileName: _profileName(),
+      now: _now(),
+      seed: _shelfSeed,
+    );
+    return [for (final shelf in shelves) _shelfHub(shelf)];
+  }
+
+  Future<void> _loadShelfCatalogue() async {
+    if (!PlatformDetector.isAppleTV() || _shelfTitles != null || _shelfCatalogueLoading) return;
+    _shelfCatalogueLoading = true;
+    try {
+      final fetched = await _multiServer.aggregationService.getShelfCatalogueFromAllServers(
+        hiddenLibraryKeys: _hiddenLibraries.hiddenLibraryKeys,
+      );
+      if (isDisposed || fetched.succeededServerIds.isEmpty) return;
+      _shelfTitles = fetched.titles;
+      _onShelfClock();
+    } catch (e) {
+      appLogger.w('DiscoverProvider: shelf catalogue load failed', error: e);
+    } finally {
+      _shelfCatalogueLoading = false;
+    }
+  }
+
+  void _onShelfClock() {
+    if (isDisposed) return;
+    _deriveRows();
+    safeNotifyListeners();
+    final now = _now();
+    _shelfClock?.cancel();
+    _shelfClock = Timer(DateTime(now.year, now.month, now.day, now.hour + 1).difference(now), _onShelfClock);
   }
 
   Future<void> _resolveHubIdentities(List<MediaHub> hubs) async {
@@ -1163,9 +1226,24 @@ class DiscoverProvider extends ChangeNotifier with DisposableChangeNotifierMixin
     _libraryEventSubscription = null;
     _libraryEventPacer.dispose();
     _loadCoordinator.dispose();
+    _shelfClock?.cancel();
     _pendingSystemShelfItems = null;
     super.dispose();
   }
+}
+
+final RegExp _shelfSlugSeparators = RegExp(r'[^a-z0-9]+');
+
+MediaHub _shelfHub(Shelf shelf) {
+  final id = 'shelf.${shelf.title.toLowerCase().replaceAll(_shelfSlugSeparators, '-')}';
+  return MediaHub(
+    id: id,
+    identifier: id,
+    title: shelf.title,
+    type: 'mixed',
+    items: shelf.items,
+    size: shelf.items.length,
+  );
 }
 
 MergedItem? _retainCopies(MergedItem title, bool Function(MediaItem item) keep) {
