@@ -57,11 +57,7 @@ mixin _PlexCollectionMethods on _PlexClientInternals {
     AbortController? abort,
   }) async {
     final result = await _getLibraryCollectionsPage(libraryId, start: start, size: size, abort: abort);
-    return LibraryPage<MediaItem>(
-      items: result.items.map(PlexMappers.mediaItem).toList(),
-      totalCount: result.totalSize,
-      offset: start ?? 0,
-    );
+    return _admittedPage(result.items, totalCount: result.totalSize, offset: start);
   }
 
   /// PMS caps `X-Plex-Container-Size` at 120 on
@@ -98,11 +94,7 @@ mixin _PlexCollectionMethods on _PlexClientInternals {
       if (result.items.isEmpty || offset + items.length >= totalSize) break;
       if (size != null && items.length >= size) break;
     }
-    return LibraryPage<MediaItem>(
-      items: items.map(PlexMappers.mediaItem).toList(),
-      totalCount: totalSize,
-      offset: offset,
-    );
+    return _admittedPage(items, totalCount: totalSize, offset: offset);
   }
 
   @override
@@ -113,11 +105,7 @@ mixin _PlexCollectionMethods on _PlexClientInternals {
     AbortController? abort,
   }) async {
     final result = await _getPersonMedia(personId, start: start, size: size, abort: abort);
-    return LibraryPage<MediaItem>(
-      items: result.items.map(PlexMappers.mediaItem).toList(),
-      totalCount: result.totalSize,
-      offset: start ?? 0,
-    );
+    return _admittedPage(result.items, totalCount: result.totalSize, offset: start);
   }
 
   @override

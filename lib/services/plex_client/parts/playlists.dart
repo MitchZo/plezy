@@ -79,11 +79,7 @@ mixin _PlexPlaylistMethods on _PlexClientInternals {
     AbortController? abort,
   }) async {
     final result = await _getPlaylist(playlistId, start: start, size: size, abort: abort);
-    return LibraryPage<MediaItem>(
-      items: result.items.map(PlexMappers.mediaItem).toList(),
-      totalCount: result.totalSize,
-      offset: start ?? 0,
-    );
+    return _admittedPage(result.items, totalCount: result.totalSize, offset: start);
   }
 
   @override

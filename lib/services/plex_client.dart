@@ -45,6 +45,7 @@ import '../models/media_subscription.dart';
 import '../models/plex/plex_activity.dart';
 import '../models/plex/plex_config.dart';
 import '../models/plex/plex_metadata_preferences.dart';
+import '../models/plex/plex_restriction.dart';
 import '../models/plex/play_queue_response.dart';
 import '../media/media_file_info.dart';
 import '../media/media_filter.dart';
@@ -75,6 +76,7 @@ import '../mpv/mpv.dart';
 import 'api_cache.dart';
 import 'plex_api_cache.dart';
 import 'plex_constants.dart';
+import 'plex_content_cap.dart';
 import 'plex_lyrics_parser.dart';
 import 'plex_mappers.dart';
 import 'plex_playback_mapper.dart';
@@ -237,6 +239,8 @@ bool _videoOrCollectionHubItem(PlexMetadataDto item) {
   return ContentTypes.videoTypes.contains(type) || type == ContentTypes.collection;
 }
 
+PlexRestrictionLevel _unrestricted() => PlexRestrictionLevel.none;
+
 int? _librarySectionIdFromJson(Map<String, dynamic>? json) => plexLibrarySectionIdFromJson(json);
 
 int? _librarySectionIdFromString(String? sectionId) => plexLibrarySectionIdFromString(sectionId);
@@ -377,7 +381,63 @@ mixin _PlexClientInternals on MediaServerCacheMixin {
   );
 
   Future<String> buildMetadataUri(String ratingKey);
+
+  PlexRestrictionLevel Function() get readRestrictionLevel;
+
+  List<MediaItem> _admitted(
+    Iterable<PlexMetadataDto> rows, {
+    CapReach reach = CapReach.listed,
+    MediaItem Function(MediaItem item) shape = _asMapped,
+  }) {
+    final level = readRestrictionLevel();
+    return [
+      for (final row in rows)
+        if (shape(PlexMappers.mediaItem(row)) case final item when capAdmits(level, item, reach)) item,
+    ];
+  }
+
+  MediaItem? _admittedOne(PlexMetadataDto? row, {CapReach reach = CapReach.opened}) =>
+      row == null ? null : _admitted([row], reach: reach).firstOrNull;
+
+  LibraryPage<MediaItem> _admittedPage(
+    Iterable<PlexMetadataDto> rows, {
+    required int totalCount,
+    int? offset,
+    CapReach reach = CapReach.listed,
+  }) => capPage(
+    readRestrictionLevel(),
+    [for (final row in rows) PlexMappers.mediaItem(row)],
+    totalCount: totalCount,
+    offset: offset ?? 0,
+    reach: reach,
+  );
+
+  List<MediaHub> _admittedHubs(Iterable<PlexHubDto> rows) {
+    final level = readRestrictionLevel();
+    return [
+      for (final hub in rows.map(PlexMappers.mediaHub))
+        if (hub.items.where((item) => capAdmits(level, item, CapReach.listed)).toList() case final items
+            when items.isNotEmpty || hub.items.isEmpty)
+          hub.copyWith(items: items),
+    ];
+  }
+
+  Map<String, dynamic>? _withCapFilter(Map<String, dynamic>? filters) {
+    final allowed = readRestrictionLevel().allowedRatings?.join(',');
+    if (allowed == null) return filters;
+    final viewer = filters?['contentRating'];
+    return {
+      ...?filters,
+      'contentRating': switch (viewer) {
+        null => allowed,
+        final List<Object?> values => [...values.cast<String>(), allowed],
+        _ => [viewer as String, allowed],
+      },
+    };
+  }
 }
+
+MediaItem _asMapped(MediaItem item) => item;
 
 class PlexClient
     with
@@ -413,6 +473,9 @@ class PlexClient
   /// Live TV favorites store ([favoriteStoreKey]).
   @override
   String? plexAccountId;
+
+  @override
+  PlexRestrictionLevel Function() readRestrictionLevel = _unrestricted;
 
   Object _authenticationSessionId = Object();
 
@@ -1113,7 +1176,7 @@ class PlexClient
     AbortController? abort,
   }) async {
     final queryParams = _buildPaginationParams(start, size);
-    if (filters != null) queryParams.addAll(filters);
+    queryParams.addAll(_withCapFilter(filters) ?? const {});
     final endpoint = sectionId == 'shared' ? '/library/shared/all' : '/library/sections/$sectionId/all';
     final response = await _getWithFailover(endpoint, queryParameters: queryParams, abort: abort);
     return _extractLibraryContentResult(
@@ -2269,7 +2332,7 @@ class PlexClient
   }) async {
     final queryParams = <String, dynamic>{};
     if (type != null) queryParams['type'] = type;
-    if (filters != null) queryParams.addAll(filters);
+    queryParams.addAll(_withCapFilter(filters) ?? const {});
 
     final response = await _getWithFailover(
       '/library/sections/$sectionId/firstCharacter',
@@ -3414,7 +3477,7 @@ class PlexClient
         id,
         shouldFallback: _shouldFallbackPlexItemLookup,
       );
-      return metadata == null ? null : PlexMappers.mediaItem(metadata);
+      return _admittedOne(metadata);
     } on MediaServerHttpException catch (error) {
       if (error.statusCode == 404) return null;
       rethrow;
@@ -3440,13 +3503,13 @@ class PlexClient
       librarySectionID: _librarySectionIdFromJson(metadataJson) ?? _librarySectionIdFromJson(container),
       librarySectionTitle: _librarySectionTitleFromJson(metadataJson) ?? _librarySectionTitleFromJson(container),
     );
-    return PlexMappers.mediaItem(metadata);
+    return _admittedOne(metadata);
   }
 
   @override
   Future<List<MediaItem>> fetchChildren(String parentId) async {
     final children = await _getChildren(parentId);
-    return children.map((m) => PlexMappers.mediaItem(m)).toList();
+    return _admitted(children, reach: CapReach.opened);
   }
 
   @override
@@ -3457,11 +3520,7 @@ class PlexClient
     AbortController? abort,
   }) async {
     final result = await _getChildrenPage(parentId, start: start, size: size, abort: abort);
-    return LibraryPage<MediaItem>(
-      items: result.items.map((m) => PlexMappers.mediaItem(m)).toList(),
-      totalCount: result.totalSize,
-      offset: start ?? 0,
-    );
+    return _admittedPage(result.items, totalCount: result.totalSize, offset: start, reach: CapReach.opened);
   }
 
   @override
@@ -3478,7 +3537,7 @@ class PlexClient
     final leaves = await _fetchAllPages(
       (start, size, abort) => _getGrandchildrenPage(parentId, start: start, size: size, abort: abort),
     );
-    return leaves.map((m) => PlexMappers.mediaItem(m)).toList();
+    return _admitted(leaves, reach: CapReach.opened);
   }
 
   /// Item kind for [ratingKey] via the cache-first metadata row. Returns
@@ -3502,11 +3561,7 @@ class PlexClient
     AbortController? abort,
   }) async {
     final result = await _getGrandchildrenPage(parentId, start: start, size: size, abort: abort);
-    return LibraryPage<MediaItem>(
-      items: result.items.map((m) => PlexMappers.mediaItem(m)).toList(),
-      totalCount: result.totalSize,
-      offset: start ?? 0,
-    );
+    return _admittedPage(result.items, totalCount: result.totalSize, offset: start, reach: CapReach.opened);
   }
 
   /// Full-series fallback for episode navigation when Plex `/playQueues`
@@ -3551,7 +3606,7 @@ class PlexClient
       parseCache: (cachedData) => _parseMetadataListFromCachedResponse(cachedData),
       parseResponse: (response) => _extractMetadataList(response),
     );
-    return (metadata ?? const <PlexMetadataDto>[]).map((item) => PlexMappers.mediaItem(item)).toList();
+    return _admitted(metadata ?? const <PlexMetadataDto>[]);
   }
 
   /// Grouped discography for [artist]: albums, singles & EPs, live, and
@@ -4347,7 +4402,7 @@ class PlexClient
     Set<String> excludedLibraryIds = const {},
   }) async {
     final results = await _search(query, limit: limit, abort: abort);
-    return results.map((m) => PlexMappers.mediaItem(m)).toList();
+    return _admitted(results);
   }
 
   /// [excludedLibraryIds] is unused: every row carries its `librarySectionID`,
@@ -4355,7 +4410,7 @@ class PlexClient
   @override
   Future<List<MediaItem>> fetchContinueWatching({int? count = 20, Set<String> excludedLibraryIds = const {}}) async {
     final items = await _getContinueWatching(count: count);
-    return items.map((m) => PlexMappers.mediaItem(m)).toList();
+    return _admitted(items);
   }
 
   @override
@@ -4365,7 +4420,7 @@ class PlexClient
     HubFetchDiagnostics? diagnostics,
   }) async {
     final hubs = await _getGlobalHubs(limit: limit, diagnostics: diagnostics);
-    return hubs.map((h) => PlexMappers.mediaHub(h)).toList();
+    return _admittedHubs(hubs);
   }
 
   @override
@@ -4380,13 +4435,13 @@ class PlexClient
     // libraryName is unused: Plex's /hubs/sections/{id} returns hubs already
     // titled per-library (e.g. "Recently Added in Movies").
     final hubs = await _getLibraryHubs(libraryId, limit: limit, libraryName: libraryName, diagnostics: diagnostics);
-    return hubs.map((h) => PlexMappers.mediaHub(h)).toList();
+    return _admittedHubs(hubs);
   }
 
   @override
   Future<List<MediaHub>> fetchRelatedHubs(String id, {int count = 10}) async {
     final hubs = await _getRelatedHubs(id, count: count);
-    return hubs.map((h) => PlexMappers.mediaHub(h)).toList();
+    return _admittedHubs(hubs);
   }
 
   @override
@@ -4420,7 +4475,7 @@ class PlexClient
   /// Plex-specific: hub content as neutral [MediaItem]s.
   Future<List<MediaItem>> fetchHubContent(String hubKey) async {
     final raw = await _getHubContent(hubKey);
-    return raw.map((m) => PlexMappers.mediaItem(m)).toList();
+    return _admitted(raw);
   }
 
   @override
@@ -4434,11 +4489,7 @@ class PlexClient
     AbortController? abort,
   }) async {
     final result = await _getHubContentPage(hubId, start: start, size: size, abort: abort);
-    return LibraryPage<MediaItem>(
-      items: result.items.map((m) => PlexMappers.mediaItem(m)).toList(),
-      totalCount: result.totalSize,
-      offset: start ?? 0,
-    );
+    return _admittedPage(result.items, totalCount: result.totalSize, offset: start);
   }
 
   /// Plex folder listings are Directory rows with no usable `type` (mapped to
@@ -4461,7 +4512,7 @@ class PlexClient
     void Function(List<MediaItem> itemsSoFar)? onPage,
   }) async {
     final raw = await _getLibraryFolders(libraryId);
-    return raw.map((m) => _classifyFolderRow(PlexMappers.mediaItem(m))).toList();
+    return _admitted(raw, shape: _classifyFolderRow);
   }
 
   /// Contents of a folder (files and subfolders), via the folder row's
@@ -4480,14 +4531,14 @@ class PlexClient
       librarySectionID: libraryId ?? folder.libraryId,
       librarySectionTitle: libraryTitle ?? folder.libraryTitle,
     );
-    return raw.map((m) => _classifyFolderRow(PlexMappers.mediaItem(m))).toList();
+    return _admitted(raw, shape: _classifyFolderRow);
   }
 
   /// Plex-specific: extras (trailers, behind-the-scenes) for a media item.
   @override
   Future<List<MediaItem>> fetchExtras(String ratingKey) async {
     final raw = await _getExtras(ratingKey);
-    return raw.map((m) => PlexMappers.mediaItem(m)).toList();
+    return _admitted(raw, reach: CapReach.opened);
   }
 
   /// Plex-specific: paginated library content with raw Plex filter map,
@@ -4501,7 +4552,8 @@ class PlexClient
     AbortController? abort,
   }) async {
     final result = await _getLibraryContent(sectionId, start: start, size: size, filters: filters, abort: abort);
-    return (items: result.items.map((m) => PlexMappers.mediaItem(m)).toList(), totalSize: result.totalSize);
+    final page = _admittedPage(result.items, totalCount: result.totalSize, offset: start);
+    return (items: page.items, totalSize: page.totalCount);
   }
 
   /// Full item with on-deck episode from a single `/library/metadata/{id}`
@@ -4519,10 +4571,7 @@ class PlexClient
         includeOnDeck: true,
         shouldFallback: _shouldFallbackPlexItemLookup,
       );
-      return (
-        item: itemDto == null ? null : PlexMappers.mediaItem(itemDto),
-        onDeckEpisode: onDeckDto == null ? null : PlexMappers.mediaItem(onDeckDto),
-      );
+      return (item: _admittedOne(itemDto), onDeckEpisode: _admittedOne(onDeckDto));
     } on MediaServerHttpException catch (error) {
       if (error.statusCode == 404) {
         return (item: null, onDeckEpisode: null);
@@ -4660,10 +4709,8 @@ class PlexClient
   }) async {
     final entries = [
       for (final metadata in candidates)
-        (
-          ratingKey: metadata['ratingKey']?.toString(),
-          item: PlexMappers.mediaItem(_createTaggedMetadataWithLibrary(metadata)),
-        ),
+        if (_admittedOne(_createTaggedMetadataWithLibrary(metadata), reach: CapReach.listed) case final item?)
+          (ratingKey: metadata['ratingKey']?.toString(), item: item),
     ];
     final seasonIndex = season?.agreedSeason;
     if (kind != MediaKind.show || seasonIndex == null || seasonIndex <= 1) {
