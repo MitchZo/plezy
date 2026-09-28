@@ -78,6 +78,8 @@ void main() {
       (['contentRating=g%2C%20pg'], PlexRestrictionProfile.olderKid),
       (['contentRating=G%2CPG&label!=Adult'], PlexRestrictionProfile.olderKid),
       (['contentRating!=R%2CNC-17'], null),
+      (['contentRating!=PG-13%2CR', 'contentRating!=TV-14%2CTV-MA'], null),
+      (['contentRating=G&contentRating!=PG-13'], PlexRestrictionProfile.littleKid),
       (['label=Kids'], null),
       (['', ''], null),
       (<String>[], null),

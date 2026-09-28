@@ -88,6 +88,15 @@ void main() {
     expect(home.users[1].restrictionProfile, PlexRestrictionProfile.littleKid);
   });
 
+  test('a restrictionProfile in the listing wins over the filter when the fallback runs for another user', () async {
+    final auth = authServing([_user(11, restricted: true, restrictionProfile: 'teen'), _user(12, restricted: true)]);
+
+    final home = await auth.getHomeUsers('token');
+
+    expect(requestedPaths, contains('plex.tv/api/users'));
+    expect(home.users.map((u) => u.restrictionLevel), [PlexRestrictionLevel.teen, PlexRestrictionLevel.olderKid]);
+  });
+
   test('a failing older users endpoint leaves restricted users at older kid', () async {
     final auth = authServing([_user(11, restricted: true)], usersEndpoint: http.Response('boom', 500));
 
