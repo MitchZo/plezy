@@ -56,13 +56,13 @@ typedef LibraryAggregationResult = ({
   Set<String> failedServerIds,
 });
 
-/// `items` is the ranked list trimmed to the caller's limit; `candidates` is
-/// the full post-hidden-filter, pre-rank pool behind it, so a caller can
+/// `items` is the ranked list trimmed to the caller's limit; `titles` holds
+/// the full post-hidden-filter pool behind it, one per title, so a caller can
 /// re-rank a subset (e.g. one media kind) without a kind ranked out of
 /// `items` disappearing from its own filter.
 typedef SearchAggregationResult = ({
   List<MediaItem> items,
-  List<MediaItem> candidates,
+  List<MergedItem> titles,
   Set<String> succeededServerIds,
   Set<String> cancelledServerIds,
   Set<String> failedServerIds,
@@ -630,7 +630,7 @@ class DataAggregationService {
     if (query.trim().isEmpty) {
       return (
         items: const <MediaItem>[],
-        candidates: const <MediaItem>[],
+        titles: const <MergedItem>[],
         succeededServerIds: const <String>{},
         cancelledServerIds: const <String>{},
         failedServerIds: const <String>{},
@@ -642,7 +642,7 @@ class DataAggregationService {
     if (clients.isEmpty) {
       return (
         items: const <MediaItem>[],
-        candidates: const <MediaItem>[],
+        titles: const <MergedItem>[],
         succeededServerIds: const <String>{},
         cancelledServerIds: const <String>{},
         failedServerIds: const <String>{},
@@ -674,7 +674,16 @@ class DataAggregationService {
     // Before ranking, so hidden results cannot spend the `resultLimit` budget
     // and silently shrink what the user sees.
     final visible = _withoutHiddenLibraries(fetched.items, hiddenLibraryKeys);
-    final items = rankMediaSearchResults(visible, query, limit: resultLimit);
+    final List<MergedItem> titles;
+    final List<MediaItem> items;
+    if (PlatformDetector.isAppleTV()) {
+      titles = await _mergeSearchTitles(rankMediaSearchResults(visible, query));
+      abort?.throwIfAborted();
+      items = [for (final title in titles.take(resultLimit)) title.displayItem];
+    } else {
+      titles = [for (final item in visible) MergedItem(MediaCopy(item, reachable: true))];
+      items = rankMediaSearchResults(visible, query, limit: resultLimit);
+    }
 
     appLogger.i(
       'Search aggregation completed: ${items.length} results '
@@ -684,11 +693,20 @@ class DataAggregationService {
 
     return (
       items: items,
-      candidates: visible,
+      titles: titles,
       succeededServerIds: fetched.succeededServerIds,
       cancelledServerIds: fetched.cancelledServerIds,
       failedServerIds: fetched.failedServerIds,
     );
+  }
+
+  Future<List<MergedItem>> _mergeSearchTitles(List<MediaItem> ranked) async {
+    final externalIds = await _externalIdsByItem(itemsNeedingIdentity(ranked));
+    final online = _serverManager.onlineClients;
+    return mergeRankedSearchResults([
+      for (final item in ranked)
+        if (online.containsKey(item.serverId)) item,
+    ], externalIds: externalIds);
   }
 
   /// Reverse external-id lookup within the explicit active-profile [serverIds]

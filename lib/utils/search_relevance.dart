@@ -1,3 +1,4 @@
+import 'dart:collection';
 import 'dart:math' as math;
 
 import 'package:collection/collection.dart';
@@ -5,8 +6,32 @@ import 'package:string_similarity/string_similarity.dart';
 import 'package:unorm_dart/unorm_dart.dart';
 
 import '../media/media_item.dart';
+import '../media/media_kind.dart';
+import '../media/merged_item.dart';
+import 'external_ids.dart';
 
 const int defaultMediaSearchLimit = 100;
+
+List<MergedItem> mergeRankedSearchResults(List<MediaItem> ranked, {Map<String, ExternalIds> externalIds = const {}}) {
+  final leaves = <String, List<MediaCopy>>{};
+  for (final item in ranked) {
+    leaves.putIfAbsent(_searchLeaf(item), () => []).add(MediaCopy(item, reachable: true));
+  }
+  final byPreferred = HashMap<MediaItem, MergedItem>.identity();
+  for (final copies in leaves.values) {
+    for (final title in mergeCopies(copies, externalIds: externalIds)) {
+      byPreferred[title.preferred.item] = title;
+    }
+  }
+  return [for (final item in ranked) ?byPreferred[item]];
+}
+
+String _searchLeaf(MediaItem item) => switch (item.kind) {
+  MediaKind.episode when item.parentIndex != null && item.index != null => 'episode:${item.parentIndex}:${item.index}',
+  MediaKind.season when item.index != null => 'season:${item.index}',
+  MediaKind.episode || MediaKind.season => item.globalKey,
+  final kind => kind.id,
+};
 
 final RegExp _searchSeparatorPattern = RegExp(r'[^\p{L}\p{N}\p{M}]+', unicode: true);
 

@@ -27,6 +27,7 @@ import 'package:plezy/services/settings_service.dart';
 import 'package:plezy/theme/mono_theme.dart';
 import 'package:plezy/utils/platform_detector.dart';
 import 'package:plezy/utils/media_server_http_client.dart';
+import 'package:plezy/utils/video_player_navigation.dart';
 import 'package:plezy/widgets/backend_badge.dart';
 import 'package:plezy/widgets/focusable_media_card.dart';
 import 'package:plezy/widgets/focusable_tab_chip.dart';
@@ -457,6 +458,7 @@ void main() {
         ),
       ],
       libraries: [_library('1', 'Movies'), _library('2', 'Anime')],
+      appleTV: false,
     );
     await tester.pumpAndSettle();
 
@@ -478,6 +480,7 @@ void main() {
       tester,
       items: _twoLibraryMovies(),
       libraries: [_library('1', 'Movies'), _library('2', 'Anime')],
+      appleTV: false,
     );
     await tester.pumpAndSettle();
 
@@ -504,6 +507,7 @@ void main() {
         ),
       ],
       libraries: [_library('1', 'Movies')],
+      appleTV: false,
     );
     await tester.pumpAndSettle();
 
@@ -513,6 +517,50 @@ void main() {
     expect(find.text('Movie 1'), findsOneWidget);
     expect(find.text('Server • Movies'), findsNothing);
     expect(find.byType(BackendBadge), findsNothing);
+  });
+
+  testWidgets('on Apple TV a title on two servers is one unlabelled result that resolves to both copies', (
+    tester,
+  ) async {
+    MediaItem copyOn(String serverId, String serverName) => testMediaItem(
+      id: 'movie_1',
+      backend: MediaBackend.plex,
+      kind: MediaKind.movie,
+      title: 'Movie 1',
+      guid: 'plex://movie/movie-1',
+      serverId: serverId,
+      serverName: serverName,
+      libraryId: '1',
+      libraryTitle: 'Movies',
+    );
+    final (_, key) = await _pumpTvSearchScreen(
+      tester,
+      items: [copyOn('server_1', 'Server')],
+      additionalClients: [
+        _FakeMediaServerClient(
+          serverIdValue: 'server_2',
+          serverNameValue: 'Server Two',
+          items: [copyOn('server_2', 'Server Two')],
+        ),
+      ],
+      libraries: [_library('1', 'Movies'), _library('2', 'Anime')],
+    );
+    await tester.pumpAndSettle();
+
+    (key.currentState! as SearchInputFocusable).submitSearchQuery('movie');
+    await tester.pumpAndSettle();
+
+    expect(find.byType(FocusableMediaCard), findsOneWidget);
+    expect(find.text('Movie 1'), findsOneWidget);
+    for (final label in ['Server', 'Server Two', 'Movies', 'Server • Movies', 'Server Two • Movies']) {
+      expect(find.text(label), findsNothing, reason: label);
+    }
+    expect(find.byType(BackendBadge), findsNothing);
+
+    final card = find.byType(FocusableMediaCard);
+    final shown = tester.widget<FocusableMediaCard>(card).item as MediaItem;
+    final title = mergedTitleFor(tester.element(card), shown.globalKey);
+    expect(title?.copies.map((copy) => copy.item.globalKey), unorderedEquals(['server_1:movie_1', 'server_2:movie_1']));
   });
 
   testWidgets('card refresh keeps the library stamp', (tester) async {
@@ -530,6 +578,7 @@ void main() {
       tester,
       items: [stamped],
       libraries: [_library('1', 'Movies'), _library('2', 'Anime')],
+      appleTV: false,
     );
     await tester.pumpAndSettle();
 
@@ -703,8 +752,9 @@ Future<(_FakeMediaServerClient, GlobalKey<State<SearchScreen>>)> _pumpTvSearchSc
   List<_FakeMediaServerClient> additionalClients = const [],
   HiddenLibrariesProvider? hiddenLibraries,
   List<MediaLibrary> libraries = const [],
+  bool appleTV = true,
 }) async {
-  TvDetectionService.debugSetAppleTVOverride(true);
+  TvDetectionService.debugSetAppleTVOverride(appleTV);
   tester.view.devicePixelRatio = 1.0;
   tester.view.physicalSize = const Size(1280, 720);
   addTearDown(() {

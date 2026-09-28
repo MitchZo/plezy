@@ -2,6 +2,7 @@ import 'dart:async';
 
 import '../media/ids.dart';
 
+import 'package:collection/collection.dart';
 import 'package:flutter/material.dart';
 
 import 'package:provider/provider.dart';
@@ -496,8 +497,20 @@ Future<bool?> navigateToVideoPlayer(
   return pushFuture;
 }
 
-MergedItem? mergedTitleFor(BuildContext context, String globalKey) =>
-    PlatformDetector.isAppleTV() ? context.read<DiscoverProvider?>()?.continueWatchingTitle(globalKey) : null;
+class MergedTitles {
+  const MergedTitles(this.titles);
+
+  final List<MergedItem> titles;
+
+  MergedItem? titleFor(String globalKey) =>
+      titles.firstWhereOrNull((title) => title.copies.any((copy) => copy.item.globalKey == globalKey));
+}
+
+MergedItem? mergedTitleFor(BuildContext context, String globalKey) {
+  if (!PlatformDetector.isAppleTV()) return null;
+  return context.read<MergedTitles?>()?.titleFor(globalKey) ??
+      context.read<DiscoverProvider?>()?.continueWatchingTitle(globalKey);
+}
 
 Future<bool?> navigateToChosenCopy(BuildContext context, MergedItem title) {
   final manager = context.read<MultiServerProvider>().serverManager;

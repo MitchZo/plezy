@@ -11,6 +11,7 @@ import '../media/ids.dart';
 import '../media/media_item.dart';
 import '../media/media_kind.dart';
 import '../media/media_item_merge.dart';
+import '../media/merged_item.dart';
 import '../mixins/debounced_media_search.dart';
 import '../mixins/mounted_set_state_mixin.dart';
 import '../mixins/refreshable.dart';
@@ -24,6 +25,7 @@ import '../utils/platform_detector.dart';
 import '../utils/snackbar_helper.dart';
 import '../utils/media_server_http_client.dart';
 import '../utils/search_relevance.dart';
+import '../utils/video_player_navigation.dart';
 import '../widgets/desktop_app_bar.dart';
 import '../widgets/loading_indicator_box.dart';
 import '../widgets/search_input_field.dart';
@@ -59,6 +61,7 @@ class _SearchScreenState extends State<SearchScreen>
   /// [searchResults] — so a kind ranked out of the "All" top-N still gets a
   /// chip, and selecting it shows everything the servers returned for it.
   MediaKind? _selectedKind;
+  List<MergedItem> _titles = const [];
   List<MediaItem> _searchCandidates = const [];
   List<MediaKind> _candidateKinds = const [];
   List<MediaItem>? _rankedKindResults;
@@ -187,7 +190,8 @@ class _SearchScreenState extends State<SearchScreen>
     // not run yet): the pre-rank pool the kind chips derive from. A selected
     // filter survives a refined query as long as its kind still has
     // candidates; otherwise it falls back to "All".
-    _searchCandidates = matched?.candidates ?? results;
+    _titles = List.of(matched?.titles ?? const []);
+    _searchCandidates = matched == null ? results : [for (final title in _titles) title.displayItem];
     _candidateKinds = _kindsIn(_searchCandidates);
     if (_selectedKind != null && !_candidateKinds.contains(_selectedKind)) _selectedKind = null;
     _rankedKindResults = _rankKindResults(_selectedKind, query);
@@ -289,7 +293,8 @@ class _SearchScreenState extends State<SearchScreen>
       // A fresh Jellyfin `fetchItem` carries no library field, and a
       // library-less row would lose its label (#1970); keep the identity
       // and library context the search stamped on the original row.
-      final merged = mergeFetchedMediaItem(fetched: updated, fallbackServerId: ServerId(serverId), existing: source);
+      final fresh = mergeFetchedMediaItem(fetched: updated, fallbackServerId: ServerId(serverId), existing: source);
+      final merged = _replaceTitleCopy(source.globalKey, fresh)?.displayItem ?? fresh;
       // The same row can sit in the ranked "All" list, the kind-filtered
       // view, and the candidate pool; refresh every copy so a later chip
       // switch cannot resurrect the stale row.
@@ -303,6 +308,19 @@ class _SearchScreenState extends State<SearchScreen>
     } catch (e) {
       appLogger.d('Search item refresh skipped for ${source.globalKey}', error: e);
     }
+  }
+
+  MergedItem? _replaceTitleCopy(String globalKey, MediaItem updated) {
+    final index = _titles.indexWhere((title) => title.copies.any((copy) => copy.item.globalKey == globalKey));
+    if (index == -1) return null;
+    final title = _titles[index];
+    MediaCopy swap(MediaCopy copy) =>
+        copy.item.globalKey == globalKey ? MediaCopy(updated, reachable: copy.reachable) : copy;
+    return _titles[index] = MergedItem(
+      swap(title.preferred),
+      others: [for (final copy in title.others) swap(copy)],
+      identityKeys: title.identityKeys,
+    );
   }
 
   void _navigateToSidebar() {
@@ -369,6 +387,7 @@ class _SearchScreenState extends State<SearchScreen>
 
   void _resetKindFilter() {
     _selectedKind = null;
+    _titles = const [];
     _searchCandidates = const [];
     _candidateKinds = const [];
     _rankedKindResults = null;
@@ -436,11 +455,11 @@ class _SearchScreenState extends State<SearchScreen>
   }
 
   Widget _buildResultsList(BuildContext context) {
-    final multiServer = context.watch<MultiServerProvider>();
-    final libraries = context.watch<LibrariesProvider>();
-    final showServerName = multiServer.totalServerCount > 1;
+    final labelled = !PlatformDetector.isAppleTV();
+    final showServerName = labelled && context.watch<MultiServerProvider>().totalServerCount > 1;
+    final libraries = labelled ? context.watch<LibrariesProvider>() : null;
     final visible = _visibleResults;
-    return buildResultsSliver(
+    final results = buildResultsSliver(
       childCount: visible.length,
       // Half the default top padding when the chip strip sits directly above:
       // the strip already separates results from the search field.
@@ -458,10 +477,11 @@ class _SearchScreenState extends State<SearchScreen>
           onNavigateLeft: _navigateToSidebar,
           onNavigateUp: index == 0 ? (_showKindChips ? _focusKindChips : focusSearchInput) : null,
           showServerName: showServerName,
-          libraryName: libraries.libraryLabelFor(item),
+          libraryName: libraries?.libraryLabelFor(item),
         );
       },
     );
+    return Provider<MergedTitles>.value(value: MergedTitles(_titles), child: results);
   }
 
   @override

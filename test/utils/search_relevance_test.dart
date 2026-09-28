@@ -1,5 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:plezy/media/media_item.dart';
+import 'package:plezy/media/media_kind.dart';
+import 'package:plezy/utils/external_ids.dart';
 import 'package:plezy/utils/search_relevance.dart';
 
 import '../test_helpers/media_items.dart';
@@ -123,6 +125,59 @@ void main() {
 
       expect(() => rankMediaSearchResults(items, 'Target', limit: -1), throwsRangeError);
       expect(() => rankMediaSearchResults(items, '!!!', limit: -1), throwsRangeError);
+    });
+  });
+
+  group('merging ranked search results', () {
+    MediaItem movie(String serverId, String id, {String title = 'Target', String? guid = 'plex://movie/target'}) =>
+        testMediaItem(id: id, kind: MediaKind.movie, title: title, guid: guid, serverId: serverId);
+
+    MediaItem episode(String serverId, String id, {required int season, required int number}) => testMediaItem(
+      id: id,
+      kind: MediaKind.episode,
+      title: 'Episode $number',
+      grandparentId: 'show-$serverId',
+      grandparentTitle: 'Target Show',
+      parentIndex: season,
+      index: number,
+      guid: 'plex://episode/s${season}e$number',
+      serverId: serverId,
+    );
+
+    test('one title on two servers becomes one result carried by its highest-ranked copy', () {
+      final ranked = [
+        movie('beta', 'b-target'),
+        movie('alpha', 'other', title: 'Other', guid: null),
+        movie('alpha', 'a-target'),
+      ];
+
+      final titles = mergeRankedSearchResults(ranked);
+
+      expect([for (final title in titles) title.preferred.item.globalKey], ['beta:b-target', 'alpha:other']);
+      expect([for (final copy in titles.first.copies) copy.item.globalKey], ['beta:b-target', 'alpha:a-target']);
+    });
+
+    test('distinct episodes of one show stay distinct results while their copies fold', () {
+      final ranked = [
+        episode('alpha', 'a-e1', season: 1, number: 1),
+        episode('alpha', 'a-e2', season: 1, number: 2),
+        episode('beta', 'b-e1', season: 1, number: 1),
+        testMediaItem(id: 'a-show', kind: MediaKind.show, title: 'Target Show', serverId: 'alpha'),
+      ];
+
+      final titles = mergeRankedSearchResults(
+        ranked,
+        externalIds: {for (final item in ranked) item.globalKey: const ExternalIds(tvdb: 7)},
+      );
+
+      expect(
+        [for (final title in titles) title.copies.map((copy) => copy.item.globalKey).toList()],
+        [
+          ['alpha:a-e1', 'beta:b-e1'],
+          ['alpha:a-e2'],
+          ['alpha:a-show'],
+        ],
+      );
     });
   });
 }
