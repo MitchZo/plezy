@@ -1074,6 +1074,7 @@
     "directors": "Directors",
     "movie": "Movie",
     "tvShow": "TV Show",
+    "moreInfo": "More Info",
     "minutesLeft": "${minutes} min left",
     "moreLikeThis": "More Like This",
     "titleCount": {

@@ -44,6 +44,7 @@ import 'package:plezy/utils/platform_detector.dart';
 import 'package:plezy/watch_together/watch_together.dart';
 import 'package:plezy/widgets/side_navigation_rail.dart';
 import 'package:plezy/widgets/tv_browse_rail.dart';
+import 'package:plezy/widgets/tv_home_page.dart';
 import 'package:plezy/widgets/system_clock.dart';
 import 'package:plezy/widgets/tv_spotlight_background.dart';
 import 'package:provider/provider.dart';
@@ -68,7 +69,12 @@ void main() {
     TvDetectionService.debugSetAppleTVOverride(null);
   });
 
-  testWidgets('TV tab focus returns to discover browse rail instead of reload action', (tester) async {
+  testWidgets('non-Apple TV keeps the spotlight scaffold and tab focus returns to the browse rail', (tester) async {
+    TvDetectionService.debugSetAppleTVOverride(null);
+    await TvDetectionService.getInstance(forceTv: true);
+    addTearDown(TvDetectionService.debugReset);
+    expect(PlatformDetector.isTV(), isTrue);
+    expect(PlatformDetector.isAppleTV(), isFalse);
     final settings = await SettingsService.getInstance();
     await settings.write(SettingsService.libraryDensity, LibraryDensity.max);
     tester.view.devicePixelRatio = 1.0;
@@ -822,6 +828,183 @@ void main() {
     });
   });
 
+  group('Apple TV home page', () {
+    const height = 720.0;
+    const mockup = height / 1080;
+
+    MediaItem item(String id, {MediaKind kind = MediaKind.movie, int? addedAt}) => testMediaItem(
+      id: id,
+      backend: MediaBackend.plex,
+      kind: kind,
+      title: 'Title $id',
+      summary: 'Synopsis for $id.',
+      addedAt: addedAt,
+      serverId: 'server_1',
+      serverName: 'Server',
+    );
+
+    MediaHub row(String identifier, String title, List<MediaItem> items) => MediaHub(
+      id: identifier,
+      identifier: identifier,
+      title: title,
+      type: 'movie',
+      items: items,
+      size: items.length,
+      serverId: 'server_1',
+      serverName: 'Server',
+    );
+
+    List<MediaServerClient> home() => [
+      _FakeMediaServerClient(
+        hubs: [
+          row('home.movies.recent', 'Recently Added in Movies', [item('old', addedAt: 100), item('new', addedAt: 300)]),
+          row('home.television.recent', 'Recently Added in TV Shows', [
+            item('show', kind: MediaKind.show, addedAt: 200),
+          ]),
+        ],
+        continueWatching: [item('resume'), item('resume_2')],
+      ),
+    ];
+
+    Future<void> pumpHome(WidgetTester tester) async {
+      await _pumpDiscoverShell(tester, isTv: true, clients: home());
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+    }
+
+    Future<void> press(WidgetTester tester, LogicalKeyboardKey key) async {
+      await tester.sendKeyEvent(key);
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+    }
+
+    String? focused() => FocusManager.instance.primaryFocus?.debugLabel;
+    Rect carousel(WidgetTester tester) => tester.getRect(find.byType(TvHomeCarousel));
+    Rect rows(WidgetTester tester) => tester.getRect(find.byType(TvBrowseRail));
+
+    testWidgets('opens on the newest Recently Added slide with Continue Watching overlapping its foot', (tester) async {
+      await pumpHome(tester);
+
+      expect(focused(), 'tv_home_carousel');
+      expect(find.text('Title new'), findsOneWidget);
+      expect(find.text('Play'), findsOneWidget);
+      expect(find.text('More Info'), findsOneWidget);
+      expect(carousel(tester).top, 0);
+      expect(carousel(tester).bottom, closeTo(860 * mockup, 0.5));
+      expect(rows(tester).top, closeTo(780 * mockup, 0.5), reason: 'the first row overlaps the carousel by 80px');
+      expect(tester.widget<TvBrowseRail>(find.byType(TvBrowseRail)).hubs.first.title, t.discover.continueWatching);
+      expect(find.byType(TvSpotlightBackground), findsNothing, reason: 'no card backdrop behind the carousel');
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('down slides the carousel off, focuses Continue Watching and fills the height with rows', (
+      tester,
+    ) async {
+      await pumpHome(tester);
+
+      await press(tester, LogicalKeyboardKey.arrowDown);
+
+      expect(focused(), 'tv_browse_rail');
+      expect(carousel(tester).bottom, lessThanOrEqualTo(0));
+      expect(rows(tester).top, closeTo(28 * mockup, 0.5));
+      expect(rows(tester).bottom, height);
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('while rows are focused the focused card art is dimmed behind the page', (tester) async {
+      await pumpHome(tester);
+      await press(tester, LogicalKeyboardKey.arrowDown);
+
+      final background = tester.widget<TvSpotlightBackground>(find.byType(TvSpotlightBackground));
+      expect(background.item?.id, 'resume');
+      expect(background.showInfo, isFalse, reason: 'art only; the rows carry the text');
+      final bg = Theme.of(tester.element(find.byType(DiscoverScreen))).scaffoldBackgroundColor;
+      expect(
+        find.byWidgetPredicate((w) => w is ColoredBox && w.color == bg.withValues(alpha: 0.75)),
+        findsOneWidget,
+        reason: 'a 75% overlay dims the art',
+      );
+
+      await press(tester, LogicalKeyboardKey.arrowRight);
+      expect(tester.widget<TvSpotlightBackground>(find.byType(TvSpotlightBackground)).item?.id, 'resume_2');
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('up from the first row brings the carousel back; up from a later row stays in the rows', (
+      tester,
+    ) async {
+      await pumpHome(tester);
+      await press(tester, LogicalKeyboardKey.arrowDown);
+      await press(tester, LogicalKeyboardKey.arrowDown);
+
+      await press(tester, LogicalKeyboardKey.arrowUp);
+      expect(focused(), 'tv_browse_rail');
+      expect(carousel(tester).bottom, lessThanOrEqualTo(0));
+
+      await press(tester, LogicalKeyboardKey.arrowUp);
+      expect(focused(), 'tv_home_carousel');
+      expect(carousel(tester).top, 0);
+      expect(rows(tester).top, closeTo(780 * mockup, 0.5));
+      expect(find.byType(TvSpotlightBackground), findsNothing);
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('up from the carousel reaches the toolbar and down returns to the carousel', (tester) async {
+      await pumpHome(tester);
+
+      await press(tester, LogicalKeyboardKey.arrowUp);
+      expect(focused(), 'ActionBar[0]');
+      expect(carousel(tester).top, 0);
+
+      await press(tester, LogicalKeyboardKey.arrowDown);
+      expect(focused(), 'tv_home_carousel');
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('Continue Watching landing before the hubs does not skip the carousel', (tester) async {
+      final client = _GatedHubsFakeClient(
+        hubs: [
+          row('home.movies.recent', 'Recently Added in Movies', [item('new', addedAt: 300)]),
+        ],
+        continueWatching: [item('resume')],
+      );
+      await _pumpDiscoverShell(tester, isTv: true, clients: [client]);
+      await tester.pump();
+      expect(find.byType(TvBrowseRail), findsOneWidget, reason: 'Continue Watching is already on screen');
+      expect(focused(), isNot('tv_browse_rail'), reason: 'the rows must not claim focus while hubs are loading');
+
+      client.release();
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+
+      expect(focused(), 'tv_home_carousel');
+      expect(carousel(tester).top, 0);
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('without Recently Added rows the page opens on the rows', (tester) async {
+      await _pumpDiscoverShell(
+        tester,
+        isTv: true,
+        clients: [
+          _FakeMediaServerClient(
+            hubs: [
+              row('movie.toprated', 'Top Rated', [item('top')]),
+            ],
+            continueWatching: [item('resume')],
+          ),
+        ],
+      );
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+
+      expect(find.byType(TvHomeCarousel), findsNothing);
+      expect(focused(), 'tv_browse_rail');
+      expect(rows(tester).top, closeTo(28 * mockup, 0.5));
+      await tester.pumpWidget(const SizedBox());
+    });
+  });
+
   testWidgets('a pending TV rail focus is dropped once the user has moved to the sidebar', (tester) async {
     // The first load arms "focus the rail when it has hubs"; an empty-items
     // hub keeps it armed because the rail has nothing to render yet. Items
@@ -1180,9 +1363,10 @@ class _FakeMediaServerClient implements MediaServerClient {
 /// Hub client that holds each fetch open until [release], so a test can act
 /// while a Discover load pass is genuinely in flight.
 class _GatedHubsFakeClient implements MediaServerClient {
-  _GatedHubsFakeClient({required this.hubs});
+  _GatedHubsFakeClient({required this.hubs, this.continueWatching = const []});
 
   final List<MediaHub> hubs;
+  final List<MediaItem> continueWatching;
   int hubCalls = 0;
   final _gates = <Completer<List<MediaHub>>>[];
 
@@ -1206,7 +1390,7 @@ class _GatedHubsFakeClient implements MediaServerClient {
 
   @override
   Future<List<MediaItem>> fetchContinueWatching({int? count = 20, Set<String> excludedLibraryIds = const {}}) async =>
-      const [];
+      continueWatching;
 
   @override
   Future<List<MediaLibrary>> fetchLibraries() async => const [];

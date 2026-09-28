@@ -730,6 +730,95 @@ void main() {
     expect(cardSize.height, closeTo(metrics.posterHeight, 0.001));
   });
 
+  testWidgets('a full-height rail fills its parent and scrolls its rows together from the top', (tester) async {
+    TvDetectionService.debugSetAppleTVOverride(true);
+    tester.view.devicePixelRatio = 1.0;
+    tester.view.physicalSize = const Size(1280, 720);
+    addTearDown(() {
+      TvDetectionService.debugSetAppleTVOverride(null);
+      tester.view.resetDevicePixelRatio();
+      tester.view.resetPhysicalSize();
+    });
+
+    final serverManager = MultiServerManager();
+    final hubs = [
+      for (var h = 0; h < 5; h++)
+        MediaHub(
+          id: 'row_$h',
+          title: 'Row $h',
+          type: 'movie',
+          items: [
+            for (var i = 0; i < 3; i++)
+              testMediaItem(id: 'movie_${h}_$i', backend: MediaBackend.plex, kind: MediaKind.movie, title: 'Movie $i'),
+          ],
+          size: 3,
+        ),
+    ];
+
+    Future<void> pumpRail({required bool fillHeight}) => tester.pumpWidget(
+      ChangeNotifierProvider<MultiServerProvider>(
+        create: (_) => testMultiServerProvider(serverManager),
+        child: InputModeTracker(
+          child: MaterialApp(
+            theme: monoTheme(dark: true),
+            home: Scaffold(
+              body: SizedBox(
+                width: 1280,
+                height: 720,
+                child: TvBrowseRail(
+                  focusMemory: focusMemory,
+                  hubs: hubs,
+                  autofocus: true,
+                  fillHeight: fillHeight,
+                  iconForHub: (_, _) => Icons.movie_rounded,
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+
+    final scale = TvBrowseRailLayout.scaleForSize(const Size(1280, 720));
+    final railTop = TvBrowseRailLayout.railTopPaddingForScale(scale);
+    final railBottom = TvBrowseRailLayout.railBottomPaddingForScale(scale);
+    final rows = find.byKey(const ValueKey('tv_browse_rail_vertical'));
+    double headerTop(String title) => tester.getTopLeft(find.text(title)).dy;
+
+    await pumpRail(fillHeight: false);
+    await tester.pumpAndSettle();
+    expect(tester.getRect(rows).bottom, closeTo(720 - railBottom, 0.001));
+    expect(tester.getRect(rows).top, greaterThan(720 / 3), reason: 'the pinned rail keeps one row and a peek');
+
+    await tester.pumpWidget(const SizedBox());
+    await pumpRail(fillHeight: true);
+    await tester.pumpAndSettle();
+
+    expect(tester.getRect(rows).top, closeTo(railTop, 0.001));
+    expect(tester.getRect(rows).bottom, closeTo(720 - railBottom, 0.001));
+
+    expect(headerTop('Row 0'), lessThan(railTop + TvBrowseRailLayout.hubStripHeightForScale(scale)));
+    expect(headerTop('Row 1'), lessThan(720), reason: 'rows below the first fill the rest of the height');
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+    await tester.pumpAndSettle();
+    final rowOneTop = headerTop('Row 1');
+    expect(rowOneTop, lessThan(railTop + TvBrowseRailLayout.hubStripHeightForScale(scale)));
+    expect(find.text('Row 0'), findsNothing, reason: 'the rows scroll together, taking the first row off the top');
+
+    for (var i = 0; i < 3; i++) {
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      await tester.pumpAndSettle();
+    }
+    final lastCard = tester.getRect(find.text('Movie 0').last);
+    expect(lastCard.bottom, lessThanOrEqualTo(720));
+    expect(
+      720 - lastCard.bottom,
+      lessThan(TvBrowseRailLayout.hubStripHeightForScale(scale) * 3),
+      reason: 'the last row rests at the foot of the page instead of leaving it empty',
+    );
+  });
+
   testWidgets('vertical hub viewport keeps top clipping while switching hubs', (tester) async {
     await SettingsService.instanceOrNull!.write(SettingsService.tvFullCardLayout, true);
 
