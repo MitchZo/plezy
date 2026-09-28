@@ -11,6 +11,7 @@ import 'package:plezy/media/media_library.dart';
 import 'package:plezy/media/media_sort.dart';
 import 'package:plezy/media/merged_library.dart';
 import 'package:plezy/providers/libraries_provider.dart';
+import 'package:plezy/services/multi_server_manager.dart';
 import 'package:plezy/services/plex_client.dart';
 import 'package:plezy/utils/active_client_scope.dart';
 import 'package:plezy/utils/library_content_notifier.dart';
@@ -81,8 +82,11 @@ void main() {
     },
   );
 
-  Future<LibrariesProvider> loaded(List<_PlexServer> online, {List<_PlexServer> offline = const []}) async {
-    final servers = testMultiServer(clients: [...online, ...offline], offline: offline);
+  late MultiServerManager manager;
+
+  Future<LibrariesProvider> loaded(List<_PlexServer> online) async {
+    final servers = testMultiServer(clients: online);
+    manager = servers.manager;
     final provider = LibrariesProvider(multiServer: servers.provider);
     addTearDown(provider.dispose);
     provider.initialize(servers.provider.aggregationService);
@@ -201,9 +205,11 @@ void main() {
       expect(s3.queries, isEmpty, reason: 'a server without the genre cannot match it');
     });
 
-    test('titles whose only copy is on an unreachable server are dropped', () async {
-      final provider = await loaded([server1(), server2()], offline: [server3()]);
+    test('titles whose only copy is on a server that went unreachable are dropped', () async {
+      final s3 = server3();
+      final provider = await loaded([server1(), server2(), s3]);
       final movies = moviesOf(provider);
+      manager.debugRegisterClientForTesting(s3, online: false);
 
       final page = await provider.mergedBrowser.fetchPage(
         movies,

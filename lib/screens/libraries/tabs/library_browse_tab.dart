@@ -350,8 +350,13 @@ class _LibraryBrowseTabState extends BaseLibraryTabState<MediaItem, LibraryBrows
     final library = widget.library;
     if (library is MergedLibrary) {
       return MergedAlphaBarStrategy(
-        loadFirstCharacters: () =>
-            _mergedBrowser.firstCharacters(library, _buildQuery(clauses: _selectedFilters, offset: 0, limit: 0)),
+        loadFirstCharacters: () => switch (widget.library) {
+          final MergedLibrary current => _mergedBrowser.firstCharacters(
+            current,
+            _buildQuery(clauses: _selectedFilters, offset: 0, limit: 0),
+          ),
+          _ => Future.value(const <LibraryFirstCharacter>[]),
+        },
       );
     }
     return LibraryAlphaBarStrategy.forBackend(
