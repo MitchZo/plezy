@@ -107,9 +107,8 @@ extension _VideoPlayerBuildMethods on VideoPlayerScreenState {
     required VoidCallback onRetry,
     List<MediaItem> untriedCopies = const [],
   }) {
-    final serverManager = context.read<MultiServerProvider>().serverManager;
     String serverNameOf(MediaItem copy) => switch (serverIdOrNull(copy.serverId)) {
-      final serverId? => serverManager.serverDisplayName(serverId),
+      final serverId? => context.read<MultiServerProvider>().serverManager.serverDisplayName(serverId),
       null => copy.serverName ?? '',
     };
     return Scaffold(
