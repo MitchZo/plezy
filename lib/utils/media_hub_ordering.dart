@@ -12,12 +12,14 @@ List<MediaHub> mergeHubRows(
   required Set<String> reachableServerIds,
   Map<String, ExternalIds> externalIds = const {},
 }) {
-  final groups = <String, List<MediaHub>>{};
-  for (final hub in hubs) {
-    groups.putIfAbsent(hub.identifier ?? hub.id, () => []).add(hub);
-  }
-  return [for (final members in groups.values) _mergeRow(members, reachableServerIds, externalIds)];
+  final byIdentifier = groupBy(hubs, (hub) => hub.identifier ?? hub.id).values;
+  final byTitle = groupBy(byIdentifier, (members) => _titleKey(members.first)).values;
+  return [for (final groups in byTitle) _mergeRow(groups.flattened.toList(), reachableServerIds, externalIds)];
 }
+
+final RegExp _whitespace = RegExp(r'\s+');
+
+String _titleKey(MediaHub hub) => '${hub.type}\u0000${hub.title.trim().replaceAll(_whitespace, ' ').toLowerCase()}';
 
 MediaHub _mergeRow(List<MediaHub> members, Set<String> reachableServerIds, Map<String, ExternalIds> externalIds) {
   final copies = [
