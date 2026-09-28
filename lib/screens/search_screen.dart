@@ -187,7 +187,7 @@ class _SearchScreenState extends State<SearchScreen>
     // not run yet): the pre-rank pool the kind chips derive from. A selected
     // filter survives a refined query as long as its kind still has
     // candidates; otherwise it falls back to "All".
-    _searchCandidates = matched?.candidates ?? results;
+    _searchCandidates = matched == null ? results : [for (final title in matched.titles) title.displayItem];
     _candidateKinds = _kindsIn(_searchCandidates);
     if (_selectedKind != null && !_candidateKinds.contains(_selectedKind)) _selectedKind = null;
     _rankedKindResults = _rankKindResults(_selectedKind, query);

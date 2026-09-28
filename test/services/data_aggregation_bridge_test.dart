@@ -61,6 +61,7 @@ class _LibrariesClient implements MediaServerClient {
     this.libraries = const [],
     this.searchError,
     this.searchResults = const [],
+    this.onSearch,
   });
 
   @override
@@ -73,6 +74,7 @@ class _LibrariesClient implements MediaServerClient {
   final List<MediaLibrary> libraries;
   final Object? searchError;
   final List<MediaItem> searchResults;
+  final void Function()? onSearch;
   Set<String>? lastExcludedLibraryIds;
 
   @override
@@ -91,6 +93,7 @@ class _LibrariesClient implements MediaServerClient {
     lastExcludedLibraryIds = excludedLibraryIds;
     abort?.throwIfAborted();
     if (searchError != null) throw searchError!;
+    onSearch?.call();
     return searchResults;
   }
 
@@ -503,7 +506,7 @@ void main() {
     test('searchAcrossServers and getOnDeckFromAllServers return empty when no clients', () async {
       final search = await service.searchAcrossServers('hello');
       expect(search.items, isEmpty);
-      expect(search.candidates, isEmpty);
+      expect(search.titles, isEmpty);
       expect(search.succeededServerIds, isEmpty);
       expect(search.cancelledServerIds, isEmpty);
       expect(search.failedServerIds, isEmpty);
@@ -672,7 +675,7 @@ void main() {
       final result = await service.searchAcrossServers('Target', limit: 1, hiddenLibraryKeys: {'plex:2'});
 
       expect(result.items.map((item) => item.id), ['movie-1']);
-      expect(result.candidates.map((item) => item.id), unorderedEquals(['movie-1', 'episode-1']));
+      expect(result.titles.map((title) => title.preferred.item.id), unorderedEquals(['movie-1', 'episode-1']));
     });
 
     test('each server is told only about its own hidden libraries', () async {
@@ -768,6 +771,92 @@ void main() {
       expect(jfItemsRequest.queryParameters['SearchTerm'], 'Spider Man');
       expect(jfItemsRequest.queryParameters['ParentId'], 'shows');
       expect(jellyfinRequests.where((url) => url.path == '/Artists'), isEmpty);
+    });
+
+    group('search across two servers', () {
+      MediaItem target(String serverId, String id, {String? originalTitle}) => testMediaItem(
+        id: id,
+        backend: MediaBackend.plex,
+        kind: MediaKind.movie,
+        title: 'The Target',
+        originalTitle: originalTitle,
+        guid: 'plex://movie/target',
+        serverId: serverId,
+      );
+
+      MediaItem only(String serverId, String id, String title) =>
+          testMediaItem(id: id, backend: MediaBackend.plex, kind: MediaKind.movie, title: title, serverId: serverId);
+
+      group('on Apple TV', () {
+        setUp(() => TvDetectionService.debugSetAppleTVOverride(true));
+        tearDown(() => TvDetectionService.debugSetAppleTVOverride(null));
+
+        test('a title held on both returns one result carried by its higher-ranked copy', () async {
+          manager.debugRegisterClientForTesting(
+            _LibrariesClient(ServerId('alpha'), searchResults: [target('alpha', 'a-target')]),
+          );
+          manager.debugRegisterClientForTesting(
+            _LibrariesClient(ServerId('beta'), searchResults: [target('beta', 'b-target', originalTitle: 'Target')]),
+          );
+
+          final result = await service.searchAcrossServers('Target');
+
+          expect(result.items.map((item) => item.globalKey), ['beta:b-target']);
+          expect(result.titles.single.copies.map((copy) => copy.item.globalKey), ['beta:b-target', 'alpha:a-target']);
+        });
+
+        test('a folded copy does not spend the result limit', () async {
+          manager.debugRegisterClientForTesting(
+            _LibrariesClient(ServerId('alpha'), searchResults: [target('alpha', 'a-target')]),
+          );
+          manager.debugRegisterClientForTesting(
+            _LibrariesClient(
+              ServerId('beta'),
+              searchResults: [
+                target('beta', 'b-target', originalTitle: 'Target'),
+                only('beta', 'b-sequel', 'The Target Returns'),
+              ],
+            ),
+          );
+
+          final result = await service.searchAcrossServers('Target', limit: 2);
+
+          expect(result.items.map((item) => item.globalKey), ['beta:b-target', 'beta:b-sequel']);
+        });
+
+        test('a title whose only copy is unreachable is dropped', () async {
+          manager.debugRegisterClientForTesting(
+            _LibrariesClient(ServerId('alpha'), searchResults: [target('alpha', 'a-target')]),
+          );
+          manager.debugRegisterClientForTesting(
+            _LibrariesClient(
+              ServerId('beta'),
+              searchResults: [target('beta', 'b-target'), only('beta', 'b-sequel', 'The Target Returns')],
+              onSearch: () => manager.updateServerStatus(ServerId('beta'), false),
+            ),
+          );
+
+          final result = await service.searchAcrossServers('Target');
+
+          expect(result.items.map((item) => item.globalKey), ['alpha:a-target']);
+          expect(result.titles.single.copies.map((copy) => copy.item.globalKey), ['alpha:a-target']);
+        });
+      });
+
+      test('other platforms keep every copy', () async {
+        TvDetectionService.debugSetAppleTVOverride(false);
+        addTearDown(() => TvDetectionService.debugSetAppleTVOverride(null));
+        manager.debugRegisterClientForTesting(
+          _LibrariesClient(ServerId('alpha'), searchResults: [target('alpha', 'a-target')]),
+        );
+        manager.debugRegisterClientForTesting(
+          _LibrariesClient(ServerId('beta'), searchResults: [target('beta', 'b-target')]),
+        );
+
+        final result = await service.searchAcrossServers('Target');
+
+        expect(result.items.map((item) => item.globalKey), unorderedEquals(['alpha:a-target', 'beta:b-target']));
+      });
     });
 
     test('getOnDeckFromAllServers forwards preview limit to clients', () async {
