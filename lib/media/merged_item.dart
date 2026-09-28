@@ -125,7 +125,7 @@ MediaCopy _preferLocallyLastPlayed(List<MediaCopy> members, Map<String, int> las
   return winner;
 }
 
-bool _sameLeaf(MediaItem a, MediaItem b) {
+bool sameLeaf(MediaItem a, MediaItem b) {
   if (a.kind != b.kind) return false;
   return switch (a.kind) {
     MediaKind.episode =>
@@ -166,7 +166,7 @@ MergedItem _mergeGroup(Set<String> keys, List<MediaCopy> members, Map<String, in
     preferred,
     others: [
       for (final member in members)
-        if (!identical(member, preferred) && _sameLeaf(preferred.item, member.item)) member,
+        if (!identical(member, preferred) && sameLeaf(preferred.item, member.item)) member,
     ],
     identityKeys: keys,
   );
