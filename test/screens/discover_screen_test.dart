@@ -888,7 +888,7 @@ void main() {
       expect(focused(), 'tv_home_carousel');
       expect(find.text('Title new'), findsOneWidget);
       expect(find.text('Play'), findsNothing);
-      expect(find.text('More Info'), findsOneWidget);
+      expect(find.text('More Info'), findsNothing);
       expect(carousel(tester).top, 0);
       expect(carousel(tester).bottom, closeTo(860 * mockup, 0.5));
       expect(rows(tester).top, closeTo(780 * mockup, 0.5), reason: 'the first row overlaps the carousel by 80px');

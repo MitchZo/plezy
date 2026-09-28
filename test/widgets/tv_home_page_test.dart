@@ -6,6 +6,7 @@ import 'package:plezy/media/media_backend.dart';
 import 'package:plezy/media/media_hub.dart';
 import 'package:plezy/media/media_item.dart';
 import 'package:plezy/media/media_kind.dart';
+import 'package:plezy/media/media_server_client.dart';
 import 'package:plezy/services/settings_service.dart';
 import 'package:plezy/theme/mono_theme.dart';
 import 'package:plezy/widgets/tv_home_page.dart';
@@ -23,17 +24,26 @@ void main() {
     LocaleSettings.setLocaleSync(AppLocale.en);
   });
 
-  MediaItem movie(String id, {int? addedAt, String? guid, String? serverId, MediaKind kind = MediaKind.movie}) =>
-      testMediaItem(
-        id: id,
-        backend: MediaBackend.plex,
-        kind: kind,
-        title: 'Title $id',
-        summary: 'Synopsis for $id.',
-        guid: guid,
-        addedAt: addedAt,
-        serverId: serverId ?? 'server_1',
-      );
+  MediaItem movie(
+    String id, {
+    int? addedAt,
+    String? guid,
+    String? serverId,
+    MediaKind kind = MediaKind.movie,
+    String? clearLogoPath,
+    String? grandparentId,
+  }) => testMediaItem(
+    id: id,
+    backend: MediaBackend.plex,
+    kind: kind,
+    title: 'Title $id',
+    summary: 'Synopsis for $id.',
+    guid: guid,
+    addedAt: addedAt,
+    serverId: serverId ?? 'server_1',
+    clearLogoPath: clearLogoPath,
+    grandparentId: grandparentId,
+  );
 
   MediaHub row(String identifier, List<MediaItem> items) => MediaHub(
     id: identifier,
@@ -90,13 +100,19 @@ void main() {
     setUp(() {
       focusNode = FocusNode(debugLabel: 'tv_home_carousel');
       events = [];
+      clearCarouselLogoCacheForTesting();
     });
 
     tearDown(() => focusNode.dispose());
 
     final slides = [movie('1', addedAt: 3), movie('2', addedAt: 2), movie('3', addedAt: 1)];
 
-    Future<void> pumpCarousel(WidgetTester tester, {bool autoAdvance = true}) async {
+    Future<void> pumpCarousel(
+      WidgetTester tester, {
+      bool autoAdvance = true,
+      List<MediaItem>? items,
+      MediaServerClient? client,
+    }) async {
       tester.view.devicePixelRatio = 1.0;
       tester.view.physicalSize = const Size(1920, 1080);
       addTearDown(tester.view.resetDevicePixelRatio);
@@ -107,11 +123,11 @@ void main() {
             theme: monoTheme(dark: true),
             home: Material(
               child: TvHomeCarousel(
-                items: slides,
+                items: items ?? slides,
                 focusNode: focusNode,
                 autoAdvance: autoAdvance,
                 hideSpoilers: false,
-                resolveClient: (_) => null,
+                resolveClient: (_) => client,
                 onSelect: (item) => events.add('details:${item.id}'),
                 onNavigateUp: () => events.add('up'),
                 onNavigateDown: () => events.add('down'),
@@ -140,17 +156,83 @@ void main() {
       return widths.indexOf(widest);
     }
 
-    testWidgets('shows the kicker, title, one-line synopsis and a single More Info pill', (tester) async {
+    double dotsOpacity(WidgetTester tester) =>
+        tester.widget<AnimatedOpacity>(find.byKey(const ValueKey('tv_home_carousel_dots'))).opacity;
+
+    testWidgets('shows the kicker, text title and one-line synopsis with no pill', (tester) async {
       await pumpCarousel(tester);
 
       expect(find.text('RECENTLY ADDED · MOVIE'), findsOneWidget);
       expect(find.text('Title 1'), findsOneWidget);
+      expect(find.byType(Image), findsNothing, reason: 'no clear logo, so the title is plain text');
       final synopsis = tester.widget<Text>(find.text('Synopsis for 1.'));
       expect(synopsis.maxLines, 1);
       expect(find.text('Play'), findsNothing);
-      expect(find.text('More Info'), findsOneWidget);
-      expect(focusNode.descendants, isEmpty, reason: 'the pill is an affordance, not a focus stop');
+      expect(find.text('More Info'), findsNothing);
+      expect(focusNode.descendants, isEmpty);
       expect(activeDot(tester), 0);
+      await dispose(tester);
+    });
+
+    testWidgets('a slide whose item has a clear logo shows the wordmark instead of the title', (tester) async {
+      await pumpCarousel(
+        tester,
+        items: [
+          movie('1', addedAt: 3, clearLogoPath: 'https://example.com/logo-1.png'),
+          movie('2', addedAt: 2),
+        ],
+      );
+
+      expect(find.byType(Image), findsOneWidget);
+      expect(find.text('Title 1'), findsNothing);
+      expect(find.text('RECENTLY ADDED · MOVIE'), findsOneWidget);
+      expect(find.text('Synopsis for 1.'), findsOneWidget);
+      final logo = tester.getRect(find.byType(Image));
+      final kicker = tester.getRect(find.text('RECENTLY ADDED · MOVIE'));
+      expect(logo.left, kicker.left, reason: 'the wordmark is left-aligned with the kicker');
+
+      await press(tester, LogicalKeyboardKey.arrowRight);
+      await tester.pump(const Duration(seconds: 1));
+      expect(find.text('Title 2'), findsOneWidget);
+      expect(find.byType(Image), findsNothing);
+      await dispose(tester);
+    });
+
+    testWidgets('a clear logo that cannot load falls back to the text title', (tester) async {
+      await pumpCarousel(tester, items: [movie('1', addedAt: 3, clearLogoPath: '/library/metadata/1/clearLogo')]);
+
+      expect(find.byType(Image), findsNothing);
+      expect(find.text('Title 1'), findsOneWidget);
+      await dispose(tester);
+    });
+
+    testWidgets('fetches a missing logo once per slide set and caches it for the session', (tester) async {
+      final client = _LogoClient({'show-9': 'https://example.com/show-9.png'});
+      final items = [
+        movie('ep-1', addedAt: 3, kind: MediaKind.episode, grandparentId: 'show-9'),
+        movie('2', addedAt: 2),
+      ];
+
+      await pumpCarousel(tester, items: items, client: client);
+      await tester.pump();
+      expect(find.byType(Image), findsOneWidget);
+      expect(find.text('Title ep-1'), findsNothing);
+      expect(client.fetched, unorderedEquals(['show-9', '2']));
+
+      await dispose(tester);
+      await pumpCarousel(tester, items: items, client: client);
+      expect(find.byType(Image), findsOneWidget, reason: 'the cached logo paints on the first frame');
+      expect(client.fetched, hasLength(2), reason: 'a second carousel reuses the session cache');
+      await dispose(tester);
+    });
+
+    testWidgets('the page dots dim while the carousel does not have focus', (tester) async {
+      await pumpCarousel(tester);
+      expect(dotsOpacity(tester), 1);
+
+      focusNode.unfocus();
+      await tester.pump();
+      expect(dotsOpacity(tester), lessThan(1));
       await dispose(tester);
     });
 
@@ -251,4 +333,23 @@ void main() {
       await dispose(tester);
     });
   });
+}
+
+class _LogoClient implements MediaServerClient {
+  _LogoClient(this.logos);
+
+  final Map<String, String> logos;
+  final fetched = <String>[];
+
+  @override
+  Future<MediaItem?> fetchItem(String id) async {
+    fetched.add(id);
+    return testMediaItem(id: id, clearLogoPath: logos[id]);
+  }
+
+  @override
+  String externalImageUrl(String url, {int? width, int? height, bool cover = true}) => url;
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
