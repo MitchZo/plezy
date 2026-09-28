@@ -7,6 +7,7 @@ import '../media/media_hub.dart';
 import '../media/library_change_event.dart';
 import '../media/media_item.dart';
 import '../media/media_server_client.dart';
+import '../media/merged_item.dart';
 import '../mixins/disposable_change_notifier_mixin.dart';
 import '../mixins/event_aware.dart';
 import '../services/settings_service.dart';
@@ -222,6 +223,7 @@ class DiscoverProvider extends ChangeNotifier with DisposableChangeNotifierMixin
   StreamSubscription<WatchStateEvent>? _watchStateSubscription;
   StreamSubscription<DeletionEvent>? _deletionSubscription;
 
+  List<MergedItem> _onDeckTitles = [];
   List<MediaItem> _onDeck = [];
   List<MediaHub> _hubs = [];
   List<MediaHub> _rows = [];
@@ -263,6 +265,17 @@ class DiscoverProvider extends ChangeNotifier with DisposableChangeNotifierMixin
   List<MediaItem>? _pendingSystemShelfItems;
 
   List<MediaItem> get onDeck => _onDeck;
+
+  MergedItem? continueWatchingTitle(String globalKey) {
+    final index = _onDeckIndexOfCopy(globalKey);
+    return index == -1 ? null : _onDeckTitles[index];
+  }
+
+  int _onDeckIndexOfCopy(String globalKey) =>
+      _onDeckTitles.indexWhere((title) => title.copies.any((copy) => copy.item.globalKey == globalKey));
+
+  Iterable<MediaItem> get _onDeckCopies => _onDeckTitles.expand((title) => title.copies.map((copy) => copy.item));
+
   List<MediaHub> get hubs => _rows;
   bool get hasMoreContinueWatching => _hasMoreContinueWatching;
 
@@ -379,7 +392,7 @@ class DiscoverProvider extends ChangeNotifier with DisposableChangeNotifierMixin
     final succeededServerIds = <String>{};
     final failedServerIds = <String>{};
     final cancelledServerIds = <String>{};
-    final previousOnDeck = _onDeck;
+    final previousOnDeck = _onDeckTitles;
     final previousHubs = _hubs;
     final previousHasMoreContinueWatching = _hasMoreContinueWatching;
     final previousLoadedOnDeckServerIds = _loadedOnDeckServerIds;
@@ -489,7 +502,7 @@ class DiscoverProvider extends ChangeNotifier with DisposableChangeNotifierMixin
         // Don't return — the hubs fetch is still in flight below.
         appLogger.d('DiscoverProvider: on-deck pass disrupted with no prior content; keeping loading state');
       } else {
-        _applyOnDeck(fetchedOnDeck.items);
+        _applyOnDeck(fetchedOnDeck.titles);
         ++expectedCommitRevision;
         replacedOnDeck = true;
         _onDeckState = DiscoverLoadState.loaded;
@@ -658,8 +671,8 @@ class DiscoverProvider extends ChangeNotifier with DisposableChangeNotifierMixin
       if (freshOnDeck != null) {
         final hadMore = _hasMoreContinueWatching;
         final mergedOnDeck = await aggregation.mergeContinueWatching(
-          _onDeck,
-          freshOnDeck.items,
+          _onDeckTitles,
+          freshOnDeck.titles,
           limit: _continueWatchingProbeLimit,
         );
         if (isDisposed) return;
@@ -734,12 +747,14 @@ class DiscoverProvider extends ChangeNotifier with DisposableChangeNotifierMixin
       ..removeAll(cancelledServerIds);
   }
 
-  List<MediaItem> _withoutHiddenLibraries(List<MediaItem> items, Set<String> hiddenLibraryKeys) {
-    if (hiddenLibraryKeys.isEmpty) return items;
-    return items.where((item) {
+  List<MergedItem> _withoutHiddenLibraries(List<MergedItem> titles, Set<String> hiddenLibraryKeys) {
+    if (hiddenLibraryKeys.isEmpty) return titles;
+    bool visible(MediaItem item) {
       final libraryKey = item.libraryGlobalKey;
       return libraryKey == null || !hiddenLibraryKeys.contains(libraryKey);
-    }).toList();
+    }
+
+    return [for (final title in titles) ?_retainCopies(title, visible)];
   }
 
   List<MediaHub> _hubsWithoutHiddenLibraries(List<MediaHub> hubs, Set<String> hiddenLibraryKeys) {
@@ -777,8 +792,8 @@ class DiscoverProvider extends ChangeNotifier with DisposableChangeNotifierMixin
 
   void _filterCurrentContentForHiddenLibraries() {
     final hiddenLibraryKeys = _hiddenLibraries.hiddenLibraryKeys;
-    final filteredOnDeck = _withoutHiddenLibraries(_onDeck, hiddenLibraryKeys);
-    if (filteredOnDeck.length != _onDeck.length) {
+    final filteredOnDeck = _withoutHiddenLibraries(_onDeckTitles, hiddenLibraryKeys);
+    if (!listEquals(filteredOnDeck, _onDeckTitles)) {
       _replaceOnDeck(filteredOnDeck, hasMore: _hasMoreContinueWatching);
     }
     final filteredHubs = _hubsWithoutHiddenLibraries(_hubs, hiddenLibraryKeys);
@@ -839,7 +854,7 @@ class DiscoverProvider extends ChangeNotifier with DisposableChangeNotifierMixin
         safeNotifyListeners();
         return;
       }
-      _applyOnDeck(fetched.items);
+      _applyOnDeck(fetched.titles);
       _recordObservations(observation, fetched.observedItems, fetched.succeededServerIds);
       safeNotifyListeners();
       unawaited(_syncSystemShelf(_onDeck));
@@ -860,7 +875,7 @@ class DiscoverProvider extends ChangeNotifier with DisposableChangeNotifierMixin
     // "View All" renders through the same overlay as the row it expands, so
     // it has to reconcile too or the stale patch simply reappears there.
     _recordObservations(observation, fetched.observedItems, fetched.succeededServerIds);
-    return fetched.items;
+    return [for (final title in fetched.titles) continueWatchingCard(title)];
   }
 
   /// Refetch a single item (post-edit refresh from a hub row) through its
@@ -881,9 +896,12 @@ class DiscoverProvider extends ChangeNotifier with DisposableChangeNotifierMixin
   }
 
   void _updateItemInLists(String sourceGlobalKey, MediaItem updatedItem) {
-    final onDeckIndex = _onDeck.indexWhere((item) => item.globalKey == sourceGlobalKey);
+    final onDeckIndex = _onDeckIndexOfCopy(sourceGlobalKey);
     if (onDeckIndex != -1) {
-      _replaceOnDeck(List.of(_onDeck)..[onDeckIndex] = updatedItem, hasMore: _hasMoreContinueWatching);
+      _replaceOnDeck(
+        List.of(_onDeckTitles)..[onDeckIndex] = _replaceCopy(_onDeckTitles[onDeckIndex], sourceGlobalKey, updatedItem),
+        hasMore: _hasMoreContinueWatching,
+      );
     }
 
     List<MediaHub>? updatedHubs;
@@ -899,13 +917,14 @@ class DiscoverProvider extends ChangeNotifier with DisposableChangeNotifierMixin
     if (updatedHubs != null) _replaceHubs(updatedHubs);
   }
 
-  void _applyOnDeck(List<MediaItem> fetched) {
+  void _applyOnDeck(List<MergedItem> fetched) {
     final hasMore = fetched.length > continueWatchingPreviewLimit;
     _replaceOnDeck(hasMore ? fetched.take(continueWatchingPreviewLimit).toList() : fetched, hasMore: hasMore);
   }
 
-  void _replaceOnDeck(List<MediaItem> onDeck, {required bool hasMore}) {
-    _onDeck = onDeck;
+  void _replaceOnDeck(List<MergedItem> titles, {required bool hasMore}) {
+    _onDeckTitles = titles;
+    _onDeck = [for (final title in titles) continueWatchingCard(title)];
     _hasMoreContinueWatching = hasMore;
     ++_commitRevision;
   }
@@ -934,22 +953,25 @@ class DiscoverProvider extends ChangeNotifier with DisposableChangeNotifierMixin
 
   /// Watch on-deck items and their parent shows/seasons (an episode's watch
   /// flip changes what Continue Watching should show for its series).
-  Set<String>? get _watchedIds => hierarchicalEventIds(_onDeck);
+  Set<String>? get _watchedIds => hierarchicalEventIds(_onDeckCopies);
 
-  Set<String>? get _watchedGlobalKeys => hierarchicalEventGlobalKeys(_onDeck);
+  Set<String>? get _watchedGlobalKeys => hierarchicalEventGlobalKeys(_onDeckCopies);
 
   void _onWatchStateChanged(WatchStateEvent event) {
     if (event.changeType == WatchStateChangeType.progressUpdate && event.isNowWatched != true) {
       final viewOffset = event.viewOffset;
-      final index = _onDeck.indexWhere((item) => item.globalKey == event.globalKey);
-      if (viewOffset != null && index != -1 && _onDeck[index].viewOffsetMs != viewOffset) {
-        _replaceOnDeck(
-          List.of(_onDeck)..[index] = _onDeck[index].copyWith(viewOffsetMs: viewOffset),
-          hasMore: _hasMoreContinueWatching,
-        );
-        safeNotifyListeners();
-        unawaited(_syncSystemShelf(_onDeck));
-      }
+      final index = _onDeckIndexOfCopy(event.globalKey);
+      if (viewOffset == null || index == -1) return;
+      final title = _onDeckTitles[index];
+      final copy = title.copies.firstWhere((copy) => copy.item.globalKey == event.globalKey);
+      if (copy.progressMs == viewOffset) return;
+      _replaceOnDeck(
+        List.of(_onDeckTitles)
+          ..[index] = _replaceCopy(title, event.globalKey, copy.item.copyWith(viewOffsetMs: viewOffset)),
+        hasMore: _hasMoreContinueWatching,
+      );
+      safeNotifyListeners();
+      unawaited(_syncSystemShelf(_onDeck));
       return;
     }
 
@@ -973,15 +995,18 @@ class DiscoverProvider extends ChangeNotifier with DisposableChangeNotifierMixin
   }
 
   void _evictFromOnDeck(bool Function(MediaItem item) matches) {
-    final remaining = _onDeck.where((item) => !matches(item)).toList();
-    if (remaining.length == _onDeck.length) return;
+    final remaining = [
+      for (final title in _onDeckTitles)
+        if (!title.copies.any((copy) => matches(copy.item))) title,
+    ];
+    if (remaining.length == _onDeckTitles.length) return;
     _replaceOnDeck(remaining, hasMore: _hasMoreContinueWatching);
     safeNotifyListeners();
     unawaited(_syncSystemShelf(_onDeck));
   }
 
   /// Everything on screen: the Continue Watching row plus every hub row.
-  Iterable<MediaItem> get _visibleItems => _onDeck.followedBy(_hubs.expand((hub) => hub.items));
+  Iterable<MediaItem> get _visibleItems => _onDeckCopies.followedBy(_hubs.expand((hub) => hub.items));
 
   /// Deletions can affect any visible list, so the filter covers on-deck and
   /// hub items plus their parents (a deleted season/show takes its visible
@@ -1003,8 +1028,8 @@ class DiscoverProvider extends ChangeNotifier with DisposableChangeNotifierMixin
         (item.id == event.itemId || item.parentId == event.itemId || item.grandparentId == event.itemId);
 
     var changed = false;
-    final remainingOnDeck = _onDeck.where((item) => !affected(item)).toList();
-    if (remainingOnDeck.length != _onDeck.length) {
+    final remainingOnDeck = [for (final title in _onDeckTitles) ?_retainCopies(title, (item) => !affected(item))];
+    if (!listEquals(remainingOnDeck, _onDeckTitles)) {
       _replaceOnDeck(remainingOnDeck, hasMore: _hasMoreContinueWatching);
       changed = true;
     }
@@ -1141,4 +1166,24 @@ class DiscoverProvider extends ChangeNotifier with DisposableChangeNotifierMixin
     _pendingSystemShelfItems = null;
     super.dispose();
   }
+}
+
+MergedItem? _retainCopies(MergedItem title, bool Function(MediaItem item) keep) {
+  final kept = [
+    for (final copy in title.copies)
+      if (keep(copy.item)) copy,
+  ];
+  if (kept.length == title.copies.length) return title;
+  if (kept.isEmpty) return null;
+  return MergedItem(kept.first, others: kept.sublist(1), identityKeys: title.identityKeys);
+}
+
+MergedItem _replaceCopy(MergedItem title, String globalKey, MediaItem updated) {
+  MediaCopy swap(MediaCopy copy) =>
+      copy.item.globalKey == globalKey ? MediaCopy(updated, reachable: copy.reachable) : copy;
+  return MergedItem(
+    swap(title.preferred),
+    others: [for (final copy in title.others) swap(copy)],
+    identityKeys: title.identityKeys,
+  );
 }

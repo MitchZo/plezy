@@ -236,7 +236,7 @@ Future<MediaNavigationResult> navigateToMediaItem(
       if (mi.kind == MediaKind.episode && shouldOpenEpisodeDetails) {
         return navigateToMediaItemDetails(context, mi, onRefresh: onRefresh, isOffline: isOffline);
       }
-      final result = await navigateToVideoPlayer(context, metadata: mi, isOffline: isOffline);
+      final result = await _playCard(context, mi, isOffline: isOffline);
       if (result == true && context.mounted) {
         onRefresh?.call(mi);
       }
@@ -244,7 +244,7 @@ Future<MediaNavigationResult> navigateToMediaItem(
 
     case MediaKind.movie:
       if (playDirectly && !shouldOpenContinueWatchingDetails) {
-        final result = await navigateToVideoPlayer(context, metadata: mi, isOffline: isOffline);
+        final result = await _playCard(context, mi, isOffline: isOffline);
         if (result == true && context.mounted) {
           onRefresh?.call(mi);
         }
@@ -258,6 +258,12 @@ Future<MediaNavigationResult> navigateToMediaItem(
     default:
       return navigateToMediaItemDetails(context, mi, isOffline: isOffline, onRefresh: onRefresh);
   }
+}
+
+Future<bool?> _playCard(BuildContext context, MediaItem item, {required bool isOffline}) {
+  final title = isOffline ? null : mergedTitleFor(context, item.globalKey);
+  if (title == null) return navigateToVideoPlayer(context, metadata: item, isOffline: isOffline);
+  return navigateToChosenCopy(context, title);
 }
 
 Future<MediaNavigationResult> navigateToMediaItemDetails(

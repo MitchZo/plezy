@@ -477,6 +477,8 @@ class VideoPlayerScreen extends StatefulWidget {
   /// state (see [LiveTvSessionArgs]).
   final LiveTvSessionArgs? live;
 
+  final List<MediaItem> alternateCopies;
+
   bool get isLive => live != null;
 
   const VideoPlayerScreen({
@@ -497,6 +499,7 @@ class VideoPlayerScreen extends StatefulWidget {
     this.strictMediaSelection = false,
     this.isLaunchCurrent,
     this.launchObserver,
+    this.alternateCopies = const [],
   });
 
   @override
@@ -531,6 +534,7 @@ class VideoPlayerScreenState extends State<VideoPlayerScreen>
   /// with only a snackbar behind it.
   String? _playbackFailureMessage;
   VoidCallback? _playbackFailureRetry;
+  late List<MediaItem> _untriedCopies = widget.alternateCopies;
 
   /// The open the screen last dispatched (initial start or in-place reload)
   /// and the last one that reached a first frame. Retry re-runs the former;
@@ -3047,7 +3051,11 @@ class VideoPlayerScreenState extends State<VideoPlayerScreen>
           builder: (sheetContext) {
             final playbackFailure = _playbackFailureMessage;
             if (playbackFailure != null) {
-              return _buildPlaybackFailure(playbackFailure, onRetry: _playbackFailureRetry!);
+              return _buildPlaybackFailure(
+                playbackFailure,
+                onRetry: _playbackFailureRetry!,
+                untriedCopies: _untriedCopies,
+              );
             }
             if (_isPlayerInitialized && player != null) return _buildVideoPlayer(sheetContext);
             final initializationError = _playerInitializationError;

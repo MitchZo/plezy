@@ -10,6 +10,7 @@ import 'package:plezy/media/media_library.dart';
 import 'package:plezy/media/media_server_client.dart';
 import 'package:plezy/media/server_capabilities.dart';
 import 'package:plezy/media/library_change_event.dart';
+import 'package:plezy/media/merged_item.dart';
 import 'package:plezy/providers/discover_provider.dart';
 import 'package:plezy/providers/hidden_libraries_provider.dart';
 import 'package:plezy/providers/libraries_provider.dart';
@@ -78,6 +79,7 @@ class _FakeAggregationService extends DataAggregationService {
   Set<String> onDeckFailedServerIds = const {};
   Set<String> hubFailedServerIds = const {};
   List<MediaItem> Function() onDeckResult = () => const [];
+  List<MergedItem> Function()? onDeckTitlesResult;
   List<MediaHub> Function() hubsResult = () => const [];
   Future<void>? onDeckGate;
   Future<void>? hubGate;
@@ -96,10 +98,14 @@ class _FakeAggregationService extends DataAggregationService {
     if (started != null && !started.isCompleted) started.complete();
     final gate = onDeckGate;
     if (gate != null) await gate;
-    final items = onDeckResult();
+    final titles =
+        onDeckTitlesResult?.call() ?? [for (final item in onDeckResult()) MergedItem(MediaCopy(item, reachable: true))];
     return (
-      items: limit != null && items.length > limit ? items.sublist(0, limit) : items,
-      observedItems: [for (final item in items) (item: item, clientScope: null)],
+      titles: limit != null && titles.length > limit ? titles.sublist(0, limit) : titles,
+      observedItems: [
+        for (final title in titles)
+          for (final copy in title.copies) (item: copy.item, clientScope: null),
+      ],
       succeededServerIds: onDeckSucceededServerIds ?? serverIds ?? const {'server_1'},
       cancelledServerIds: onDeckCancelledServerIds,
       failedServerIds: onDeckFailedServerIds,
@@ -1404,6 +1410,66 @@ void main() {
       scoped.dispose();
       await settle();
       expect(aggregation.hubCalls, 1);
+    });
+  });
+
+  group('merged Continue Watching on Apple TV', () {
+    setUp(() => TvDetectionService.debugSetAppleTVOverride(true));
+    tearDown(() => TvDetectionService.debugSetAppleTVOverride(null));
+
+    MergedItem title(MediaItem preferred, List<MediaItem> others) => MergedItem(
+      MediaCopy(preferred, reachable: true),
+      others: [for (final other in others) MediaCopy(other, reachable: true)],
+    );
+
+    MediaItem episode(String id, String serverId, int viewOffsetMs) =>
+        _item(id, serverId: serverId).copyWith(durationMs: 100000, viewOffsetMs: viewOffsetMs, viewCount: 0);
+
+    test('a card hands every copy of its title to the play path, found by any copy', () async {
+      final own = episode('ep-own', 'server_1', 10000);
+      final friend = episode('ep-friend', 'server_2', 20000);
+      aggregation.onDeckTitlesResult = () => [
+        title(own, [friend]),
+      ];
+      await provider.load();
+
+      final byCard = provider.continueWatchingTitle(provider.onDeck.single.globalKey);
+      expect([for (final copy in byCard!.copies) copy.item.globalKey], [own.globalKey, friend.globalKey]);
+      expect(provider.continueWatchingTitle(friend.globalKey), same(byCard));
+      expect(provider.continueWatchingTitle('server_3:ep-own'), isNull);
+    });
+
+    test('progress on a copy other than the card updates the merged card', () async {
+      final own = episode('ep-own', 'server_1', 10000);
+      final friend = episode('ep-friend', 'server_2', 20000);
+      aggregation.onDeckTitlesResult = () => [
+        title(own, [friend]),
+      ];
+      await provider.load();
+      await pumpEventQueue();
+      expect(provider.onDeck.single.viewOffsetMs, 20000);
+
+      WatchStateNotifier().notifyProgress(item: friend, viewOffset: 50000, duration: 100000);
+      await pumpEventQueue();
+
+      expect(provider.onDeck.single.globalKey, own.globalKey);
+      expect(provider.onDeck.single.viewOffsetMs, 50000);
+    });
+
+    test('a copy other than the card finishing drops the merged card', () async {
+      final own = episode('ep-own', 'server_1', 10000);
+      final friend = episode('ep-friend', 'server_2', 20000);
+      aggregation.onDeckTitlesResult = () => [
+        title(own, [friend]),
+      ];
+      await provider.load();
+      await pumpEventQueue();
+      aggregation.onDeckGate = Completer<void>().future;
+
+      WatchStateNotifier().notifyWatched(item: friend);
+      await pumpEventQueue();
+
+      expect(provider.onDeck, isEmpty);
     });
   });
 

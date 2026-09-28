@@ -189,6 +189,25 @@ extension _VideoPlayerErrorMethods on VideoPlayerScreenState {
     unawaited(_reopenAfterFailure(request));
   }
 
+  void _playUntriedCopy(MediaItem copy) {
+    _untriedCopies = [
+      for (final other in _untriedCopies)
+        if (other.globalKey != copy.globalKey) other,
+    ];
+    unawaited(
+      _reopenAfterFailure(
+        _PlaybackOpenRequest(
+          metadata: copy,
+          mediaIndex: 0,
+          mediaSourceId: null,
+          qualityPreset: _selectedQualityPreset,
+          audioStreamId: null,
+          resumePosition: null,
+        ),
+      ),
+    );
+  }
+
   Future<void> _reopenAfterFailure(_PlaybackOpenRequest request) async {
     final outcome = await _reloadMediaInPlace(
       metadata: request.metadata,
