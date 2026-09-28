@@ -112,6 +112,21 @@ void main() {
       expect(ids, unorderedEquals(['g', 'pg', 'tv-y', 'tv-y7', 'tv-g', 'tv-pg']));
     });
 
+    test('reads country-prefixed and loosely spelled ratings the same way the cap does', () {
+      final catalogue = _owned([
+        _item('gb-pg', contentRating: 'gb/PG'),
+        _item('spaced', kind: MediaKind.show, contentRating: 'TV PG'),
+        _item('lower', contentRating: 'g'),
+        _item('us-g', contentRating: 'us/G'),
+        _item('tv-y', kind: MediaKind.show, contentRating: 'tv-y'),
+        _item('gb-15', contentRating: 'gb/15'),
+      ]);
+
+      final ids = _ids(_compose(catalogue, now: DateTime(2026, 3, 10, 17)), 'Family Movie Night');
+
+      expect(ids, unorderedEquals(['gb-pg', 'spaced', 'lower', 'us-g', 'tv-y']));
+    });
+
     test('puts unwatched titles first', () {
       final catalogue = [
         ..._many(5, 'watched-movie', (id) => _item(id, contentRating: 'PG', viewCount: 2)),

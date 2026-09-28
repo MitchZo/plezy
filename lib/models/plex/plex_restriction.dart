@@ -16,10 +16,14 @@ enum PlexRestrictionProfile {
 }
 
 enum PlexRestrictionLevel {
-  youngerKid,
-  olderKid,
-  teen,
-  none;
+  youngerKid({'G', 'TV-Y', 'TV-G'}),
+  olderKid({'PG', 'TV-Y7', 'TV-PG'}),
+  teen({'PG-13', 'TV-14'}),
+  none(null);
+
+  const PlexRestrictionLevel(this._addedRatings);
+
+  final Set<String>? _addedRatings;
 
   static PlexRestrictionLevel resolve({required bool restricted, required PlexRestrictionProfile? profile}) {
     if (!restricted) return PlexRestrictionLevel.none;
@@ -30,21 +34,35 @@ enum PlexRestrictionLevel {
       PlexRestrictionProfile.teen => PlexRestrictionLevel.teen,
     };
   }
+
+  Set<String>? get allowedRatings =>
+      _addedRatings == null ? null : {for (final level in values.take(index + 1)) ...?level._addedRatings};
+
+  bool admits(String? contentRating) => allowedRatings?.contains(_canonicalRating(contentRating)) ?? true;
 }
 
-const _ratingRungs = <(PlexRestrictionProfile, Set<String>)>[
-  (PlexRestrictionProfile.teen, {'PG-13', 'TV-14'}),
-  (PlexRestrictionProfile.olderKid, {'PG', 'TV-Y7', 'TV-PG'}),
-  (PlexRestrictionProfile.littleKid, {'G', 'TV-Y', 'TV-G'}),
-];
+final _countryPrefix = RegExp(r'^[a-z]{2,3}/', caseSensitive: false);
+final _nonAlphanumeric = RegExp('[^A-Z0-9]');
+
+String _ratingSkeleton(String raw) =>
+    raw.trim().replaceFirst(_countryPrefix, '').toUpperCase().replaceAll(_nonAlphanumeric, '');
+
+final Map<String, String> _canonicalRatings = {
+  for (final level in PlexRestrictionLevel.values)
+    for (final rating in level._addedRatings ?? const <String>{}) _ratingSkeleton(rating): rating,
+};
+
+String? _canonicalRating(String? raw) => raw == null ? null : _canonicalRatings[_ratingSkeleton(raw)];
 
 PlexRestrictionProfile? restrictionProfileFromContentRatingFilters(Iterable<String> filters) {
   final allowed = {
     for (final filter in filters)
-      for (final rating in (Uri.splitQueryString(filter)['contentRating'] ?? '').split(','))
-        rating.trim().toUpperCase(),
+      for (final rating in (Uri.splitQueryString(filter)['contentRating'] ?? '').split(',')) _canonicalRating(rating),
   };
-  return _ratingRungs.where((rung) => rung.$2.any(allowed.contains)).firstOrNull?.$1;
+  return PlexRestrictionProfile.values.reversed.where((profile) {
+    final rung = PlexRestrictionLevel.resolve(restricted: true, profile: profile)._addedRatings ?? const <String>{};
+    return rung.any(allowed.contains);
+  }).firstOrNull;
 }
 
 Map<int, PlexRestrictionProfile> restrictionProfilesFromUsersXml(String xml) => {

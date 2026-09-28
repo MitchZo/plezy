@@ -16,17 +16,15 @@ mixin _PlexPlayQueueMethods on _PlexClientInternals {
     final metadata = container['Metadata'];
     List<MediaItem>? items;
     if (metadata is List) {
-      items = [
+      items = _admitted([
         for (final entry in metadata)
           if (entry is Map<String, dynamic>)
-            PlexMappers.mediaItem(
-              _createTaggedMetadataWithLibrary(
-                entry,
-                librarySectionID: containerSectionID,
-                librarySectionTitle: containerSectionTitle,
-              ),
+            _createTaggedMetadataWithLibrary(
+              entry,
+              librarySectionID: containerSectionID,
+              librarySectionTitle: containerSectionTitle,
             ),
-      ];
+      ], reach: CapReach.opened);
     }
     final playQueueID = flexibleInt(container['playQueueID']);
     final playQueueVersion = flexibleInt(container['playQueueVersion']);

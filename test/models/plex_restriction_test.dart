@@ -76,6 +76,8 @@ void main() {
       (['contentRating=G%2CPG%2CPG-13'], PlexRestrictionProfile.teen),
       (['contentRating=G', 'contentRating=TV-14'], PlexRestrictionProfile.teen),
       (['contentRating=g%2C%20pg'], PlexRestrictionProfile.olderKid),
+      (['contentRating=us%2FG%2Cus%2FPG-13'], PlexRestrictionProfile.teen),
+      (['contentRating=TV%20Y'], PlexRestrictionProfile.littleKid),
       (['contentRating=G%2CPG&label!=Adult'], PlexRestrictionProfile.olderKid),
       (['contentRating!=R%2CNC-17'], null),
       (['contentRating!=PG-13%2CR', 'contentRating!=TV-14%2CTV-MA'], null),
@@ -88,6 +90,67 @@ void main() {
         expect(restrictionProfileFromContentRatingFilters(filters), expected);
       });
     }
+  });
+
+  group('PlexRestrictionLevel.admits', () {
+    const ladder = ['G', 'TV-Y', 'TV-G', 'PG', 'TV-Y7', 'TV-PG', 'PG-13', 'TV-14', 'R', 'TV-MA', 'NC-17'];
+    for (final (level, allowed) in [
+      (PlexRestrictionLevel.youngerKid, {'G', 'TV-Y', 'TV-G'}),
+      (PlexRestrictionLevel.olderKid, {'G', 'TV-Y', 'TV-G', 'PG', 'TV-Y7', 'TV-PG'}),
+      (PlexRestrictionLevel.teen, {'G', 'TV-Y', 'TV-G', 'PG', 'TV-Y7', 'TV-PG', 'PG-13', 'TV-14'}),
+    ]) {
+      test('$level admits exactly $allowed', () {
+        expect(
+          {for (final rating in ladder) rating: level.admits(rating)},
+          {for (final rating in ladder) rating: allowed.contains(rating)},
+        );
+        expect(level.allowedRatings, allowed);
+      });
+    }
+
+    for (final (raw, level, admitted) in [
+      ('gb/PG', PlexRestrictionLevel.olderKid, true),
+      ('gb/PG', PlexRestrictionLevel.youngerKid, false),
+      ('us/PG-13', PlexRestrictionLevel.teen, true),
+      ('us/PG-13', PlexRestrictionLevel.olderKid, false),
+      ('TV-PG', PlexRestrictionLevel.olderKid, true),
+      ('TV-PG', PlexRestrictionLevel.youngerKid, false),
+      ('tv-pg', PlexRestrictionLevel.olderKid, true),
+      ('TV PG', PlexRestrictionLevel.olderKid, true),
+      (' TV-Y7 ', PlexRestrictionLevel.olderKid, true),
+      ('pg13', PlexRestrictionLevel.teen, true),
+      ('us/tv-g', PlexRestrictionLevel.youngerKid, true),
+      ('gb/15', PlexRestrictionLevel.teen, false),
+      ('NR', PlexRestrictionLevel.teen, false),
+      ('Not Rated', PlexRestrictionLevel.teen, false),
+    ]) {
+      test('"$raw" at $level is ${admitted ? 'admitted' : 'refused'}', () {
+        expect(level.admits(raw), admitted);
+      });
+    }
+
+    for (final level in [PlexRestrictionLevel.youngerKid, PlexRestrictionLevel.olderKid, PlexRestrictionLevel.teen]) {
+      test('$level refuses an unrated item', () {
+        expect(level.admits(null), isFalse);
+        expect(level.admits(''), isFalse);
+        expect(level.admits('  '), isFalse);
+      });
+    }
+
+    test('an adult profile carries no cap and admits everything, rated or not', () {
+      expect(PlexRestrictionLevel.none.allowedRatings, isNull);
+      for (final rating in [...ladder, 'gb/18', 'NR', '', null]) {
+        expect(PlexRestrictionLevel.none.admits(rating), isTrue, reason: '$rating');
+      }
+    });
+
+    test('Footloose (PG-13) is hidden below teen, Seinfeld (TV-PG) only at younger kid', () {
+      expect(PlexRestrictionLevel.youngerKid.admits('PG-13'), isFalse);
+      expect(PlexRestrictionLevel.olderKid.admits('PG-13'), isFalse);
+      expect(PlexRestrictionLevel.teen.admits('PG-13'), isTrue);
+      expect(PlexRestrictionLevel.youngerKid.admits('TV-PG'), isFalse);
+      expect(PlexRestrictionLevel.olderKid.admits('TV-PG'), isTrue);
+    });
   });
 
   group('restrictionProfilesFromUsersXml', () {

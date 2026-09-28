@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart';
 import '../connection/connection.dart';
 import '../connection/connection_registry.dart';
 import '../exceptions/media_server_exceptions.dart';
+import '../models/plex/plex_restriction.dart';
 import '../providers/multi_server_provider.dart';
 import '../services/multi_server_manager.dart';
 import '../services/plex_auth_service.dart';
@@ -170,6 +171,7 @@ class ActiveProfileBinder {
     // addListener keeps the binder's own listener from reacting to this
     // notification — the microtask stays the single initial-rebind entry.
     activeProfile.markBindingStarted();
+    serverManager.readRestrictionLevel = () => activeProfile.active?.plexRestrictionLevel ?? PlexRestrictionLevel.none;
     activeProfile.addListener(_onActiveProfileChanged);
     // Callers invoke start() from async contexts after the offline decision
     // has been made (SetupScreen, MainScreen post-frame, AuthScreen). The
