@@ -846,6 +846,222 @@ void main() {
     });
   });
 
+  group('borrowed servers for restricted Plex Home profiles', () {
+    const kidUuid = 'kid-uuid';
+    const adultUuid = 'adult-uuid';
+    late _ControlledConnectManager controlled;
+    late List<Map<String, dynamic>> kidListing;
+    late List<Map<String, dynamic>> parentListing;
+    late List<String> resourceTokens;
+
+    Map<String, dynamic> friendServer(String id) =>
+        _serverJson(clientIdentifier: id, accessToken: 'admin-$id-token', owned: false, local: false);
+
+    http.Response jsonResponse(Object body, int status) =>
+        http.Response(jsonEncode(body), status, headers: {'content-type': 'application/json'});
+
+    PlexHomeUser homeUser(int id, String uuid, {required bool restricted}) => PlexHomeUser(
+      id: id,
+      uuid: uuid,
+      title: uuid,
+      thumb: '',
+      hasPassword: false,
+      restricted: restricted,
+      restrictionProfile: restricted ? PlexRestrictionProfile.littleKid : null,
+      updatedAt: null,
+      admin: false,
+      guest: false,
+      protected: false,
+    );
+
+    String? tokenOf(String serverId) => (manager.getClient(ServerId(serverId)) as PlexClient?)?.config.token;
+
+    Future<({Profile kid, Profile adult})> setUpHome() async {
+      PackageInfo.setMockInitialValues(
+        appName: 'Plezy',
+        packageName: 'com.example.plezy',
+        version: '1.0.0',
+        buildNumber: '1',
+        buildSignature: '',
+      );
+      DeviceIdentityService.debugOverride(const DeviceIdentity(platform: 'Test'));
+      addTearDown(() => DeviceIdentityService.debugOverride(null));
+      PlexApiCache.initialize(db);
+      binder.dispose();
+      multiServerProvider.dispose();
+      controlled = _ControlledConnectManager()..reachable = true;
+      manager = controlled;
+      multiServerProvider = testMultiServerProvider(manager);
+
+      kidListing = [_serverJson(clientIdentifier: 'srv-home', accessToken: 'kid-token')];
+      parentListing = [
+        _serverJson(clientIdentifier: 'srv-home', accessToken: 'admin-home-token'),
+        friendServer('srv-friend'),
+      ];
+      resourceTokens = [];
+      final listings = {
+        'kid-token': () => kidListing,
+        'adult-token': () => [_serverJson(clientIdentifier: 'srv-home', accessToken: 'adult-home-token')],
+        'account-token': () => parentListing,
+      };
+      binder = ActiveProfileBinder(
+        activeProfile: activeProfile,
+        connections: connections,
+        profileConnections: profileConnections,
+        serverManager: manager,
+        multiServerProvider: multiServerProvider,
+        pinPrompt: (_, {String? errorMessage}) async => null,
+        shouldDeferInitialBind: (_) async => false,
+        plexAuth: PlexAuthService.forTesting(
+          http: MediaServerHttpClient(
+            client: MockClient((request) async {
+              final path = request.url.path;
+              if (path.endsWith('/home/users/$kidUuid/switch')) return jsonResponse({'authToken': 'kid-token'}, 201);
+              if (path.endsWith('/home/users/$adultUuid/switch')) {
+                return jsonResponse({'authToken': 'adult-token'}, 201);
+              }
+              if (path.endsWith('/resources')) {
+                final token = request.headers['X-Plex-Token']!;
+                resourceTokens.add(token);
+                final listing = listings[token];
+                return listing == null ? jsonResponse({'errors': []}, 401) : jsonResponse(listing(), 200);
+              }
+              fail('Unexpected request: ${request.method} ${request.url}');
+            }),
+          ),
+        ),
+      );
+
+      final account = PlexAccountConnection(
+        id: 'plex.account',
+        accountToken: 'account-token',
+        clientIdentifier: 'client-id',
+        accountLabel: 'Owner',
+        servers: [_server(clientIdentifier: 'srv-home', accessToken: 'kid-token')],
+        createdAt: DateTime(2026, 1, 1),
+      );
+      await connections.upsert(account);
+      final kidUser = homeUser(2, kidUuid, restricted: true);
+      final adultUser = homeUser(3, adultUuid, restricted: false);
+      fetchedHomeUsers = [kidUser, adultUser];
+      await storage.savePlexHomeUsersCache(account.id, [kidUser.toJson(), adultUser.toJson()]);
+      final kidId = plexHomeProfileId(accountConnectionId: account.id, homeUserUuid: kidUuid);
+      final adultId = plexHomeProfileId(accountConnectionId: account.id, homeUserUuid: adultUuid);
+      for (final (profileId, uuid, token) in [(kidId, kidUuid, 'kid-token'), (adultId, adultUuid, 'adult-token')]) {
+        await profileConnections.upsert(
+          ProfileConnection(
+            profileId: profileId,
+            connectionId: account.id,
+            userToken: token,
+            userIdentifier: uuid,
+            tokenAcquiredAt: DateTime(2026, 1, 1),
+          ),
+        );
+      }
+      await storage.setActiveProfileId(kidId);
+      await activeProfile.initialize();
+      Profile byId(String id) => activeProfile.profiles.firstWhere((profile) => profile.id == id);
+      return (kid: byId(kidId), adult: byId(adultId));
+    }
+
+    Future<void> activateAndBind(Profile profile) async {
+      expect(await activeProfile.activate(profile), isTrue);
+      await binder.rebindActive();
+      expect(activeProfile.lastBindingSucceeded, isTrue);
+    }
+
+    test('a restricted profile reaches a server shared only with the parent, with the parent token, capped', () async {
+      final home = await setUpHome();
+      expect(home.kid.plexRestrictionLevel, PlexRestrictionLevel.youngerKid);
+
+      binder.start();
+      expect(await activeProfile.awaitBindingSettle(), isTrue);
+
+      expect(multiServerProvider.onlineServerIds, unorderedEquals(['srv-home', 'srv-friend']));
+      expect(tokenOf('srv-home'), 'kid-token');
+      expect(tokenOf('srv-friend'), 'admin-srv-friend-token');
+      expect(manager.isBorrowedServer(ServerId('srv-friend')), isTrue);
+      expect(manager.isBorrowedServer(ServerId('srv-home')), isFalse);
+      final friendClient = manager.getClient(ServerId('srv-friend'))! as PlexClient;
+      expect(friendClient.readRestrictionLevel(), PlexRestrictionLevel.youngerKid);
+      final stored = await connections.getPlexAccount('plex.account');
+      expect(stored!.servers.map((server) => server.clientIdentifier), ['srv-home']);
+    });
+
+    test('servers her own token reaches stay on her token when the parent lists them too', () async {
+      await setUpHome();
+      kidListing = [
+        _serverJson(clientIdentifier: 'srv-home', accessToken: 'kid-token'),
+        _serverJson(clientIdentifier: 'srv-shared', accessToken: 'kid-shared-token', owned: false, local: false),
+      ];
+      parentListing = [
+        _serverJson(clientIdentifier: 'srv-home', accessToken: 'admin-home-token'),
+        friendServer('srv-shared'),
+        friendServer('srv-friend'),
+      ];
+
+      await binder.rebindActive();
+
+      expect(multiServerProvider.onlineServerIds, unorderedEquals(['srv-home', 'srv-shared', 'srv-friend']));
+      expect(tokenOf('srv-home'), 'kid-token');
+      expect(tokenOf('srv-shared'), 'kid-shared-token');
+      expect(tokenOf('srv-friend'), 'admin-srv-friend-token');
+      expect(manager.isBorrowedServer(ServerId('srv-home')), isFalse);
+      expect(manager.isBorrowedServer(ServerId('srv-shared')), isFalse);
+      expect(manager.isBorrowedServer(ServerId('srv-friend')), isTrue);
+    });
+
+    test('an adult Home profile gains no attachments and never reads the parent listing', () async {
+      final home = await setUpHome();
+
+      await activateAndBind(home.adult);
+
+      expect(multiServerProvider.onlineServerIds, ['srv-home']);
+      expect(manager.registeredServerIds, ['srv-home']);
+      expect(tokenOf('srv-home'), 'adult-home-token');
+      expect(manager.isBorrowedServer(ServerId('srv-home')), isFalse);
+      expect(resourceTokens, isNot(contains('account-token')));
+    });
+
+    test('the attachment follows the parent listing on each activation', () async {
+      final home = await setUpHome();
+      await binder.rebindActive();
+      expect(multiServerProvider.onlineServerIds, unorderedEquals(['srv-home', 'srv-friend']));
+
+      await activateAndBind(home.adult);
+      expect(manager.registeredServerIds, ['srv-home']);
+      expect(manager.isBorrowedServer(ServerId('srv-friend')), isFalse);
+
+      parentListing = [
+        _serverJson(clientIdentifier: 'srv-home', accessToken: 'admin-home-token'),
+        friendServer('srv-new'),
+      ];
+      await activateAndBind(home.kid);
+
+      expect(multiServerProvider.onlineServerIds, unorderedEquals(['srv-home', 'srv-new']));
+      expect(manager.registeredServerIds, unorderedEquals(['srv-home', 'srv-new']));
+      expect(manager.isBorrowedServer(ServerId('srv-friend')), isFalse);
+      expect(manager.isBorrowedServer(ServerId('srv-new')), isTrue);
+      expect(tokenOf('srv-new'), 'admin-srv-new-token');
+    });
+
+    test('a server a friend later shares with her directly moves onto her own token', () async {
+      await setUpHome();
+      await binder.rebindActive();
+      expect(manager.isBorrowedServer(ServerId('srv-friend')), isTrue);
+
+      kidListing = [
+        ...kidListing,
+        _serverJson(clientIdentifier: 'srv-friend', accessToken: 'kid-friend-token', owned: false, local: false),
+      ];
+      await binder.rebindActive();
+
+      expect(multiServerProvider.onlineServerIds, unorderedEquals(['srv-home', 'srv-friend']));
+      expect(tokenOf('srv-friend'), 'kid-friend-token');
+      expect(manager.isBorrowedServer(ServerId('srv-friend')), isFalse);
+    });
+  });
+
   test('local cached Plex token remints when resources returns zero servers', () async {
     binder.dispose();
     multiServerProvider.dispose();
@@ -1529,7 +1745,17 @@ class _ControlledConnectManager extends MultiServerManager {
                 serverId: serverId,
                 profileScopeId: profileScopeId,
                 serverName: serverName,
-                httpClient: MockClient((_) async => http.Response('{}', 200)),
+                httpClient: MockClient(
+                  (request) async => request.url.path == '/'
+                      ? http.Response(
+                          jsonEncode({
+                            'MediaContainer': {'machineIdentifier': serverId},
+                          }),
+                          200,
+                          headers: {'content-type': 'application/json'},
+                        )
+                      : http.Response('{}', 200),
+                ),
               );
             },
       );
