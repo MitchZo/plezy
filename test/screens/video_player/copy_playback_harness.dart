@@ -80,6 +80,7 @@ Future<void> runCopyPlayback(
   required AppDatabase db,
   required List<CopyClient> clients,
   required Set<String> failingUrls,
+  String? failureCause,
   required void Function(BuildContext context) launch,
   required Future<void> Function(CopyPlayback playback) body,
 }) async {
@@ -93,6 +94,8 @@ Future<void> runCopyPlayback(
     MethodChannel('window_manager'),
     MethodChannel('com.edde746.os_media_controls/methods'),
     MethodChannel('com.edde746.os_media_controls/events'),
+    MethodChannel('com.plezy/window_utils'),
+    MethodChannel('com.plezy/pip'),
   ];
   for (final channel in silentChannels) {
     messenger.setMockMethodCallHandler(channel, (call) async => call.method.startsWith('is') ? false : null);
@@ -131,7 +134,12 @@ Future<void> runCopyPlayback(
       final player = tester.state<VideoPlayerScreenState>(find.byType(VideoPlayerScreen)).player! as PlayerBase;
       player.handlePlayerEvent('start-file', {'sourceId': sourceId});
       if (failingUrls.contains(url)) {
-        player.handlePlayerEvent('end-file', {'sourceId': sourceId, 'reason': 4, 'message': 'Failed to open $url'});
+        player.handlePlayerEvent('end-file', {
+          'sourceId': sourceId,
+          'reason': 4,
+          'message': 'Failed to open $url',
+          'cause': ?failureCause,
+        });
       } else {
         player.handlePlayerEvent('file-loaded', {'sourceId': sourceId});
         player.handlePlayerEvent('playback-restart', {'sourceId': sourceId, 'positionSeconds': 0.0});
