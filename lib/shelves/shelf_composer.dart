@@ -82,7 +82,11 @@ final List<ShelfRule> shelfRules = [
   ShelfRule(
     title: (_) => 'Family Movie Night',
     hours: (fromHour: 16, untilHour: 19),
-    qualifies: (item, _) => PlexRestrictionLevel.olderKid.admits(item.contentRating),
+    qualifies: (item, _) => PlexRestrictionLevel.olderKid.admitsTitle(
+      contentRating: item.contentRating,
+      year: item.year,
+      genres: item.genres ?? const [],
+    ),
     sort: ShelfSort.shuffleUnwatchedFirst,
     kinds: _moviesAndShows,
     drawsBorrowed: true,

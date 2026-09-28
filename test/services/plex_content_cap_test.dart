@@ -46,6 +46,30 @@ void main() {
       });
     }
 
+    test('a kid level also judges a title by its year and genres', () {
+      const level = PlexRestrictionLevel.olderKid;
+      expect(
+        capAdmits(level, testMediaItem(contentRating: 'PG', year: 1975, genres: ['Adventure']), CapReach.listed),
+        isFalse,
+      );
+      expect(
+        capAdmits(level, testMediaItem(contentRating: 'PG', year: 1993, genres: ['Comedy', 'Drama']), CapReach.opened),
+        isFalse,
+      );
+      expect(
+        capAdmits(
+          level,
+          testMediaItem(kind: MediaKind.show, contentRating: 'TV-PG', genres: ['Thriller']),
+          CapReach.listed,
+        ),
+        isFalse,
+      );
+      expect(
+        capAdmits(level, testMediaItem(contentRating: 'PG', year: 2015, genres: ['Horror', 'Family']), CapReach.listed),
+        isTrue,
+      );
+    });
+
     test('an adult profile admits every kind, rated or not, however it was reached', () {
       for (final kind in MediaKind.values) {
         for (final reach in CapReach.values) {

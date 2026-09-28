@@ -313,7 +313,7 @@ void main() {
 
   group('whole catalogue', () {
     MediaItem everything(String id) =>
-        _item(id, genres: ['Horror'], contentRating: 'PG', rating: 9, userRating: 9, released: '2026-09-01');
+        _item(id, genres: ['Horror', 'Family'], contentRating: 'PG', rating: 9, userRating: 9, released: '2026-09-01');
     final spookyEvening = DateTime(2026, 10, 15, 17);
 
     test('borrowed items are excluded from Liked and Critically Acclaimed and included everywhere else', () {

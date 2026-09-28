@@ -6,11 +6,11 @@ import '../models/plex/plex_restriction.dart';
 enum CapReach { listed, opened }
 
 bool capAdmits(PlexRestrictionLevel level, MediaItem item, CapReach reach) => switch (item.kind) {
-  MediaKind.movie ||
-  MediaKind.show ||
-  MediaKind.episode ||
-  MediaKind.clip ||
-  MediaKind.unknown => level.admits(item.contentRating),
+  MediaKind.movie || MediaKind.show || MediaKind.episode || MediaKind.clip || MediaKind.unknown => level.admitsTitle(
+    contentRating: item.contentRating,
+    year: item.year,
+    genres: item.genres ?? const [],
+  ),
   MediaKind.season => reach == CapReach.opened || level == PlexRestrictionLevel.none,
   MediaKind.artist ||
   MediaKind.album ||

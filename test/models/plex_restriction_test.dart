@@ -172,4 +172,51 @@ void main() {
       });
     });
   });
+
+  group('admitsTitle at the kid levels', () {
+    const kids = [PlexRestrictionLevel.youngerKid, PlexRestrictionLevel.olderKid];
+
+    test('a PG title released before 1984 is refused, one from 1984 on is admitted at older kid', () {
+      expect(PlexRestrictionLevel.olderKid.admitsTitle(contentRating: 'PG', year: 1975), isFalse, reason: 'Jaws');
+      expect(
+        PlexRestrictionLevel.olderKid.admitsTitle(contentRating: 'PG', year: 1954),
+        isFalse,
+        reason: 'Rear Window',
+      );
+      expect(PlexRestrictionLevel.olderKid.admitsTitle(contentRating: 'PG', year: 1984), isTrue);
+      expect(PlexRestrictionLevel.olderKid.admitsTitle(contentRating: 'PG', year: 2015), isTrue);
+      expect(PlexRestrictionLevel.olderKid.admitsTitle(contentRating: 'PG'), isTrue, reason: 'no year, no rule');
+      expect(PlexRestrictionLevel.olderKid.admitsTitle(contentRating: 'G', year: 1964), isTrue, reason: 'Mary Poppins');
+    });
+
+    test('horror, thriller and drama are refused unless the title is also family, animation or children', () {
+      for (final level in kids) {
+        final rating = level == PlexRestrictionLevel.youngerKid ? 'G' : 'PG';
+        expect(
+          level.admitsTitle(contentRating: rating, year: 2000, genres: ['Thriller']),
+          isFalse,
+          reason: '$level',
+        );
+        expect(level.admitsTitle(contentRating: rating, year: 2000, genres: ['Comedy', 'Drama']), isFalse);
+        expect(level.admitsTitle(contentRating: rating, year: 2000, genres: ['horror ']), isFalse);
+        expect(
+          level.admitsTitle(contentRating: rating, year: 2015, genres: ['Horror', 'Family']),
+          isTrue,
+          reason: 'Goosebumps',
+        );
+        expect(level.admitsTitle(contentRating: rating, year: 2000, genres: ['Drama', 'Animation']), isTrue);
+        expect(level.admitsTitle(contentRating: rating, year: 2000, genres: ['Comedy']), isTrue);
+      }
+    });
+
+    test('the extra rules do not touch teen or adult profiles, and never rescue a refused rating', () {
+      expect(PlexRestrictionLevel.teen.admitsTitle(contentRating: 'PG', year: 1975, genres: ['Horror']), isTrue);
+      expect(PlexRestrictionLevel.none.admitsTitle(contentRating: null, year: 1975, genres: ['Horror']), isTrue);
+      expect(
+        PlexRestrictionLevel.olderKid.admitsTitle(contentRating: 'PG-13', year: 2015, genres: ['Family']),
+        isFalse,
+      );
+      expect(PlexRestrictionLevel.olderKid.admitsTitle(contentRating: null, year: 2015, genres: ['Family']), isFalse);
+    });
+  });
 }

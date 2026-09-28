@@ -39,7 +39,19 @@ enum PlexRestrictionLevel {
       _addedRatings == null ? null : {for (final level in values.take(index + 1)) ...?level._addedRatings};
 
   bool admits(String? contentRating) => allowedRatings?.contains(_canonicalRating(contentRating)) ?? true;
+
+  bool admitsTitle({required String? contentRating, int? year, Iterable<String> genres = const []}) {
+    if (!admits(contentRating)) return false;
+    if (index > olderKid.index) return true;
+    if (_canonicalRating(contentRating) == 'PG' && year != null && year < _modernPgYear) return false;
+    final tags = {for (final genre in genres) genre.trim().toLowerCase()};
+    return tags.intersection(_guardedGenres).isEmpty || tags.intersection(_familyGenres).isNotEmpty;
+  }
 }
+
+const _modernPgYear = 1984;
+const _guardedGenres = {'horror', 'thriller', 'drama'};
+const _familyGenres = {'family', 'animation', 'children', 'kids'};
 
 final _countryPrefix = RegExp(r'^[a-z]{2,3}/', caseSensitive: false);
 final _nonAlphanumeric = RegExp('[^A-Z0-9]');
