@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:math';
 
@@ -6,25 +7,37 @@ import 'package:flutter/foundation.dart' show visibleForTesting;
 
 import '../utils/app_logger.dart';
 import 'base_shared_preferences_service.dart';
+import 'keychain_store.dart';
 import 'sensitive_prefs.dart';
 
 /// Encrypts credentials before they are persisted in Drift config/token
 /// columns. The database no longer stores raw server tokens; registries
 /// decrypt at their boundaries and rewrite legacy plaintext values on read.
 ///
-/// Security model: the key is stored in SharedPreferences, so this is
-/// obfuscation-at-rest against casual database inspection/export rather than
-/// OS-backed Keychain/Keystore protection. Anyone with full access to both app
-/// prefs and the database can recover the tokens.
+/// Security model: where [platformKeychain] exists (tvOS) the secret lives in
+/// the Keychain and the stored value is only a reference to it. Elsewhere the
+/// key is stored in SharedPreferences, so this is obfuscation-at-rest against
+/// casual database inspection/export rather than OS-backed Keychain/Keystore
+/// protection. Anyone with full access to both app prefs and the database can
+/// recover those tokens.
 class CredentialVault {
   CredentialVault._();
 
   static const String _keyPref = credentialVaultKeyPref;
   static const String _prefix = 'enc:v1:';
+  static const String _referencePrefix = 'kc:v1:';
   static final AesGcm _algorithm = AesGcm.with256bits();
   static final Map<String, Future<String?>> _decryptionCache = {};
+  static final Map<String, Future<String>> _referenceCache = {};
   static Future<SecretKey>? _secretKey;
   static int _cacheGeneration = 0;
+  static KeychainStore? _keychain = platformKeychain;
+
+  @visibleForTesting
+  static set keychainForTesting(KeychainStore? keychain) {
+    _keychain = keychain;
+    invalidateCache();
+  }
 
   /// Invalidates the memoized key and decrypted credentials after the
   /// underlying preference store is repaired or replaced.
@@ -32,6 +45,7 @@ class CredentialVault {
     _cacheGeneration++;
     _secretKey = null;
     _decryptionCache.clear();
+    _referenceCache.clear();
   }
 
   /// Drops memoized vault state so tests can simulate key loss/divergence.
@@ -40,10 +54,34 @@ class CredentialVault {
     invalidateCache();
   }
 
-  static bool isProtected(String? value) => value != null && value.startsWith(_prefix);
+  static bool isProtected(String? value) =>
+      value != null && value.startsWith(_keychain == null ? _prefix : _referencePrefix);
 
   static Future<String> protect(String value) async {
     if (value.isEmpty || isProtected(value)) return value;
+    final keychain = _keychain;
+    if (keychain == null) return _encrypt(value);
+    final clear = value.startsWith(_prefix) ? await reveal(value) : value;
+    if (clear == null) return value;
+    return _referenceCache.putIfAbsent(clear, () => _storeReference(keychain, clear));
+  }
+
+  static Future<String> _storeReference(KeychainStore keychain, String clear) async {
+    final id = base64UrlEncode(List<int>.generate(16, (_) => Random.secure().nextInt(256))).replaceAll('=', '');
+    final reference = '$_referencePrefix$id';
+    try {
+      await keychain.write(_keychainAccount(reference), clear);
+    } catch (_) {
+      unawaited(_referenceCache.remove(clear));
+      rethrow;
+    }
+    _decryptionCache[reference] = Future.value(clear);
+    return reference;
+  }
+
+  static String _keychainAccount(String reference) => 'credential.${reference.substring(_referencePrefix.length)}';
+
+  static Future<String> _encrypt(String value) async {
     while (true) {
       final generation = _cacheGeneration;
       final key = await _getSecretKey();
@@ -67,12 +105,32 @@ class CredentialVault {
   /// key generation) or a corrupt payload means the credential is *lost*,
   /// never a reason to crash; callers treat null as "re-acquire the token".
   static Future<String?> reveal(String value) async {
-    if (!isProtected(value)) return value;
+    final isReference = value.startsWith(_referencePrefix);
+    if (!isReference && !value.startsWith(_prefix)) return value;
     while (true) {
       final generation = _cacheGeneration;
-      final clear = await _decryptionCache.putIfAbsent(value, () => _decrypt(value, generation));
+      final clear = await _decryptionCache.putIfAbsent(
+        value,
+        () => isReference ? _readReference(value, generation) : _decrypt(value, generation),
+      );
       if (generation == _cacheGeneration) return clear;
     }
+  }
+
+  static Future<String?> _readReference(String reference, int generation) async {
+    try {
+      final clear = await _keychain?.read(_keychainAccount(reference));
+      if (clear != null) {
+        if (generation == _cacheGeneration) _referenceCache.putIfAbsent(clear, () => Future.value(reference));
+        return clear;
+      }
+      appLogger.w('CredentialVault: Keychain credential is missing, treating as lost');
+    } catch (e) {
+      if (generation == _cacheGeneration) {
+        appLogger.w('CredentialVault: failed to read a Keychain credential, treating as lost', error: e);
+      }
+    }
+    return null;
   }
 
   static Future<String?> _decrypt(String value, int generation) async {

@@ -6,6 +6,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../utils/app_logger.dart';
 import '../services/base_shared_preferences_service.dart';
+import '../services/keychain_store.dart';
 
 /// Startup result after reconciling the purgeable tvOS database with its
 /// bounded standard-domain recovery image.
@@ -65,6 +66,7 @@ final class TvosDatabaseRecoveryStore {
     this.preferenceImageByteCeiling = defaultPreferenceImageByteCeiling,
     this.debugCrash,
     this.debugBeforePreferenceWrite,
+    this.keychain,
   });
 
   static const int recoveryFormatVersion = 1;
@@ -75,6 +77,7 @@ final class TvosDatabaseRecoveryStore {
   static const String pendingKey = 'tvos_db_recovery_pending_v1';
   static const String recoveryRequiredKey = 'tvos_db_recovery_required_v1';
   static const String keyPrefix = 'tvos_db_recovery_';
+  static const String keychainIdentityAccount = 'recovery.identity.v1';
 
   static const String _stateInvalidated = 'invalidated';
   static const String _stateCommitted = 'committed';
@@ -84,6 +87,7 @@ final class TvosDatabaseRecoveryStore {
   final int preferenceImageByteCeiling;
   final TvosDatabaseRecoveryDebugCrash? debugCrash;
   final TvosDatabaseRecoveryDebugBeforePreferenceWrite? debugBeforePreferenceWrite;
+  final KeychainStore? keychain;
 
   bool _recoveryDisabled = false;
   bool _manifestCacheNeedsReload = false;
@@ -146,6 +150,19 @@ final class TvosDatabaseRecoveryStore {
 
     final hasAnyRecoveryKey = _preferences.keys.any((key) => key.startsWith(keyPrefix));
     if (!hasAnyRecoveryKey) {
+      final keychainSnapshot = await _readKeychainSnapshot();
+      if (keychainSnapshot != null) {
+        try {
+          return await _restoreCommittedSnapshot(
+            snapshot: keychainSnapshot,
+            restore: restore,
+            readIdentity: readIdentity,
+            readPending: readPending,
+          );
+        } catch (_) {
+          return _markRecoveryRequired();
+        }
+      }
       if (await hasPriorInstallEvidence()) {
         return _markRecoveryRequired();
       }
@@ -221,6 +238,7 @@ final class TvosDatabaseRecoveryStore {
     required TvosDatabaseRecoveryRowsReader readPending,
   }) async {
     if (!isTvos) return mutation();
+    if (group == TvosDatabaseRecoveryGroup.identity) await _invalidateKeychainIdentity();
     if (_recoveryDisabled) return mutation();
 
     await _reloadManifestCacheIfNeeded();
@@ -292,11 +310,12 @@ final class TvosDatabaseRecoveryStore {
     required Map<String, Object?> identityRows,
     required Map<String, Object?> pendingRows,
   }) async {
+    final identityPayload = _encodePayload(identityRows);
+    await _writeKeychainIdentity(identityPayload);
     await _reloadManifestCacheIfNeeded();
     final previous = _readManifestLenient();
     await _invalidateRecoveryImage(previous);
 
-    final identityPayload = _encodePayload(identityRows);
     final pendingPayload = _encodePayload(pendingRows);
     final manifest = _Manifest(
       state: _stateCommitted,
@@ -317,6 +336,7 @@ final class TvosDatabaseRecoveryStore {
   }) async {
     final payloadKey = group == TvosDatabaseRecoveryGroup.identity ? identityKey : pendingKey;
     final payload = _encodePayload(rows);
+    if (group == TvosDatabaseRecoveryGroup.identity) await _writeKeychainIdentity(payload);
     final digest = _digest(payload);
     final manifest = switch (group) {
       TvosDatabaseRecoveryGroup.identity => previous.copyWith(state: _stateCommitted, identityDigest: digest),
@@ -411,6 +431,35 @@ final class TvosDatabaseRecoveryStore {
       return _decodeManifest(_preferences.getString(manifestKey));
     } catch (_) {
       return null;
+    }
+  }
+
+  Future<TvosDatabaseRecoverySnapshot?> _readKeychainSnapshot() async {
+    final keychain = this.keychain;
+    if (keychain == null) return null;
+    try {
+      final raw = await keychain.read(keychainIdentityAccount);
+      final identity = raw == null ? null : _decodePayload(raw, _identityRowKeys);
+      return identity == null ? null : TvosDatabaseRecoverySnapshot(identity: identity, pending: _emptyPendingRows);
+    } catch (error, stackTrace) {
+      appLogger.w('tvOS database recovery could not read its Keychain image', error: error, stackTrace: stackTrace);
+      return null;
+    }
+  }
+
+  Future<void> _invalidateKeychainIdentity() async {
+    try {
+      await keychain?.delete(keychainIdentityAccount);
+    } catch (_) {
+      throw const TvosDatabaseDurabilityException();
+    }
+  }
+
+  Future<void> _writeKeychainIdentity(String identityPayload) async {
+    try {
+      await keychain?.write(keychainIdentityAccount, identityPayload);
+    } catch (error, stackTrace) {
+      appLogger.w('tvOS database recovery could not write its Keychain image', error: error, stackTrace: stackTrace);
     }
   }
 
