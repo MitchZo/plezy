@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show RenderAbstractViewport;
 import 'package:flutter/services.dart';
 import 'package:material_symbols_icons/symbols.dart';
 
@@ -95,6 +96,19 @@ class TvBrowseRailLayout {
 
   static double hubSectionHeightFor({required double scale, required double activeRailHeight}) {
     return hubStripHeightForScale(scale) + activeRailHeight;
+  }
+
+  static double hubScrollOffsetFor({
+    required double sectionTop,
+    required double sectionHeight,
+    required double headerHeight,
+    required double viewportHeight,
+    required double maxScrollExtent,
+    required bool fillHeight,
+  }) {
+    final cardStripCentre = sectionTop + headerHeight + (sectionHeight - headerHeight) / 2;
+    final target = fillHeight ? math.min(cardStripCentre - viewportHeight / 2, sectionTop) : sectionTop;
+    return target.clamp(0.0, maxScrollExtent).toDouble();
   }
 
   static double viewportHeightFor({required int hubCount, required double scale, required double sectionHeight}) {
@@ -435,8 +449,8 @@ class TvBrowseRailState extends State<TvBrowseRail> with TickerProviderStateMixi
   /// only the affected subtrees instead of setState-rebuilding every visible
   /// row (expensive on low-end TVs).
   final _RailFocusModel _focusModel = _RailFocusModel();
-  List<double> _sectionOffsets = const [];
-  double _sectionMaxScrollExtent = 0;
+  List<double> _hubScrollOffsets = const [];
+  bool _fillHeight = false;
   final _selectLongPress = DpadSelectLongPressController();
   bool _hasUserInteracted = false;
   bool _hasUserChangedHub = false;
@@ -468,7 +482,7 @@ class TvBrowseRailState extends State<TvBrowseRail> with TickerProviderStateMixi
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || widget.hubs.isEmpty) return;
       if (selectedInitialItem) _scrollToItem(animate: false);
-      _scrollActiveHubToTop(animate: false);
+      _scrollToActiveHub(animate: false);
       _notifyActiveHubChanged();
       _notifyFocusedItem();
       if (widget.autofocus) _focusNode.requestFocus();
@@ -566,9 +580,9 @@ class TvBrowseRailState extends State<TvBrowseRail> with TickerProviderStateMixi
       if (!mounted) return;
       if (selectedInitialItem || followedFocusedItem || autoAdvancedFromLeading) _scrollToItem(animate: false);
       if (shouldJumpAlignActiveHub) {
-        _scrollActiveHubToTop(animate: false);
+        _scrollToActiveHub(animate: false);
       } else if (shouldAnimateAlignActiveHub) {
-        _scrollActiveHubToTop();
+        _scrollToActiveHub();
       }
       if (!oldWidget.autofocus && widget.autofocus) _focusNode.requestFocus();
       if (activeHubChanged) _notifyActiveHubChanged();
@@ -847,53 +861,52 @@ class TvBrowseRailState extends State<TvBrowseRail> with TickerProviderStateMixi
     _scrollToItemAfterLayout(animate: false);
     // Section offsets are computed at build, so a laid-out list can start the
     // vertical glide in this frame instead of one frame later.
-    if (!_alignActiveHubToTop(animate: true)) _scrollActiveHubToTop();
+    if (!_alignActiveHub(animate: true)) _scrollToActiveHub();
   }
 
-  /// Scrolls the vertical list so the active hub sits at the top, using the
-  /// build-time section offsets. Returns false when the list has no client yet
-  /// or the offsets do not cover [_hubIndex]; callers then fall back to the
-  /// section key path in [_scrollActiveHubToTop].
-  bool _alignActiveHubToTop({required bool animate}) {
-    if (!_verticalController.hasClients || _hubIndex < 0 || _hubIndex >= _sectionOffsets.length) return false;
-    final target = _sectionOffsets[_hubIndex].clamp(0.0, _sectionMaxScrollExtent).toDouble();
+  /// Scrolls the vertical list to the active hub's
+  /// [TvBrowseRailLayout.hubScrollOffsetFor] target, using the build-time
+  /// section geometry. Returns false when the list has no client yet or the
+  /// targets do not cover [_hubIndex]; callers then fall back to the live
+  /// section geometry in [_scrollToActiveHub].
+  bool _alignActiveHub({required bool animate}) {
+    if (!_verticalController.hasClients || _hubIndex < 0 || _hubIndex >= _hubScrollOffsets.length) return false;
+    _glideVerticalTo(_verticalController.position, _hubScrollOffsets[_hubIndex], animate: animate);
+    return true;
+  }
+
+  void _scrollToActiveHub({bool animate = true}) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      if (_alignActiveHub(animate: animate)) return;
+
+      final context = _hubSectionKeys[_hubIndex]?.currentContext;
+      final section = context?.findRenderObject();
+      if (context == null || section is! RenderBox) return;
+      final position = Scrollable.of(context).position;
+      final target = TvBrowseRailLayout.hubScrollOffsetFor(
+        sectionTop: RenderAbstractViewport.of(section).getOffsetToReveal(section, 0).offset,
+        sectionHeight: section.size.height,
+        headerHeight: TvBrowseRailLayout.hubStripHeightForScale(_scale(context)),
+        viewportHeight: position.viewportDimension,
+        maxScrollExtent: position.maxScrollExtent,
+        fillHeight: _fillHeight,
+      );
+      _glideVerticalTo(position, target, animate: animate);
+    });
+  }
+
+  void _glideVerticalTo(ScrollPosition position, double target, {required bool animate}) {
     if (animate) {
       _startVerticalScrollAnimation(
-        () => _verticalController.animateTo(target, duration: _navigationScrollDuration, curve: Curves.easeOutCubic),
+        () => position.animateTo(target, duration: _navigationScrollDuration, curve: Curves.easeOutCubic),
       );
     } else {
       _verticalScrollGeneration++;
       _focusModel.verticalScrollActive = false;
       _verticalScrollSnapshotController.allowSnapshotting = false;
-      _verticalController.jumpTo(target);
+      position.jumpTo(target);
     }
-    return true;
-  }
-
-  void _scrollActiveHubToTop({bool animate = true}) {
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) return;
-      if (_alignActiveHubToTop(animate: animate)) return;
-
-      final key = _hubSectionKeys[_hubIndex];
-      final context = key?.currentContext;
-      if (context == null) return;
-      if (animate) {
-        _startVerticalScrollAnimation(
-          () => Scrollable.ensureVisible(
-            context,
-            alignment: 0,
-            duration: _navigationScrollDuration,
-            curve: Curves.easeOutCubic,
-          ),
-        );
-      } else {
-        _verticalScrollGeneration++;
-        _focusModel.verticalScrollActive = false;
-        _verticalScrollSnapshotController.allowSnapshotting = false;
-        unawaited(Scrollable.ensureVisible(context, alignment: 0, duration: Duration.zero));
-      }
-    });
   }
 
   void _startVerticalScrollAnimation(Future<void> Function() animate) {
@@ -952,7 +965,7 @@ class TvBrowseRailState extends State<TvBrowseRail> with TickerProviderStateMixi
     _rememberFocus(hub);
     _notifyFocusedItem();
     if (hubChanged) _notifyActiveHubChanged();
-    _scrollActiveHubToTop();
+    _scrollToActiveHub();
     _scrollToItemAfterLayout(animate: false);
   }
 
@@ -1185,7 +1198,6 @@ class TvBrowseRailState extends State<TvBrowseRail> with TickerProviderStateMixi
             offsets.add(nextOffset);
             nextOffset += height;
           }
-          _sectionOffsets = offsets;
 
           var viewportSectionHeight = 0.0;
           for (final height in sectionHeights) {
@@ -1204,9 +1216,20 @@ class TvBrowseRailState extends State<TvBrowseRail> with TickerProviderStateMixi
           final bottomPadding = fillHeight
               ? 0.0
               : (viewportHeight - sectionHeights.last).clamp(0.0, double.infinity).toDouble();
-          _sectionMaxScrollExtent = (nextOffset + bottomPadding - viewportHeight)
-              .clamp(0.0, double.infinity)
-              .toDouble();
+          final maxScrollExtent = (nextOffset + bottomPadding - viewportHeight).clamp(0.0, double.infinity).toDouble();
+          final headerHeight = TvBrowseRailLayout.hubStripHeightForScale(scale);
+          _hubScrollOffsets = [
+            for (var i = 0; i < offsets.length; i++)
+              TvBrowseRailLayout.hubScrollOffsetFor(
+                sectionTop: offsets[i],
+                sectionHeight: sectionHeights[i],
+                headerHeight: headerHeight,
+                viewportHeight: viewportHeight,
+                maxScrollExtent: maxScrollExtent,
+                fillHeight: fillHeight,
+              ),
+          ];
+          _fillHeight = fillHeight;
           final totalHeight = railPadding + viewportHeight;
           return Focus(
             focusNode: _focusNode,

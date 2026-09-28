@@ -375,6 +375,64 @@ void main() {
 
       expect(multiHubHeight - singleHubHeight, closeTo(TvBrowseRailLayout.nextHubPeekHeightForScale(scale), 0.001));
     });
+
+    group('hub scroll offset', () {
+      const header = 30.0;
+      const section = 300.0;
+
+      double target(
+        int index, {
+        required int hubCount,
+        required double viewport,
+        double bottomPadding = 0,
+        bool fillHeight = true,
+      }) {
+        final maxExtent = (hubCount * section + bottomPadding - viewport).clamp(0.0, double.infinity).toDouble();
+        return TvBrowseRailLayout.hubScrollOffsetFor(
+          sectionTop: index * section,
+          sectionHeight: section,
+          headerHeight: header,
+          viewportHeight: viewport,
+          maxScrollExtent: maxExtent,
+          fillHeight: fillHeight,
+        );
+      }
+
+      test('the first row docks to the section top', () {
+        expect(target(0, hubCount: 6, viewport: 800), 0);
+      });
+
+      test('a later row centres its card strip in the viewport', () {
+        const cardStripCentre = 2 * section + header + (section - header) / 2;
+        expect(target(2, hubCount: 6, viewport: 800), cardStripCentre - 400);
+      });
+
+      test('the last row clamps to the max extent', () {
+        expect(target(5, hubCount: 6, viewport: 800), 6 * section - 800);
+      });
+
+      test('a list shorter than the viewport clamps to zero', () {
+        expect(target(1, hubCount: 2, viewport: 800), 0);
+      });
+
+      test('a peek rail docks each row to its top', () {
+        const peek = 20.0;
+        const viewport = section + peek;
+        expect(target(1, hubCount: 4, viewport: viewport, bottomPadding: peek, fillHeight: false), section);
+        expect(target(2, hubCount: 4, viewport: viewport, bottomPadding: peek, fillHeight: false), 2 * section);
+
+        const shortSection = 230.0;
+        final shortRow = TvBrowseRailLayout.hubScrollOffsetFor(
+          sectionTop: section,
+          sectionHeight: shortSection,
+          headerHeight: header,
+          viewportHeight: viewport,
+          maxScrollExtent: section,
+          fillHeight: false,
+        );
+        expect(shortRow, section, reason: 'a row shorter than the tallest still docks instead of sliding down');
+      });
+    });
   });
 
   late HubFocusMemory focusMemory;
@@ -800,13 +858,7 @@ void main() {
     expect(headerTop('Row 0'), lessThan(railTop + TvBrowseRailLayout.hubStripHeightForScale(scale)));
     expect(headerTop('Row 1'), lessThan(720), reason: 'rows below the first fill the rest of the height');
 
-    await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
-    await tester.pumpAndSettle();
-    final rowOneTop = headerTop('Row 1');
-    expect(rowOneTop, lessThan(railTop + TvBrowseRailLayout.hubStripHeightForScale(scale)));
-    expect(find.text('Row 0'), findsNothing, reason: 'the rows scroll together, taking the first row off the top');
-
-    for (var i = 0; i < 3; i++) {
+    for (var i = 0; i < 4; i++) {
       await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
       await tester.pumpAndSettle();
     }
@@ -817,6 +869,90 @@ void main() {
       lessThan(TvBrowseRailLayout.hubStripHeightForScale(scale) * 3),
       reason: 'the last row rests at the foot of the page instead of leaving it empty',
     );
+  });
+
+  testWidgets('a full-height rail glides row two to the centre and docks row one back at the top', (tester) async {
+    TvDetectionService.debugSetAppleTVOverride(true);
+    tester.view.devicePixelRatio = 1.0;
+    tester.view.physicalSize = const Size(1280, 720);
+    addTearDown(() {
+      TvDetectionService.debugSetAppleTVOverride(null);
+      tester.view.resetDevicePixelRatio();
+      tester.view.resetPhysicalSize();
+    });
+
+    final serverManager = MultiServerManager();
+    final hubs = [
+      for (var h = 0; h < 5; h++)
+        MediaHub(
+          id: 'row_$h',
+          title: 'Row $h',
+          type: 'movie',
+          items: [
+            for (var i = 0; i < 3; i++)
+              testMediaItem(id: 'movie_${h}_$i', backend: MediaBackend.plex, kind: MediaKind.movie, title: 'Movie $i'),
+          ],
+          size: 3,
+        ),
+    ];
+    await tester.pumpWidget(
+      ChangeNotifierProvider<MultiServerProvider>(
+        create: (_) => testMultiServerProvider(serverManager),
+        child: MaterialApp(
+          theme: monoTheme(dark: true),
+          home: Scaffold(
+            body: SizedBox(
+              width: 1280,
+              height: 720,
+              child: TvBrowseRail(
+                focusMemory: focusMemory,
+                hubs: hubs,
+                autofocus: true,
+                fillHeight: true,
+                iconForHub: (_, _) => Icons.movie_rounded,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final rows = tester.getRect(find.byKey(const ValueKey('tv_browse_rail_vertical')));
+    final scale = TvBrowseRailLayout.scaleForSize(const Size(1280, 720));
+    final header = TvBrowseRailLayout.hubStripHeightForScale(scale);
+    final metrics = TvBrowseRailLayout.metricsForHub(
+      hub: hubs[1],
+      availableWidth: 1280 - TvBrowseRailLayout.horizontalInsetForScale(scale),
+      density: LibraryDensity.defaultValue,
+      episodePosterMode: EpisodePosterMode.seriesPoster,
+      scale: scale,
+      fullCardLayout: SettingsService.instanceOrNull!.read(SettingsService.tvFullCardLayout),
+    );
+    final section = TvBrowseRailLayout.hubSectionHeightFor(scale: scale, activeRailHeight: metrics.height);
+    final centred = section + header + metrics.height / 2 - rows.height / 2;
+    expect(centred, greaterThan(0));
+    expect(centred, lessThan(section), reason: 'centring lowers row two below the docked position');
+
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.arrowDown);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 40));
+    final downMidway = _verticalRailPosition(tester).pixels;
+    expect(downMidway, greaterThan(0));
+    expect(downMidway, lessThan(centred));
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.arrowDown);
+    await tester.pumpAndSettle();
+    expect(_verticalRailPosition(tester).pixels, closeTo(centred, 0.1));
+
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.arrowUp);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 40));
+    final upMidway = _verticalRailPosition(tester).pixels;
+    expect(upMidway, greaterThan(0));
+    expect(upMidway, lessThan(centred));
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.arrowUp);
+    await tester.pumpAndSettle();
+    expect(_verticalRailPosition(tester).pixels, 0);
   });
 
   testWidgets('vertical hub viewport keeps top clipping while switching hubs', (tester) async {
