@@ -12,6 +12,7 @@ import 'package:plezy/services/settings_service.dart';
 import 'package:plezy/theme/mono_theme.dart';
 import 'package:plezy/widgets/cycling_media_backdrop.dart';
 import 'package:plezy/widgets/optimized_media_image.dart' show ClearLogoImage;
+import 'package:plezy/widgets/tv_hero_layout.dart';
 import 'package:plezy/widgets/tv_home_page.dart';
 
 import '../test_helpers/media_items.dart';
@@ -164,14 +165,14 @@ void main() {
     double dotsOpacity(WidgetTester tester) =>
         tester.widget<AnimatedOpacity>(find.byKey(const ValueKey('tv_home_carousel_dots'))).opacity;
 
-    testWidgets('shows the kicker, text title and one-line synopsis with no pill', (tester) async {
+    testWidgets('shows the kicker, text title and a short synopsis with no pill', (tester) async {
       await pumpCarousel(tester);
 
       expect(find.text('RECENTLY ADDED · MOVIE'), findsOneWidget);
       expect(find.text('Title 1'), findsOneWidget);
       expect(find.byType(Image), findsNothing, reason: 'no clear logo, so the title is plain text');
       final synopsis = tester.widget<Text>(find.text('Synopsis for 1.'));
-      expect(synopsis.maxLines, 1);
+      expect(synopsis.maxLines, 3);
       expect(find.text('Play'), findsNothing);
       expect(find.text('More Info'), findsNothing);
       expect(focusNode.descendants, isEmpty);
@@ -212,7 +213,7 @@ void main() {
     });
 
     for (final size in const [Size(1920, 1080), Size(2400, 1350), Size(960, 540)]) {
-      testWidgets('the wordmark box is 25% of the width by 15% of the height at $size', (tester) async {
+      testWidgets('the wordmark box is 27.5% of the width by 16.5% of the height at $size', (tester) async {
         await pumpCarousel(
           tester,
           size: size,
@@ -220,8 +221,8 @@ void main() {
         );
 
         final box = tester.getRect(find.byType(ClearLogoImage));
-        expect(box.width, closeTo(size.width * 0.25, 0.01));
-        expect(box.height, closeTo(size.height * 0.15, 0.01));
+        expect(box.width, closeTo(size.width * 0.275, 0.01));
+        expect(box.height, closeTo(size.height * 0.165, 0.01));
         final logo = tester.getRect(find.byType(Image));
         expect(logo.topLeft, box.topLeft, reason: 'the wordmark sits top-left in its box');
         expect(tester.widget<Image>(find.byType(Image)).fit, BoxFit.contain);
@@ -234,7 +235,10 @@ void main() {
         await pumpCarousel(
           tester,
           size: size,
-          items: [movie('1', addedAt: 3, clearLogoPath: 'https://example.com/logo-1.png'), movie('2', addedAt: 2)],
+          items: [
+            movie('1', addedAt: 3, clearLogoPath: 'https://example.com/logo-1.png'),
+            movie('2', addedAt: 2),
+          ],
         );
 
         final h = size.height / 1080;
@@ -249,6 +253,55 @@ void main() {
       });
     }
 
+    testWidgets('the dots are pinned to the bottom of the hero and the synopsis may run three lines', (tester) async {
+      await pumpCarousel(tester, size: const Size(960, 540));
+
+      final hero = tester.getRect(find.byType(TvHomeCarousel));
+      final dots = tester.getRect(find.byKey(const ValueKey('tv_home_carousel_dots')));
+      expect(hero.bottom - dots.bottom, closeTo(110 * 0.5, 0.5));
+      expect(tester.widget<Text>(find.text('Synopsis for 1.')).maxLines, 3);
+      expect(find.byKey(const ValueKey('tv_home_hero_tuner')), findsNothing);
+      await dispose(tester);
+    });
+
+    testWidgets('the tuner takes over the remote, adjusts the layout live, keeps it, and Done closes it', (
+      tester,
+    ) async {
+      await SettingsService.instance.write(SettingsService.heroLayoutTuner, true);
+      await pumpCarousel(tester, items: [movie('1', addedAt: 3, clearLogoPath: 'https://example.com/logo-1.png')]);
+
+      expect(find.byKey(const ValueKey('tv_home_hero_tuner')), findsOneWidget);
+      final before = tester.getRect(find.byType(ClearLogoImage));
+      await press(tester, LogicalKeyboardKey.arrowRight);
+      await tester.pump();
+      final after = tester.getRect(find.byType(ClearLogoImage));
+      expect(
+        after.width - before.width,
+        closeTo(1920 * 0.005, 0.01),
+        reason: 'right grows the wordmark width one step',
+      );
+      expect(after.topLeft, before.topLeft);
+      expect(
+        HeroLayout.decode(SettingsService.instance.read(SettingsService.heroLayout))[HeroLayoutField.wordmarkWidth],
+        0.28,
+      );
+      expect(events, isEmpty, reason: 'the slide did not change and nothing navigated');
+
+      await press(tester, LogicalKeyboardKey.select);
+      await tester.pump();
+      expect(tester.getRect(find.byType(ClearLogoImage)).width, before.width, reason: 'select resets the field');
+
+      for (var i = 0; i < HeroLayoutField.values.length; i++) {
+        await press(tester, LogicalKeyboardKey.arrowDown);
+      }
+      await press(tester, LogicalKeyboardKey.select);
+      await tester.pump();
+      expect(SettingsService.instance.read(SettingsService.heroLayoutTuner), isFalse);
+      expect(find.byKey(const ValueKey('tv_home_hero_tuner')), findsNothing);
+      expect(events, isEmpty);
+      await dispose(tester);
+    });
+
     testWidgets('the backdrop is anchored top-centre with cover fit', (tester) async {
       await pumpCarousel(tester);
 
@@ -260,10 +313,17 @@ void main() {
 
     testWidgets('a slide with no logo fits its text title in the wordmark box on two lines', (tester) async {
       const long = 'The Lord of the Rings: The Return of the King';
-      await pumpCarousel(tester, items: [movie('1', addedAt: 3, title: long), movie('2', addedAt: 2)]);
+      await pumpCarousel(
+        tester,
+        items: [
+          movie('1', addedAt: 3, title: long),
+          movie('2', addedAt: 2),
+        ],
+      );
 
       final box = tester.getRect(find.byType(ClearLogoImage));
-      expect(box.size, const Size(480, 162));
+      expect(box.width, closeTo(528, 0.01));
+      expect(box.height, closeTo(178.2, 0.01));
       final title = find.text(long);
       expect(tester.widget<Text>(title).maxLines, 2);
       final paragraph = tester.renderObject<RenderParagraph>(title);
@@ -278,7 +338,7 @@ void main() {
       await tester.pump(const Duration(seconds: 1));
       expect(
         tester.widget<Text>(find.text('Title 2')).style!.fontSize,
-        162 / 2,
+        closeTo(178.2 / 2, 0.01),
         reason: 'a short title takes half the box height, one line of two',
       );
       await dispose(tester);

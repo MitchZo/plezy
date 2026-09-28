@@ -105,6 +105,13 @@ class AppearanceSettingsScreen extends StatelessWidget {
                 title: t.settings.showHeroSection,
                 subtitle: t.settings.showHeroSectionDescription,
               ),
+            if (PlatformDetector.isAppleTV())
+              SettingSwitchTile(
+                pref: SettingsService.heroLayoutTuner,
+                icon: Symbols.tune_rounded,
+                title: t.settings.heroLayoutTuner,
+                subtitle: t.settings.heroLayoutTunerDescription,
+              ),
             _continueWatchingActionSelector(),
             _episodeActionSelector(),
             SettingSwitchTile(

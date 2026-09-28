@@ -519,6 +519,12 @@ class Translations$settings$en {
 	/// en: 'Use Home Layout'
 	String get useGlobalHubs => 'Use Home Layout';
 
+	/// en: 'Hero Layout Tuner'
+	String get heroLayoutTuner => 'Hero Layout Tuner';
+
+	/// en: 'Show controls on the home carousel to adjust the wordmark, text and dots with the remote. Values are kept.'
+	String get heroLayoutTunerDescription => 'Show controls on the home carousel to adjust the wordmark, text and dots with the remote. Values are kept.';
+
 	/// en: 'Show unified home hubs. Otherwise use library recommendations.'
 	String get useGlobalHubsDescription => 'Show unified home hubs. Otherwise use library recommendations.';
 
@@ -7426,6 +7432,8 @@ extension on Translations {
 			'settings.episodePlay' => 'Play',
 			'settings.episodeDetails' => 'Open Details',
 			'settings.useGlobalHubs' => 'Use Home Layout',
+			'settings.heroLayoutTuner' => 'Hero Layout Tuner',
+			'settings.heroLayoutTunerDescription' => 'Show controls on the home carousel to adjust the wordmark, text and dots with the remote. Values are kept.',
 			'settings.useGlobalHubsDescription' => 'Show unified home hubs. Otherwise use library recommendations.',
 			'settings.showServerNameOnHubs' => 'Show Server Name on Hubs',
 			'settings.showServerNameOnHubsDescription' => 'Always show server names in hub titles.',
@@ -7790,10 +7798,10 @@ extension on Translations {
 			'fileInfo.dolbyVisionLevel' => 'Dolby Vision Level',
 			'fileInfo.dolbyVisionVersion' => 'Dolby Vision Version',
 			'fileInfo.dolbyVisionLayers' => 'Dolby Vision Layers',
-			'fileInfo.baseLayerCompatibility' => 'Base Layer Compatibility',
-			'fileInfo.avcBitstream' => 'AVC Bitstream',
 			_ => null,
 		} ?? switch (path) {
+			'fileInfo.baseLayerCompatibility' => 'Base Layer Compatibility',
+			'fileInfo.avcBitstream' => 'AVC Bitstream',
 			'fileInfo.nalLengthSize' => 'NAL Length Size',
 			'fileInfo.scalingMatrix' => 'Custom Scaling Matrix',
 			'fileInfo.streamIdentifier' => 'Stream Identifier',
@@ -8304,10 +8312,10 @@ extension on Translations {
 			'errors.reasonCancelled' => 'the request was cancelled',
 			'errors.reasonUnexpected' => 'an unexpected error occurred',
 			'libraries.title' => 'Libraries',
-			'libraries.fallbackTitle' => 'Library',
-			'libraries.scanLibraryFiles' => 'Scan Library Files',
 			_ => null,
 		} ?? switch (path) {
+			'libraries.fallbackTitle' => 'Library',
+			'libraries.scanLibraryFiles' => 'Scan Library Files',
 			'libraries.scanLibrary' => 'Scan Library',
 			'libraries.analyze' => 'Analyze',
 			'libraries.analyzeLibrary' => 'Analyze Library',
@@ -8818,10 +8826,10 @@ extension on Translations {
 			'watchTogether.leaveSessionQuestion' => 'Leave Session?',
 			'watchTogether.endSessionConfirm' => 'This will end the session for all participants.',
 			'watchTogether.leaveSessionConfirm' => 'You will be removed from the session.',
-			'watchTogether.endSessionConfirmOverlay' => 'This will end the watch session for all participants.',
-			'watchTogether.leaveSessionConfirmOverlay' => 'You will be disconnected from the watch session.',
 			_ => null,
 		} ?? switch (path) {
+			'watchTogether.endSessionConfirmOverlay' => 'This will end the watch session for all participants.',
+			'watchTogether.leaveSessionConfirmOverlay' => 'You will be disconnected from the watch session.',
 			'watchTogether.end' => 'End',
 			'watchTogether.leave' => 'Leave',
 			'watchTogether.syncing' => 'Syncing...',
@@ -9332,10 +9340,10 @@ extension on Translations {
 			'services.libraryFilter.libraries' => 'Libraries',
 			'services.libraryFilter.noLibraries' => 'No libraries available',
 			'addServer.addMediaBrowserTitle' => ({required Object product}) => 'Add ${product} server',
-			'addServer.serverUrls' => 'Server URLs',
-			'addServer.serverUrlsHelper' => 'Multiple URLs allowed, separated by commas.',
 			_ => null,
 		} ?? switch (path) {
+			'addServer.serverUrls' => 'Server URLs',
+			'addServer.serverUrlsHelper' => 'Multiple URLs allowed, separated by commas.',
 			'addServer.findServer' => 'Find server',
 			'addServer.searchingLocalMediaBrowserServers' => ({required Object product}) => 'Looking for local ${product} servers...',
 			'addServer.localMediaBrowserServers' => ({required Object product}) => 'Local ${product} servers',

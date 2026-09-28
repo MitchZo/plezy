@@ -13,6 +13,7 @@ import '../media/media_kind.dart';
 import '../media/media_server_client.dart';
 import '../media/merged_item.dart';
 import '../navigation/main_screen_scope.dart';
+import '../services/settings_service.dart';
 import '../theme/mono_tokens.dart';
 import '../utils/app_logger.dart';
 import '../utils/layout_constants.dart';
@@ -22,6 +23,7 @@ import 'fitting_title_text.dart';
 import 'optimized_media_image.dart' show ClearLogoImage, blurArtwork;
 import 'rasterized_gradient.dart';
 import 'tv_browse_rail.dart';
+import 'tv_hero_layout.dart';
 import 'tv_spotlight_background.dart';
 
 const _maxSlides = 8;
@@ -186,12 +188,17 @@ class _TvHomeCarouselState extends State<TvHomeCarousel> {
   static const _switchDuration = Duration(milliseconds: 500);
 
   int _slide = 0;
+  int _tunerField = 0;
   Timer? _advanceTimer;
+  late final ValueListenable<String> _layoutPref = SettingsService.instance.listenable(SettingsService.heroLayout);
+  late final ValueListenable<bool> _tunerPref = SettingsService.instance.listenable(SettingsService.heroLayoutTuner);
 
   @override
   void initState() {
     super.initState();
     widget.focusNode.addListener(_onFocusChange);
+    _layoutPref.addListener(_onFocusChange);
+    _tunerPref.addListener(_onFocusChange);
     _scheduleAdvance(TvHomeCarousel.advanceInterval);
     _fetchMissingLogos();
   }
@@ -220,6 +227,8 @@ class _TvHomeCarouselState extends State<TvHomeCarousel> {
   void dispose() {
     _advanceTimer?.cancel();
     widget.focusNode.removeListener(_onFocusChange);
+    _layoutPref.removeListener(_onFocusChange);
+    _tunerPref.removeListener(_onFocusChange);
     super.dispose();
   }
 
@@ -277,17 +286,23 @@ class _TvHomeCarouselState extends State<TvHomeCarousel> {
     final s = TvLayoutConstants.scaleOf(context);
     final screen = MediaQuery.sizeOf(context);
     final h = screen.height / 1080;
+    final inset = TvBrowseRailLayout.horizontalInsetForScale(s) + 16 * s;
     final mono = tokens(context);
     final hasFocus = widget.focusNode.hasFocus;
+    final settings = SettingsService.instance;
+    final layout = HeroLayout.decode(settings.read(SettingsService.heroLayout));
+    final tuning = settings.read(SettingsService.heroLayoutTuner);
     return Focus(
       focusNode: widget.focusNode,
-      onKeyEvent: dpadKeyHandler(
-        onUp: widget.onNavigateUp,
-        onDown: widget.onNavigateDown,
-        onLeft: () => _step(-1),
-        onRight: () => _step(1),
-        onSelect: () => widget.onSelect(widget.items[_slide]),
-      ),
+      onKeyEvent: tuning
+          ? _tunerKeys(layout)
+          : dpadKeyHandler(
+              onUp: widget.onNavigateUp,
+              onDown: widget.onNavigateDown,
+              onLeft: () => _step(-1),
+              onRight: () => _step(1),
+              onSelect: () => widget.onSelect(widget.items[_slide]),
+            ),
       child: LayoutBuilder(
         builder: (context, constraints) => Stack(
           fit: StackFit.expand,
@@ -335,55 +350,141 @@ class _TvHomeCarouselState extends State<TvHomeCarousel> {
               ),
             ),
             Positioned(
-              left: TvBrowseRailLayout.horizontalInsetForScale(s) + 16 * s,
-              top: 80 * h,
-              width: screen.width * 0.47,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  AnimatedSwitcher(
-                    duration: _switchDuration,
-                    layoutBuilder: (current, previous) =>
-                        Stack(alignment: Alignment.topLeft, children: [...previous, ?current]),
-                    child: KeyedSubtree(
-                      key: ValueKey(item.globalKey),
-                      child: _SlideText(
-                        item: item,
-                        logoPath: _logoPath(item),
-                        client: widget.resolveClient(item),
-                        hideSpoilers: widget.hideSpoilers,
-                      ),
-                    ),
+              left: inset,
+              top: layout[HeroLayoutField.blockTop] * h,
+              width: screen.width * layout[HeroLayoutField.blockWidth],
+              child: AnimatedSwitcher(
+                duration: _switchDuration,
+                layoutBuilder: (current, previous) =>
+                    Stack(alignment: Alignment.topLeft, children: [...previous, ?current]),
+                child: KeyedSubtree(
+                  key: ValueKey(item.globalKey),
+                  child: _SlideText(
+                    item: item,
+                    logoPath: _logoPath(item),
+                    client: widget.resolveClient(item),
+                    hideSpoilers: widget.hideSpoilers,
+                    layout: layout,
                   ),
-                  SizedBox(height: 28 * h),
-                  AnimatedOpacity(
-                    key: const ValueKey('tv_home_carousel_dots'),
-                    opacity: hasFocus ? 1 : 0.4,
-                    duration: mono.fast,
-                    child: Row(
-                      children: [
-                        for (var i = 0; i < widget.items.length; i++) ...[
-                          if (i > 0) SizedBox(width: 10 * h),
-                          AnimatedContainer(
-                            key: ValueKey('tv_home_carousel_dot_$i'),
-                            duration: mono.normal,
-                            width: (i == _slide ? 30 : 10) * h,
-                            height: 10 * h,
-                            decoration: BoxDecoration(
-                              color: i == _slide ? mono.text : mono.text.withValues(alpha: 0.35),
-                              borderRadius: BorderRadius.circular(5 * h),
-                            ),
-                          ),
-                        ],
-                      ],
-                    ),
-                  ),
-                ],
+                ),
               ),
             ),
+            Positioned(
+              left: inset,
+              bottom: layout[HeroLayoutField.dotsBottom] * h,
+              child: AnimatedOpacity(
+                key: const ValueKey('tv_home_carousel_dots'),
+                opacity: hasFocus ? 1 : 0.4,
+                duration: mono.fast,
+                child: Row(
+                  children: [
+                    for (var i = 0; i < widget.items.length; i++) ...[
+                      if (i > 0) SizedBox(width: 10 * h),
+                      AnimatedContainer(
+                        key: ValueKey('tv_home_carousel_dot_$i'),
+                        duration: mono.normal,
+                        width: (i == _slide ? 30 : 10) * h,
+                        height: 10 * h,
+                        decoration: BoxDecoration(
+                          color: i == _slide ? mono.text : mono.text.withValues(alpha: 0.35),
+                          borderRadius: BorderRadius.circular(5 * h),
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ),
+            if (tuning)
+              Positioned(
+                right: 48 * h,
+                top: 48 * h,
+                child: _HeroTunerPanel(layout: layout, selected: _tunerField, scale: h),
+              ),
           ],
         ),
+      ),
+    );
+  }
+
+  static final _doneField = HeroLayoutField.values.length;
+
+  FocusOnKeyEventCallback _tunerKeys(HeroLayout layout) => dpadKeyHandler(
+    onUp: () => setState(() => _tunerField = (_tunerField - 1).clamp(0, _doneField)),
+    onDown: () => setState(() => _tunerField = (_tunerField + 1).clamp(0, _doneField)),
+    onLeft: () => _adjust(layout, -1),
+    onRight: () => _adjust(layout, 1),
+    onSelect: () {
+      if (_tunerField == _doneField) {
+        unawaited(SettingsService.instance.write(SettingsService.heroLayoutTuner, false));
+      } else {
+        _save(layout.reset(HeroLayoutField.values[_tunerField]));
+      }
+    },
+    trapHorizontalEdges: true,
+  );
+
+  void _adjust(HeroLayout layout, int direction) {
+    if (_tunerField == _doneField) return;
+    _save(layout.adjust(HeroLayoutField.values[_tunerField], direction));
+  }
+
+  void _save(HeroLayout layout) {
+    appLogger.i('Hero layout: $layout');
+    unawaited(SettingsService.instance.write(SettingsService.heroLayout, layout.encode()));
+  }
+}
+
+class _HeroTunerPanel extends StatelessWidget {
+  const _HeroTunerPanel({required this.layout, required this.selected, required this.scale});
+
+  final HeroLayout layout;
+  final int selected;
+  final double scale;
+
+  @override
+  Widget build(BuildContext context) {
+    final mono = tokens(context);
+    final style = TextStyle(color: mono.text, fontSize: 18 * scale, fontFeatures: const [FontFeature.tabularFigures()]);
+    final muted = style.copyWith(color: mono.textMuted);
+    Widget rowFor(int index, String label, String value) => Padding(
+      padding: EdgeInsets.symmetric(vertical: 3 * scale),
+      child: Row(
+        children: [
+          SizedBox(
+            width: 24 * scale,
+            child: Text(index == selected ? '▶' : '', style: style),
+          ),
+          SizedBox(
+            width: 220 * scale,
+            child: Text(label, style: index == selected ? style : muted),
+          ),
+          Text(value, style: style),
+        ],
+      ),
+    );
+    return Container(
+      key: const ValueKey('tv_home_hero_tuner'),
+      padding: EdgeInsets.all(20 * scale),
+      decoration: BoxDecoration(
+        color: mono.bg.withValues(alpha: 0.85),
+        borderRadius: BorderRadius.circular(12 * scale),
+        border: Border.all(color: mono.text.withValues(alpha: 0.2)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            'HERO LAYOUT',
+            style: muted.copyWith(fontWeight: FontWeight.w700, letterSpacing: 2 * scale),
+          ),
+          SizedBox(height: 8 * scale),
+          for (final field in HeroLayoutField.values) rowFor(field.index, field.label, field.format(layout[field])),
+          rowFor(HeroLayoutField.values.length, 'Done', ''),
+          SizedBox(height: 8 * scale),
+          Text('↑↓ field   ←→ adjust   select: reset / done', style: muted.copyWith(fontSize: 14 * scale)),
+        ],
       ),
     );
   }
@@ -418,7 +519,13 @@ class _SlideArt extends StatelessWidget {
 }
 
 class _SlideText extends StatelessWidget {
-  const _SlideText({required this.item, required this.logoPath, required this.client, required this.hideSpoilers});
+  const _SlideText({
+    required this.item,
+    required this.logoPath,
+    required this.client,
+    required this.hideSpoilers,
+    required this.layout,
+  });
 
   static const _titleLines = 2;
 
@@ -426,12 +533,16 @@ class _SlideText extends StatelessWidget {
   final String? logoPath;
   final MediaServerClient? client;
   final bool hideSpoilers;
+  final HeroLayout layout;
 
   @override
   Widget build(BuildContext context) {
     final screen = MediaQuery.sizeOf(context);
     final h = screen.height / 1080;
-    final box = Size(screen.width * 0.25, screen.height * 0.15);
+    final box = Size(
+      screen.width * layout[HeroLayoutField.wordmarkWidth],
+      screen.height * layout[HeroLayoutField.wordmarkHeight],
+    );
     final mono = tokens(context);
     final kind = item.kind == MediaKind.movie ? t.discover.movie : t.discover.tvShow;
     final summary = hideSpoilers && item.shouldHideSpoiler ? null : item.summary;
@@ -453,7 +564,12 @@ class _SlideText extends StatelessWidget {
       children: [
         Text(
           '${t.discover.recentlyAdded} · $kind'.toUpperCase(),
-          style: TextStyle(color: mono.textMuted, fontSize: 18 * h, fontWeight: FontWeight.w700, letterSpacing: 2.5 * h),
+          style: TextStyle(
+            color: mono.textMuted,
+            fontSize: layout[HeroLayoutField.kickerSize] * h,
+            fontWeight: FontWeight.w700,
+            letterSpacing: 2.5 * h,
+          ),
         ),
         SizedBox(height: 8 * h),
         ClearLogoImage(
@@ -470,9 +586,9 @@ class _SlideText extends StatelessWidget {
           SizedBox(height: 12 * h),
           Text(
             summary,
-            maxLines: 1,
+            maxLines: layout[HeroLayoutField.synopsisLines].round(),
             overflow: TextOverflow.ellipsis,
-            style: TextStyle(color: mono.textMuted, fontSize: 24 * h),
+            style: TextStyle(color: mono.textMuted, fontSize: layout[HeroLayoutField.synopsisSize] * h),
           ),
         ],
       ],
