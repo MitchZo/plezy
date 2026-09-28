@@ -2,6 +2,7 @@ import 'dart:math';
 
 import '../media/media_item.dart';
 import '../media/media_kind.dart';
+import '../models/plex/plex_restriction.dart';
 
 class ShelfCandidate {
   const ShelfCandidate(this.item, {this.borrowed = false});
@@ -48,7 +49,6 @@ const maxShuffledShelfSize = 24;
 
 const _movies = {MediaKind.movie};
 const _moviesAndShows = {MediaKind.movie, MediaKind.show};
-const _familyRatings = {'G', 'PG', 'TV-Y', 'TV-Y7', 'TV-G', 'TV-PG'};
 const _audienceSources = {'audience', 'rottenTomatoesAudience'};
 
 final List<ShelfRule> shelfRules = [
@@ -82,7 +82,7 @@ final List<ShelfRule> shelfRules = [
   ShelfRule(
     title: (_) => 'Family Movie Night',
     hours: (fromHour: 16, untilHour: 19),
-    qualifies: (item, _) => _familyRatings.contains(item.contentRating?.trim().toUpperCase()),
+    qualifies: (item, _) => PlexRestrictionLevel.olderKid.admits(item.contentRating),
     sort: ShelfSort.shuffleUnwatchedFirst,
     kinds: _moviesAndShows,
     drawsBorrowed: true,
