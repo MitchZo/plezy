@@ -13,7 +13,9 @@ import '../focus/dpad_navigator.dart';
 import '../focus/focus_memory_tracker.dart';
 import '../focus/input_mode_tracker.dart';
 import '../media/media_item.dart';
+import '../media/media_kind.dart';
 import '../media/media_library.dart';
+import '../media/merged_library.dart';
 import '../mixins/mounted_set_state_mixin.dart';
 import '../navigation/home_actions.dart';
 import '../navigation/navigation_tabs.dart';
@@ -42,7 +44,15 @@ import '../i18n/strings.g.dart';
 
 enum _LibraryNavSection { visible, hidden }
 
-enum _RailSlot {
+sealed class _RailEntry {}
+
+final class _RootLibraryEntry implements _RailEntry {
+  const _RootLibraryEntry(this.library);
+
+  final MediaLibrary library;
+}
+
+enum _RailSlot implements _RailEntry {
   reconnect,
   account,
   home,
@@ -511,6 +521,7 @@ class SideNavigationRailState extends State<SideNavigationRail> with MountedSetS
   static const _kHiddenLibraries = 'hiddenLibraries';
   static const _kServerHeaderPrefix = 'serverHeader';
   static const _kLibraryItemPrefix = 'library';
+  static const _kRootLibraryPrefix = 'rootLibrary';
 
   bool _hiddenLibrariesExpanded = false;
   final Set<String> _collapsedServerGroupKeys = {};
@@ -661,6 +672,9 @@ class SideNavigationRailState extends State<SideNavigationRail> with MountedSetS
         return _kExplore;
       case NavigationTabId.libraries:
         final libKey = widget.selectedLibraryKey;
+        if (libKey != null && _mountedFocusNodeFor(_rootLibraryFocusKey(libKey)) != null) {
+          return _rootLibraryFocusKey(libKey);
+        }
         if (libKey != null && _librariesExpanded) {
           final visibleKey = '$_kLibraryItemPrefix:${_LibraryNavSection.visible.name}:$libKey';
           if (_mountedFocusNodeFor(visibleKey) != null) return visibleKey;
@@ -693,6 +707,8 @@ class SideNavigationRailState extends State<SideNavigationRail> with MountedSetS
   String _libraryItemFocusKey(_LibraryNavSection section, MediaLibrary library) =>
       '$_kLibraryItemPrefix:${section.name}:${library.globalKey}';
 
+  static String _rootLibraryFocusKey(String libraryGlobalKey) => '$_kRootLibraryPrefix:$libraryGlobalKey';
+
   String _serverGroupStateKey(_LibraryNavSection section, ServerId serverId) => '${section.name}:$serverId';
 
   String _focusKeyForLibraryRow(_LibraryNavRow row) => switch (row) {
@@ -704,6 +720,7 @@ class SideNavigationRailState extends State<SideNavigationRail> with MountedSetS
 
   /// Build the set of valid focus keys (main nav + currently rendered library rows).
   Set<String> _buildValidFocusKeys({
+    required List<MediaLibrary> rootLibraries,
     required List<_LibraryNavRow> visibleRows,
     required List<_LibraryNavRow> hiddenRows,
     required bool hasHiddenLibraries,
@@ -724,12 +741,19 @@ class SideNavigationRailState extends State<SideNavigationRail> with MountedSetS
       if (_showFullscreenToggle) _kFullscreen,
       if (hasLiveTv) _kLiveTv,
       if (PlatformDetector.isAppleTV()) ...[accountFocusKey, _kWatchTogether, _kCompanionRemote, _kRefresh],
+      for (final library in rootLibraries) _rootLibraryFocusKey(library.globalKey),
       ..._focusKeysForLibraryRows(visibleRows),
       if (_hiddenLibrariesExpanded) ..._focusKeysForLibraryRows(hiddenRows),
     };
   }
 
-  List<_RailSlot> _railSlots({required bool hasNowPlaying, required bool hasLiveTv, required bool hasExplore}) {
+  List<_RailEntry> _railSlots({
+    required bool hasNowPlaying,
+    required bool hasLiveTv,
+    required bool hasExplore,
+    required List<MediaLibrary> rootLibraries,
+    required bool hasOtherLibraries,
+  }) {
     if (widget.isOfflineMode) {
       return [
         if (widget.onReconnect != null) _RailSlot.reconnect,
@@ -743,7 +767,8 @@ class SideNavigationRailState extends State<SideNavigationRail> with MountedSetS
         _RailSlot.home,
         if (hasNowPlaying) _RailSlot.nowPlaying,
         _RailSlot.search,
-        _RailSlot.libraries,
+        for (final library in rootLibraries) _RootLibraryEntry(library),
+        if (hasOtherLibraries) _RailSlot.libraries,
         if (hasLiveTv) _RailSlot.liveTv,
         if (hasExplore) _RailSlot.explore,
         _RailSlot.watchTogether,
@@ -764,7 +789,16 @@ class SideNavigationRailState extends State<SideNavigationRail> with MountedSetS
     ];
   }
 
-  static String _slotFocusKey(_RailSlot slot) => switch (slot) {
+  static List<MediaLibrary> _rootLibraries(List<MediaLibrary> libraries, Set<String> hiddenKeys) => [
+    for (final kind in const [MediaKind.movie, MediaKind.show])
+      ?libraries
+          .whereType<MergedLibrary>()
+          .where((library) => library.kind == kind && !hiddenKeys.contains(library.globalKey))
+          .firstOrNull,
+  ];
+
+  static String _slotFocusKey(_RailEntry slot) => switch (slot) {
+    _RootLibraryEntry(:final library) => _rootLibraryFocusKey(library.globalKey),
     _RailSlot.reconnect => _kReconnect,
     _RailSlot.account => accountFocusKey,
     _RailSlot.home => _kHome,
@@ -837,7 +871,7 @@ class SideNavigationRailState extends State<SideNavigationRail> with MountedSetS
 
   /// Ordered list of focusable keys matching visual top-to-bottom order.
   List<String> _buildFocusOrder(
-    List<_RailSlot> slots,
+    List<_RailEntry> slots,
     List<_LibraryNavRow> visibleRows,
     List<_LibraryNavRow> hiddenRows, {
     required bool hasHiddenLibraries,
@@ -939,7 +973,9 @@ class SideNavigationRailState extends State<SideNavigationRail> with MountedSetS
     final hiddenLibrariesProvider = context.watch<HiddenLibrariesProvider>();
     final hiddenKeys = hiddenLibrariesProvider.hiddenLibraryKeys;
 
+    final isAppleTV = PlatformDetector.isAppleTV();
     final allLibraries = librariesProvider.libraries;
+    final rootLibraries = isAppleTV ? _rootLibraries(allLibraries, hiddenKeys) : const <MediaLibrary>[];
     final visibleLibraries = <MediaLibrary>[];
     final hiddenLibraries = <MediaLibrary>[];
     final serverIds = <String>{};
@@ -947,7 +983,7 @@ class SideNavigationRailState extends State<SideNavigationRail> with MountedSetS
       if (lib.serverId != null) serverIds.add(lib.serverId!);
       if (hiddenKeys.contains(lib.globalKey)) {
         hiddenLibraries.add(lib);
-      } else {
+      } else if (!rootLibraries.contains(lib)) {
         visibleLibraries.add(lib);
       }
     }
@@ -967,7 +1003,6 @@ class SideNavigationRailState extends State<SideNavigationRail> with MountedSetS
     // mini-player for that.
     final musicService = context.watch<MusicPlaybackService?>();
     final nowPlayingTrack = widget.isOfflineMode || !PlatformDetector.isTV() ? null : musicService?.currentTrack;
-    final isAppleTV = PlatformDetector.isAppleTV();
     final (activeProfile, activeAvatarUrl) = isAppleTV
         ? context.select<ActiveProfileProvider?, (Profile?, String?)>((p) {
             final active = p?.active;
@@ -1008,6 +1043,7 @@ class SideNavigationRailState extends State<SideNavigationRail> with MountedSetS
         );
         _focusTracker.pruneExcept(
           _buildValidFocusKeys(
+            rootLibraries: rootLibraries,
             visibleRows: visibleRows,
             hiddenRows: hiddenRows,
             hasHiddenLibraries: hiddenLibraries.isNotEmpty,
@@ -1016,7 +1052,13 @@ class SideNavigationRailState extends State<SideNavigationRail> with MountedSetS
             hasExplore: hasExplore,
           ),
         );
-        final slots = _railSlots(hasNowPlaying: nowPlayingTrack != null, hasLiveTv: hasLiveTv, hasExplore: hasExplore);
+        final slots = _railSlots(
+          hasNowPlaying: nowPlayingTrack != null,
+          hasLiveTv: hasLiveTv,
+          hasExplore: hasExplore,
+          rootLibraries: rootLibraries,
+          hasOtherLibraries: visibleLibraries.isNotEmpty || hiddenLibraries.isNotEmpty,
+        );
         final listedSlots = isAppleTV ? slots.where((slot) => slot != _RailSlot.settings).toList() : slots;
         final focusOrder = _buildFocusOrder(
           slots,
@@ -1027,7 +1069,18 @@ class SideNavigationRailState extends State<SideNavigationRail> with MountedSetS
         );
         _debugAssertUniqueFocusOrder(focusOrder);
         final strings = Translations.of(context);
-        Widget buildSlot(_RailSlot slot) => switch (slot) {
+        final isRootLibrarySelected = rootLibraries.any((library) => library.globalKey == widget.selectedLibraryKey);
+        Widget buildSlot(_RailEntry slot) => switch (slot) {
+          _RootLibraryEntry(:final library) => _buildNavItem(
+            icon: ContentTypeHelper.getLibraryIcon(library.kind.id),
+            selectedIcon: ContentTypeHelper.getLibraryIcon(library.kind.id),
+            label: library.title,
+            isSelected:
+                widget.selectedTab == NavigationTabId.libraries && widget.selectedLibraryKey == library.globalKey,
+            onTap: () => widget.onLibrarySelected(library.globalKey),
+            focusNode: _focusTracker.get(_slotFocusKey(slot)),
+            isCollapsed: isCollapsed,
+          ),
           _RailSlot.reconnect => _buildReconnectItem(isCollapsed: isCollapsed),
           _RailSlot.account => _buildAccountItem(activeProfile, activeAvatarUrl, isCollapsed: isCollapsed),
           _RailSlot.home => _buildTabItem(
@@ -1050,6 +1103,7 @@ class SideNavigationRailState extends State<SideNavigationRail> with MountedSetS
             hiddenRows,
             hiddenLibraries.length,
             t,
+            isLibrariesTabSelected: widget.selectedTab == NavigationTabId.libraries && !isRootLibrarySelected,
             isCollapsed: isCollapsed,
           ),
           _RailSlot.liveTv => _buildTabItem(
@@ -1450,11 +1504,11 @@ class SideNavigationRailState extends State<SideNavigationRail> with MountedSetS
     List<_LibraryNavRow> hiddenRows,
     int hiddenLibraryCount,
     dynamic t, {
+    required bool isLibrariesTabSelected,
     bool isCollapsed = false,
   }) {
     final librariesProvider = context.watch<LibrariesProvider>();
     final isLoading = librariesProvider.isLoading;
-    final isLibrariesTabSelected = widget.selectedTab == NavigationTabId.libraries;
     final allEmpty = visibleRows.isEmpty && hiddenLibraryCount == 0;
     final headerLabelColor = isLibrariesTabSelected ? t.text : t.textMuted;
 

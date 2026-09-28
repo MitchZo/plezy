@@ -12,6 +12,7 @@ import 'package:plezy/media/media_backend.dart';
 import 'package:plezy/media/media_kind.dart';
 import 'package:plezy/media/media_library.dart';
 import 'package:plezy/media/media_server_client.dart';
+import 'package:plezy/media/merged_library.dart';
 import 'package:plezy/media/server_capabilities.dart';
 import 'package:plezy/navigation/navigation_tabs.dart';
 import 'package:plezy/profiles/profile.dart';
@@ -98,16 +99,35 @@ MediaLibrary _library({
   required String title,
   required ServerId serverId,
   required String serverName,
+  MediaKind kind = MediaKind.movie,
 }) {
   return MediaLibrary(
     id: id,
     backend: MediaBackend.plex,
     title: title,
-    kind: MediaKind.movie,
+    kind: kind,
     serverId: serverId,
     serverName: serverName,
   );
 }
+
+List<MediaLibrary> _twoServerLibraries({bool withMusic = false}) => [
+  for (final server in ['server-a', 'server-b']) ...[
+    _library(id: 'films', title: 'Films', serverId: ServerId(server), serverName: server),
+    _library(id: 'series', title: 'Series', serverId: ServerId(server), serverName: server, kind: MediaKind.show),
+  ],
+  if (withMusic)
+    _library(
+      id: 'tunes',
+      title: 'Tunes',
+      serverId: ServerId('server-a'),
+      serverName: 'server-a',
+      kind: MediaKind.artist,
+    ),
+];
+
+String _mergedKey(List<MediaLibrary> libraries, MediaKind kind) =>
+    mergeLibrariesByKind(libraries).whereType<MergedLibrary>().singleWhere((library) => library.kind == kind).globalKey;
 
 Future<void> _press(WidgetTester tester, LogicalKeyboardKey key) async {
   await tester.sendKeyEvent(key);
@@ -159,12 +179,12 @@ class _TopBarProviders {
   }
 }
 
-List<String?> _railItemLabelsTopToBottom(WidgetTester tester) {
+List<String> _railItemLabelsTopToBottom(WidgetTester tester) {
   final items = find.byType(NavigationRailItem).evaluate().toList()
     ..sort(
       (a, b) => tester.getTopLeft(find.byWidget(a.widget)).dy.compareTo(tester.getTopLeft(find.byWidget(b.widget)).dy),
     );
-  return [for (final item in items) (item.widget as NavigationRailItem).collapsedLabel];
+  return [for (final item in items) ?(item.widget as NavigationRailItem).collapsedLabel];
 }
 
 Future<void> _forceNonAppleTv() async {
@@ -195,6 +215,7 @@ Future<void> _pumpBasicRail(
   ValueChanged<bool>? onFloatingPanelChanged,
   MultiServerProvider? servers,
   ValueChanged<NavigationTabId>? onDestinationSelected,
+  ValueChanged<String>? onLibrarySelected,
   VoidCallback? onRefresh,
   _TopBarProviders? topBar,
 }) async {
@@ -220,7 +241,7 @@ Future<void> _pumpBasicRail(
     isSidebarFocused: isSidebarFocused,
     alwaysExpanded: alwaysExpanded,
     onDestinationSelected: onDestinationSelected ?? (_) {},
-    onLibrarySelected: (_) {},
+    onLibrarySelected: onLibrarySelected ?? (_) {},
     onFloatingPanelChanged: onFloatingPanelChanged,
     onRefresh: onRefresh,
   );
@@ -874,9 +895,12 @@ void main() {
       final topBar = await _TopBarProviders.create();
       final sideNavKey = GlobalKey<SideNavigationRailState>();
       NavigationTabId? selectedTab;
+      await SettingsService.getInstance();
+      await SettingsService.instance.write(SettingsService.librariesSectionExpanded, false);
       await _pumpBasicRail(
         tester,
         sideNavKey: sideNavKey,
+        libraries: _twoServerLibraries(withMusic: true),
         isSidebarFocused: true,
         alwaysExpanded: true,
         catalogSources: _FakeCatalogSourcesProvider(),
@@ -888,6 +912,8 @@ void main() {
         _TopBarProviders.activeName,
         t.common.home,
         t.common.search,
+        t.libraries.groupings.movies,
+        t.libraries.groupings.shows,
         t.navigation.libraries,
         t.navigation.explore,
         t.watchTogether.title,
@@ -909,6 +935,87 @@ void main() {
 
       await _press(tester, LogicalKeyboardKey.enter);
       expect(selectedTab, NavigationTabId.settings);
+    });
+
+    testWidgets('with only movie and TV libraries the rail has no Libraries item', (tester) async {
+      await _pumpBasicRail(tester, libraries: _twoServerLibraries(), alwaysExpanded: true);
+
+      expect(_railItemLabelsTopToBottom(tester), [
+        t.profiles.sectionTitle,
+        t.common.home,
+        t.common.search,
+        t.libraries.groupings.movies,
+        t.libraries.groupings.shows,
+        t.watchTogether.title,
+        t.companionRemote.title,
+        t.common.refresh,
+        t.common.settings,
+      ]);
+      expect(_railItem(t.navigation.libraries), findsNothing);
+    });
+
+    testWidgets('a Music library sits alone under Libraries, after TV Shows', (tester) async {
+      await _pumpBasicRail(tester, libraries: _twoServerLibraries(withMusic: true), alwaysExpanded: true);
+
+      final shows = tester.getRect(_railItem(t.libraries.groupings.shows));
+      final libraries = tester.getRect(_railItem(t.navigation.libraries));
+      final music = tester.getRect(find.widgetWithText(NavigationRailItem, 'Tunes'));
+      final watchTogether = tester.getRect(_railItem(t.watchTogether.title));
+      expect(libraries.top, greaterThan(shows.bottom));
+      expect(music.top, greaterThan(libraries.bottom));
+      expect(watchTogether.top, greaterThan(music.bottom));
+      final underLibraries = find.byWidgetPredicate((w) => w is NavigationRailItem && w.collapsedLabel == null);
+      expect(underLibraries, findsOneWidget, reason: 'Movies and TV Shows are root items, not Libraries rows');
+    });
+
+    testWidgets('Select on Movies opens the merged Movies library, which the rail then highlights', (tester) async {
+      final libraries = _twoServerLibraries(withMusic: true);
+      final moviesKey = _mergedKey(libraries, MediaKind.movie);
+      String? opened;
+      await _pumpBasicRail(
+        tester,
+        libraries: libraries,
+        isSidebarFocused: true,
+        onLibrarySelected: (key) => opened = key,
+      );
+
+      tester.widget<NavigationRailItem>(_railItem(t.libraries.groupings.movies)).focusNode.requestFocus();
+      await tester.pumpAndSettle();
+      await _press(tester, LogicalKeyboardKey.enter);
+      expect(opened, moviesKey);
+
+      final sideNavKey = GlobalKey<SideNavigationRailState>();
+      await _pumpBasicRail(
+        tester,
+        sideNavKey: sideNavKey,
+        selectedTab: NavigationTabId.libraries,
+        selectedLibraryKey: moviesKey,
+        libraries: libraries,
+        isSidebarFocused: true,
+      );
+      bool selected(String label) => tester.widget<NavigationRailItem>(_railItem(label)).isSelected;
+      expect(selected(t.libraries.groupings.movies), isTrue);
+      expect(selected(t.libraries.groupings.shows), isFalse);
+      expect(selected(t.navigation.libraries), isFalse);
+
+      sideNavKey.currentState!.focusActiveItem();
+      await tester.pumpAndSettle();
+      expect(_focusedRailItemLabel(tester), t.libraries.groupings.movies);
+    });
+
+    testWidgets('the collapsed rail shows one icon each for Movies and TV Shows', (tester) async {
+      await _pumpBasicRail(tester, libraries: _twoServerLibraries());
+
+      final rail = find.byType(SideNavigationRail);
+      expect(tester.getSize(rail).width, SideNavigationRailState.tvCollapsedWidth);
+      for (final (label, icon) in [
+        (t.libraries.groupings.movies, Symbols.movie_rounded),
+        (t.libraries.groupings.shows, Symbols.tv_rounded),
+      ]) {
+        expect(find.descendant(of: rail, matching: find.byIcon(icon)), findsOneWidget);
+        final glyph = find.descendant(of: _railItem(label), matching: find.byIcon(icon));
+        expect(tester.getSize(glyph).height, greaterThan(0));
+      }
     });
 
     testWidgets('account item shows the active user avatar and Select opens the picker', (tester) async {
@@ -973,7 +1080,12 @@ void main() {
     await _forceNonAppleTv();
     expect(PlatformDetector.isTV() && !PlatformDetector.isAppleTV(), isTrue);
 
-    await _pumpBasicRail(tester, alwaysExpanded: true, catalogSources: _FakeCatalogSourcesProvider());
+    await _pumpBasicRail(
+      tester,
+      libraries: _twoServerLibraries(withMusic: true),
+      alwaysExpanded: true,
+      catalogSources: _FakeCatalogSourcesProvider(),
+    );
 
     expect(_railItemLabelsTopToBottom(tester), [
       t.common.home,
