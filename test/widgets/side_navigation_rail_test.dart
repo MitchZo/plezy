@@ -954,6 +954,32 @@ void main() {
       expect(_railItem(t.navigation.libraries), findsNothing);
     });
 
+    testWidgets('unmerged movie and show libraries are root items too, in library order', (tester) async {
+      await _pumpBasicRail(
+        tester,
+        libraries: [
+          _library(
+            id: 'series',
+            title: 'Series',
+            serverId: ServerId('server-a'),
+            serverName: 'server-a',
+            kind: MediaKind.show,
+          ),
+          _library(id: 'films', title: 'Films', serverId: ServerId('server-a'), serverName: 'server-a'),
+          _library(id: 'films', title: 'Films', serverId: ServerId('server-b'), serverName: 'server-b'),
+        ],
+        alwaysExpanded: true,
+      );
+
+      expect(_railItemLabelsTopToBottom(tester).sublist(2, 6), [
+        t.common.search,
+        'Series',
+        t.libraries.groupings.movies,
+        t.watchTogether.title,
+      ]);
+      expect(_railItem(t.navigation.libraries), findsNothing);
+    });
+
     testWidgets('a Music library sits alone under Libraries, after TV Shows', (tester) async {
       await _pumpBasicRail(tester, libraries: _twoServerLibraries(withMusic: true), alwaysExpanded: true);
 
