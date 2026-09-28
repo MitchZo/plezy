@@ -969,10 +969,16 @@ class DiscoverProvider extends ChangeNotifier with DisposableChangeNotifierMixin
     final hidden = _hiddenLibraries.hiddenLibraryKeys;
     bool visible(MediaItem item) =>
         _rowsReachableServerIds.contains(item.serverId) && !hidden.contains(item.libraryGlobalKey);
+    bool borrowed(MediaItem item) {
+      final serverId = serverIdOrNull(item.serverId);
+      return serverId != null && _multiServer.serverManager.isBorrowedServer(serverId);
+    }
+
     final shelves = composeShelves(
       catalogue: [
         for (final title in titles)
-          if (_retainCopies(title, visible) case final kept?) ShelfCandidate(kept.displayItem),
+          if (_retainCopies(title, visible)?.displayItem case final item?)
+            ShelfCandidate(item, borrowed: borrowed(item)),
       ],
       profileName: _profileName(),
       now: _now(),

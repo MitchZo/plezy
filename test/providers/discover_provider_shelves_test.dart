@@ -89,6 +89,13 @@ class _Server {
   }
 }
 
+class _Manager extends MultiServerManager {
+  final Set<ServerId> borrowed = {};
+
+  @override
+  bool isBorrowedServer(ServerId serverId) => borrowed.contains(serverId);
+}
+
 class _HomeAggregation extends DataAggregationService {
   _HomeAggregation(super.serverManager);
 
@@ -148,7 +155,7 @@ void main() {
   late AppDatabase db;
   late _Server own;
   late _Server friend;
-  late MultiServerManager manager;
+  late _Manager manager;
   late MultiServerProvider multiServer;
   late HiddenLibrariesProvider hiddenLibraries;
   late LibrariesProvider libraries;
@@ -202,7 +209,7 @@ void main() {
       _movie('x1', title: 'Halloween Night', guid: 'com.plexapp.agents.imdb://tt0000001?lang=en'),
       _movie('x2', title: 'Friend Horror'),
     ]);
-    manager = MultiServerManager()
+    manager = _Manager()
       ..debugRegisterClientForTesting(own.client)
       ..debugRegisterClientForTesting(friend.client);
     multiServer = MultiServerProvider(manager, _HomeAggregation(manager));
@@ -285,6 +292,20 @@ void main() {
     await settle();
     expect(itemIds(shelf(relaunched, 'Spookies')), isNot(firstOrder));
     expect(itemIds(shelf(relaunched, 'Spookies')).toSet(), firstOrder.toSet());
+  });
+
+  test('titles from a borrowed server stay off Liked and keep their seasonal place', () async {
+    friend.movies = [
+      _movie('x1', title: 'Halloween Night', guid: 'com.plexapp.agents.imdb://tt0000001?lang=en'),
+      _movie('x2', title: 'Friend Horror', userRating: 9),
+    ];
+    manager.borrowed.add(ServerId('server-2'));
+    final provider = build();
+    await provider.load();
+    await settle();
+
+    expect(itemIds(shelf(provider, 'Spookies')), contains('server-2:x2'));
+    expect(itemIds(shelf(provider, 'Robin Liked')), isNot(contains('server-2:x2')));
   });
 
   test('a server that drops takes its titles off the shelves without a refetch', () async {
