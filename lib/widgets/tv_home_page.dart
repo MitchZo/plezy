@@ -411,8 +411,6 @@ class _SlideText extends StatelessWidget {
   const _SlideText({required this.item, required this.logoPath, required this.client, required this.hideSpoilers});
 
   static const _titleLines = 2;
-  static const _boxWidth = 1920 * 0.25;
-  static const _boxHeight = 1080 * 0.15;
 
   final MediaItem item;
   final String? logoPath;
@@ -422,6 +420,8 @@ class _SlideText extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final s = TvLayoutConstants.scaleOf(context);
+    final screen = MediaQuery.sizeOf(context);
+    final box = Size(screen.width * 0.25, screen.height * 0.15);
     final mono = tokens(context);
     final kind = item.kind == MediaKind.movie ? t.discover.movie : t.discover.tvShow;
     final summary = hideSpoilers && item.shouldHideSpoiler ? null : item.summary;
@@ -431,7 +431,7 @@ class _SlideText extends StatelessWidget {
       alignment: Alignment.bottomLeft,
       style: TextStyle(
         color: mono.text,
-        fontSize: _boxHeight / _titleLines * s,
+        fontSize: box.height / _titleLines,
         height: 1,
         fontWeight: FontWeight.w800,
         letterSpacing: -2 * s,
@@ -449,9 +449,9 @@ class _SlideText extends StatelessWidget {
         ClearLogoImage(
           client: client,
           logoPath: logoPath,
-          width: _boxWidth * s,
-          height: _boxHeight * s,
-          fallbackWidth: _boxWidth * s,
+          width: box.width,
+          height: box.height,
+          fallbackWidth: box.width,
           alignment: Alignment.bottomLeft,
           logoToneTarget: logoToneTargetFor(surface: mono.bg, foreground: mono.text),
           fallbackBuilder: (context) => title,

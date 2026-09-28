@@ -211,7 +211,7 @@ void main() {
       await dispose(tester);
     });
 
-    for (final size in const [Size(1920, 1080), Size(2400, 1350)]) {
+    for (final size in const [Size(1920, 1080), Size(2400, 1350), Size(960, 540)]) {
       testWidgets('the wordmark box is 25% of the width by 15% of the height at $size', (tester) async {
         await pumpCarousel(
           tester,
