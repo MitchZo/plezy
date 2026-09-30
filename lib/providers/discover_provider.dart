@@ -33,6 +33,8 @@ import 'watch_state_store.dart';
 
 final int _launchShelfSeed = Random().nextInt(1 << 32);
 
+Future<List<FriendLikes>> _noFriendLikes() async => const [];
+
 enum DiscoverLoadState { initial, loading, loaded, error }
 
 enum DiscoverRefreshOutcome {
@@ -108,11 +110,13 @@ class DiscoverProvider extends ChangeNotifier with DisposableChangeNotifierMixin
     Future<void> Function(String profileId, List<MediaServerClient> clients)? syncServerSources,
     String Function()? profileName,
     int? shelfSeed,
+    Future<List<FriendLikes>> Function()? friendLikes,
     // A private field cannot be a named initializing formal callers can pass.
     // ignore: prefer_initializing_formals
   }) : _watchStateStore = watchStateStore,
        _now = now ?? DateTime.now,
        _profileName = profileName ?? _noProfileName,
+       _friendLikes = friendLikes ?? _noFriendLikes,
        _shelfSeed = shelfSeed ?? _launchShelfSeed,
        _isRefreshBlocked = isRefreshBlocked ?? _neverBlocked,
        _syncSystemShelfOverride = syncSystemShelf,
@@ -183,6 +187,12 @@ class DiscoverProvider extends ChangeNotifier with DisposableChangeNotifierMixin
   final int _shelfSeed;
   List<MergedItem>? _shelfTitles;
   bool _shelfCatalogueLoading = false;
+
+  /// Plex friends' highly rated titles, loaded once per provider alongside the
+  /// shelf catalogue. Empty until the community fetch returns; the shelves
+  /// then gain one row per friend without a catalogue refetch.
+  final Future<List<FriendLikes>> Function() _friendLikes;
+  List<FriendLikes> _friendShelves = const [];
   Timer? _shelfClock;
   StreamSubscription<LibraryChangeEvent>? _libraryEventSubscription;
   late final RefreshPacer _libraryEventPacer;
@@ -983,6 +993,7 @@ class DiscoverProvider extends ChangeNotifier with DisposableChangeNotifierMixin
       profileName: _profileName(),
       now: _now(),
       seed: _shelfSeed,
+      friendLikes: _friendShelves,
     );
     return [for (final shelf in shelves) _shelfHub(shelf)];
   }
@@ -991,16 +1002,33 @@ class DiscoverProvider extends ChangeNotifier with DisposableChangeNotifierMixin
     if (!PlatformDetector.isAppleTV() || _shelfTitles != null || _shelfCatalogueLoading) return;
     _shelfCatalogueLoading = true;
     try {
+      final friendLikes = _loadFriendLikes();
       final fetched = await _multiServer.aggregationService.getShelfCatalogueFromAllServers(
         hiddenLibraryKeys: _hiddenLibraries.hiddenLibraryKeys,
       );
       if (isDisposed || fetched.succeededServerIds.isEmpty) return;
       _shelfTitles = fetched.titles;
       _onShelfClock();
+      await friendLikes;
     } catch (e) {
       appLogger.w('DiscoverProvider: shelf catalogue load failed', error: e);
     } finally {
       _shelfCatalogueLoading = false;
+    }
+  }
+
+  /// Runs beside the catalogue fetch so a slow or failing community call
+  /// never delays the shelves; friends' rows appear when it returns.
+  Future<void> _loadFriendLikes() async {
+    try {
+      final likes = await _friendLikes();
+      if (isDisposed || likes.isEmpty) return;
+      _friendShelves = likes;
+      if (_shelfTitles == null) return;
+      _deriveRows();
+      safeNotifyListeners();
+    } catch (e) {
+      appLogger.w('DiscoverProvider: friends\' likes unavailable', error: e);
     }
   }
 

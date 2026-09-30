@@ -18,6 +18,7 @@ import 'package:plezy/services/multi_server_manager.dart';
 import 'package:plezy/services/plex_api_cache.dart';
 import 'package:plezy/services/plex_client.dart';
 import 'package:plezy/services/settings_service.dart';
+import 'package:plezy/shelves/shelf_composer.dart';
 import 'package:plezy/utils/platform_detector.dart';
 
 import '../test_helpers/backend_client_fixtures.dart';
@@ -162,7 +163,7 @@ void main() {
   late DateTime currentTime;
   final providers = <DiscoverProvider>[];
 
-  DiscoverProvider build({int seed = 1, DateTime Function()? now}) {
+  DiscoverProvider build({int seed = 1, DateTime Function()? now, Future<List<FriendLikes>> Function()? friendLikes}) {
     final provider = DiscoverProvider(
       multiServer,
       hiddenLibraries,
@@ -173,6 +174,7 @@ void main() {
       syncSystemShelf: (_, _) async {},
       profileName: () => 'Robin',
       shelfSeed: seed,
+      friendLikes: friendLikes,
     );
     providers.add(provider);
     return provider;
@@ -355,5 +357,30 @@ void main() {
     expect(titles(provider), [_recentTitle]);
     expect(own.requests, isEmpty);
     expect(friend.requests, isEmpty);
+  });
+
+  test("a friend's likes add a shelf after the profile's, from any server, once the community call returns", () async {
+    final likes = Completer<List<FriendLikes>>();
+    friend.movies = [for (var i = 1; i <= 5; i++) _movie('x$i', title: 'Friend Pick $i', genre: 'Drama')];
+    manager.borrowed.add(ServerId('server-2'));
+    final provider = build(friendLikes: () => likes.future);
+    await provider.load();
+    await settle();
+
+    expect(titles(provider), ['Spookies', 'Family Movie Night', 'Robin Liked', _recentTitle]);
+    final catalogueRequests = own.catalogueRequests;
+
+    likes.complete([
+      FriendLikes(name: 'Sam', likedIds: {'x1', 'x2', 'x3', 'x4', 'x5', 'h2'}),
+      FriendLikes(name: 'Kim', likedIds: {'x1'}),
+    ]);
+    await settle();
+
+    expect(titles(provider), ['Spookies', 'Family Movie Night', 'Robin Liked', 'Sam Liked', _recentTitle]);
+    expect(
+      itemIds(shelf(provider, 'Sam Liked')),
+      unorderedEquals([for (var i = 1; i <= 5; i++) 'server-2:x$i', 'server-1:h2']),
+    );
+    expect(own.catalogueRequests, catalogueRequests);
   });
 }

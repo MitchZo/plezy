@@ -9,6 +9,7 @@ import '../focus/covered_route_focus_boundary.dart';
 import '../focus/key_event_utils.dart';
 import '../media/ids.dart';
 import '../media/media_server_client.dart';
+import '../profiles/active_plex_identity.dart';
 import '../profiles/active_profile_provider.dart';
 import '../profiles/plex_home_service.dart';
 import '../profiles/profile_connection_registry.dart';
@@ -33,9 +34,13 @@ import '../services/music/music_playback_service.dart';
 import '../services/music/music_playback_service_impl.dart';
 import '../services/music/music_session_store.dart';
 import '../services/offline_watch_sync_service.dart';
+import '../services/plex_community_client.dart';
 import '../services/storage_service.dart';
 import '../services/system_shelf_service.dart';
+import '../shelves/shelf_composer.dart';
 import '../utils/app_logger.dart';
+import '../utils/media_server_http_client.dart';
+import '../utils/media_server_timeouts.dart';
 import '../watch_together/providers/watch_together_provider.dart';
 import '../widgets/music/mini_player.dart';
 import '../widgets/agent_control_scope.dart';
@@ -50,6 +55,29 @@ CatalogSourcesProvider _createCatalogSourcesProvider(BuildContext context) {
       profileConnections: context.read<ProfileConnectionRegistry>(),
     ),
   );
+}
+
+/// Friends belong to the Plex account, not to a Home user, so this always
+/// uses the account-owner token even on a Plex Home profile.
+Future<List<FriendLikes>> _loadFriendLikes(BuildContext context) async {
+  final identity = await resolveActivePlexIdentity(
+    activeProfile: context.read<ActiveProfileProvider>(),
+    connections: context.read<ConnectionRegistry>(),
+    profileConnections: context.read<ProfileConnectionRegistry>(),
+  );
+  if (identity == null) return const [];
+  final http = MediaServerHttpClient(
+    connectTimeout: MediaServerTimeouts.plexTvConnect,
+    receiveTimeout: MediaServerTimeouts.plexTvReceive,
+  );
+  try {
+    return await PlexCommunityClient(
+      http,
+      clientIdentifier: identity.account.clientIdentifier,
+    ).friendLikes(identity.account.accountToken);
+  } finally {
+    http.close();
+  }
 }
 
 /// Root route for an active profile session.
@@ -248,6 +276,7 @@ class _ProfileSessionScreenState extends State<ProfileSessionScreen> {
                     isRefreshBlocked: () => VideoPlayerScreenState.activeGlobalKey != null,
                     profileId: activeId,
                     profileName: () => activeProfile.active?.displayName ?? '',
+                    friendLikes: () => _loadFriendLikes(context),
                   );
                 },
               ),

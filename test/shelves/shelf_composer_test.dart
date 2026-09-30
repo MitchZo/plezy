@@ -18,10 +18,12 @@ MediaItem _item(
   int? viewCount,
   int? viewedLeafCount,
   String? released,
+  String? guid,
 }) {
   return MediaItem.plex(
     id: id,
     kind: kind,
+    guid: guid ?? 'plex://${kind == MediaKind.show ? 'show' : 'movie'}/$id',
     title: title ?? id,
     serverId: 'srv',
     genres: genres,
@@ -45,8 +47,19 @@ List<ShelfCandidate> _owned(List<MediaItem> items) => [for (final item in items)
 
 final _offSeasonNoon = DateTime(2026, 3, 10, 12);
 
-List<Shelf> _compose(List<ShelfCandidate> catalogue, {DateTime? now, int seed = 1, String name = 'Maya'}) =>
-    composeShelves(catalogue: catalogue, profileName: name, now: now ?? _offSeasonNoon, seed: seed);
+List<Shelf> _compose(
+  List<ShelfCandidate> catalogue, {
+  DateTime? now,
+  int seed = 1,
+  String name = 'Maya',
+  List<FriendLikes> friends = const [],
+}) => composeShelves(
+  catalogue: catalogue,
+  profileName: name,
+  now: now ?? _offSeasonNoon,
+  seed: seed,
+  friendLikes: friends,
+);
 
 List<String> _titles(List<Shelf> shelves) => [for (final shelf in shelves) shelf.title];
 
@@ -206,6 +219,45 @@ void main() {
       final catalogue = _many(10, 'low', (id) => _item(id, userRating: 6));
 
       expect(_titles(_compose(catalogue)), isEmpty);
+    });
+  });
+
+  group('<friend> Liked', () {
+    final sam = FriendLikes(name: 'Sam', likedIds: {'a', 'b', 'c', 'd', 'e', 'show', 'missing'});
+
+    test('holds the catalogue titles whose Plex Discover id a friend rated highly, after the fixed shelves', () {
+      final catalogue = _owned([
+        for (final id in ['a', 'b', 'c', 'd', 'e']) _item(id),
+        _item('show', kind: MediaKind.show),
+        _item('unrated'),
+        _item('legacy', guid: 'com.plexapp.agents.imdb://tt1?lang=en'),
+        ..._many(5, 'mine', (id) => _item(id, userRating: 9)).map((c) => c.item),
+      ]);
+
+      final shelves = _compose(catalogue, friends: [sam]);
+
+      expect(_titles(shelves), ['Maya Liked', 'Sam Liked']);
+      expect(_ids(shelves, 'Sam Liked'), unorderedEquals(['a', 'b', 'c', 'd', 'e', 'show']));
+    });
+
+    test('draws from borrowed servers and keeps friends in the given order', () {
+      final borrowed = [
+        for (final id in ['a', 'b', 'c', 'd', 'e']) ShelfCandidate(_item(id), borrowed: true),
+      ];
+      final kim = FriendLikes(name: 'Kim', likedIds: {'a', 'b', 'c', 'd', 'e'});
+
+      final shelves = _compose(borrowed, friends: [kim, sam]);
+
+      expect(_titles(shelves), ['Kim Liked', 'Sam Liked']);
+      expect(_ids(shelves, 'Kim Liked'), unorderedEquals(['a', 'b', 'c', 'd', 'e']));
+    });
+
+    test('is absent for a friend with fewer than five matching titles', () {
+      final catalogue = _owned([
+        for (final id in ['a', 'b', 'c', 'd']) _item(id),
+      ]);
+
+      expect(_titles(_compose(catalogue, friends: [sam])), isEmpty);
     });
   });
 

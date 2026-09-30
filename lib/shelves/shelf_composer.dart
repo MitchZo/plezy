@@ -18,6 +18,24 @@ class Shelf {
   final List<MediaItem> items;
 }
 
+/// One Plex friend's highly rated titles, keyed by Plex Discover id (the
+/// tail of a `plex://movie/<id>` or `plex://show/<id>` guid) so the rating
+/// matches any copy of the title on any reachable server.
+class FriendLikes {
+  const FriendLikes({required this.name, required this.likedIds});
+
+  final String name;
+  final Set<String> likedIds;
+}
+
+/// The Plex Discover id behind [item]'s guid, or null for legacy-agent and
+/// non-Plex items. Community ratings are keyed by this id.
+String? plexDiscoverId(MediaItem item) {
+  final guid = item.guid;
+  if (guid == null || !guid.startsWith('plex://')) return null;
+  return guid.substring(guid.lastIndexOf('/') + 1);
+}
+
 enum ShelfSort { shuffle, shuffleUnwatchedFirst, releaseDateDescending }
 
 typedef MonthDay = ({int month, int day});
@@ -114,18 +132,31 @@ final List<ShelfRule> shelfRules = [
   ),
 ];
 
+/// Friends' shelves follow the fixed rules, one `<Friend> Liked` per friend
+/// in the order given. A friend's rating is their own, so their shelf draws
+/// from borrowed servers too.
 List<Shelf> composeShelves({
   required List<ShelfCandidate> catalogue,
   required String profileName,
   required DateTime now,
   required int seed,
+  List<FriendLikes> friendLikes = const [],
 }) {
   final canonical = [...catalogue]..sort((a, b) => a.item.globalKey.compareTo(b.item.globalKey));
   return [
     for (final rule in shelfRules)
       if (_inWindow(rule, now)) ?_compose(rule, canonical, rule.title(profileName), now, seed),
+    for (final friend in friendLikes) ?_compose(_friendRule(friend), canonical, '${friend.name} Liked', now, seed),
   ];
 }
+
+ShelfRule _friendRule(FriendLikes friend) => ShelfRule(
+  title: (_) => '${friend.name} Liked',
+  qualifies: (item, _) => friend.likedIds.contains(plexDiscoverId(item)),
+  sort: ShelfSort.shuffle,
+  kinds: _moviesAndShows,
+  drawsBorrowed: true,
+);
 
 Shelf? _compose(ShelfRule rule, List<ShelfCandidate> catalogue, String title, DateTime now, int seed) {
   final eligible = [
