@@ -79,12 +79,20 @@ void main() {
   });
 
   group('holiday episodes', () {
-    final regular = testMediaItem(id: 'e1', kind: MediaKind.episode, title: 'The Pilot', grandparentTitle: 'Cheers');
+    // Episodes need a running time: a lineup skips anything it cannot schedule.
+    final regular = testMediaItem(
+      id: 'e1',
+      kind: MediaKind.episode,
+      title: 'The Pilot',
+      grandparentTitle: 'Cheers',
+      durationMs: 22 * 60000,
+    );
     final xmas = testMediaItem(
       id: 'e2',
       kind: MediaKind.episode,
-      title: "Christmas Cheers",
+      title: 'Christmas Cheers',
       grandparentTitle: 'Cheers',
+      durationMs: 22 * 60000,
     );
 
     test('are found and saved for their holiday', () {
