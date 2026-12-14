@@ -80,6 +80,9 @@ class _ChannelGuideScreenState extends State<ChannelGuideScreen> {
 
   DateTime get _to => _from.add(guideSpan);
 
+  /// What [channel] airs in the window, once loaded.
+  List<(ScheduledProgram, MediaItem)> _programsOn(VirtualChannel channel) => _programs[channel.id] ?? const [];
+
   Future<void> _load() async {
     final provider = context.read<VirtualChannelsProvider>();
     final from = _from;
@@ -187,7 +190,7 @@ class _ChannelGuideScreenState extends State<ChannelGuideScreen> {
                                 child: _loaded.contains(channel.id)
                                     ? Stack(
                                         children: [
-                                          for (final (program, item) in _programs[channel.id] ?? const [])
+                                          for (final (program, item) in _programsOn(channel))
                                             if (guideCell(program, _from, _to) case final cell?)
                                               Positioned(
                                                 left: cell.start * _minuteWidth,
