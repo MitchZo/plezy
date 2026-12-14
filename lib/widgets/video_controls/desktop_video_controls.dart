@@ -75,6 +75,9 @@ class DesktopVideoControls extends StatefulWidget {
 
   final String? liveChannelName;
 
+  /// Show a live-TV symbol instead of pause while a virtual channel plays.
+  final bool isBroadcast;
+
   // Live TV time-shift
   final CaptureBuffer? captureBuffer;
   final bool isAtLiveEdge;
@@ -141,6 +144,7 @@ class DesktopVideoControls extends StatefulWidget {
     this.hasFirstFrame,
     this.thumbnailDataBuilder,
     this.liveChannelName,
+    this.isBroadcast = false,
     this.captureBuffer,
     this.isAtLiveEdge = true,
     this.liveEpochForPosition,
@@ -800,10 +804,14 @@ class DesktopVideoControlsState extends State<DesktopVideoControls> {
                       return _buildFocusableButton(
                         focusNode: _playPauseFocusNode,
                         index: 3,
-                        icon: isPlaying ? Symbols.pause_rounded : Symbols.play_arrow_rounded,
+                        icon: isPlaying
+                            ? (widget.isBroadcast ? Symbols.live_tv_rounded : Symbols.pause_rounded)
+                            : Symbols.play_arrow_rounded,
                         iconSize: 32,
                         onPressed: _canControl ? widget.onPlayPause : null,
-                        semanticLabel: isPlaying ? t.videoControls.pauseButton : t.videoControls.playButton,
+                        semanticLabel: isPlaying
+                            ? (widget.isBroadcast ? t.liveTv.live : t.videoControls.pauseButton)
+                            : t.videoControls.playButton,
                       );
                     },
                   ),

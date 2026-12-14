@@ -1932,7 +1932,8 @@ class _MainScreenState extends State<MainScreen>
   /// Whether the Live TV tab is currently visible
   /// Use the synchronized value so screens list and nav bar always agree.
   /// Updated by _handleLiveTvChanged when the provider notifies.
-  bool get _hasLiveTv => _lastHasLiveTv;
+  // Live TV always shows: besides tuners, it hosts the user's virtual channels.
+  bool get _hasLiveTv => true;
 
   List<NavigationTab> _getVisibleTabs(bool isOffline) {
     return NavigationTab.getVisibleTabs(isOffline: isOffline, hasLiveTv: _hasLiveTv, hasExplore: _lastHasExplore);

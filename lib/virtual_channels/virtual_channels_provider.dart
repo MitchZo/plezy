@@ -21,11 +21,13 @@ class VirtualChannelsProvider extends ChangeNotifier {
     VirtualChannelService? service,
     this._now = DateTime.now,
     this.joinUpcomingWithin = const Duration(minutes: 30),
-  }) : _store = store ?? VirtualChannelStore() {
-    _service = service ?? VirtualChannelService(resolver: LineupResolver(clients: clients), store: _store, now: _now);
+  }) : _store = store ?? VirtualChannelStore(),
+       _resolver = LineupResolver(clients: clients) {
+    _service = service ?? VirtualChannelService(resolver: _resolver, store: _store, now: _now);
   }
 
   final VirtualChannelStore _store;
+  final LineupResolver _resolver;
   late final VirtualChannelService _service;
   final DateTime Function() _now;
 
@@ -68,6 +70,12 @@ class VirtualChannelsProvider extends ChangeNotifier {
     _channels = await _store.remove(profileId, channelId);
     notifyListeners();
   }
+
+  /// Every show on the connected servers, for the channel editor's picker.
+  Future<List<MediaItem>> allShows() => _resolver.allShows();
+
+  /// The playable items [pool] would air, for the editor's preview.
+  Future<List<MediaItem>> preview(ContentPool pool) => _resolver.resolvePool(pool);
 
   /// Forget cached lineups, e.g. after a library changed.
   void clearCache() => _service.clearCache();

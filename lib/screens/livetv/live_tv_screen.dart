@@ -34,11 +34,13 @@ import 'live_tv_server_iteration.dart';
 import 'reorder_favorites_sheet.dart';
 import 'tabs/guide_tab.dart';
 import 'tabs/recordings_tab.dart';
+import 'live_tv_refresh_mixin.dart';
 import 'tabs/whats_on_tab.dart';
+import '../../virtual_channels/ui/channels_tab.dart';
 
 typedef _FavoriteScope = ({String source, String storeKey, FavoriteChannelPersistenceMode mode});
 
-enum LiveTvTab { guide, whatsOn, recordings }
+enum LiveTvTab { guide, whatsOn, recordings, channels }
 
 class LiveTvScreen extends StatefulWidget {
   const LiveTvScreen({super.key});
@@ -53,9 +55,11 @@ class _LiveTvScreenState extends State<LiveTvScreen>
   final _guideTabFocusNode = FocusNode(debugLabel: 'tab_chip_guide');
   final _whatsOnTabFocusNode = FocusNode(debugLabel: 'tab_chip_whats_on');
   final _recordingsTabFocusNode = FocusNode(debugLabel: 'tab_chip_recordings');
+  final _channelsTabFocusNode = FocusNode(debugLabel: 'tab_chip_channels');
   final _guideTabKey = GlobalKey<GuideTabState>();
   final _whatsOnTabKey = GlobalKey<WhatsOnTabState>();
   final _recordingsTabKey = GlobalKey<RecordingsTabState>();
+  final _channelsTabKey = GlobalKey<ChannelsTabState>();
 
   /// Focus target for the "Show all channels" action shown when the favorites
   /// filter empties the guide; lets D-pad users reach the action from the tab bar.
@@ -139,6 +143,7 @@ class _LiveTvScreenState extends State<LiveTvScreen>
     LiveTvTab.guide => _guideTabFocusNode,
     LiveTvTab.whatsOn => _whatsOnTabFocusNode,
     LiveTvTab.recordings => _recordingsTabFocusNode,
+    LiveTvTab.channels => _channelsTabFocusNode,
   };
 
   @override
@@ -158,6 +163,7 @@ class _LiveTvScreenState extends State<LiveTvScreen>
     _guideTabFocusNode.dispose();
     _whatsOnTabFocusNode.dispose();
     _recordingsTabFocusNode.dispose();
+    _channelsTabFocusNode.dispose();
     _guideEmptyStateActionFocusNode.dispose();
     disposeTabNavigation();
     super.dispose();
@@ -169,19 +175,24 @@ class _LiveTvScreenState extends State<LiveTvScreen>
       super.onTabChanged();
       // Pause/resume timers based on active tab
       if (tabController.index >= _visibleTabs.length) return;
-      switch (_visibleTabs[tabController.index]) {
+      final current = _visibleTabs[tabController.index];
+      for (final (tab, refreshable) in <(LiveTvTab, LiveTvRefreshMixin?)>[
+        (LiveTvTab.guide, _guideTabKey.currentState),
+        (LiveTvTab.whatsOn, _whatsOnTabKey.currentState),
+        (LiveTvTab.recordings, _recordingsTabKey.currentState),
+        (LiveTvTab.channels, _channelsTabKey.currentState),
+      ]) {
+        if (tab != current) refreshable?.pauseRefresh();
+      }
+      switch (current) {
         case LiveTvTab.guide:
-          _whatsOnTabKey.currentState?.pauseRefresh();
-          _recordingsTabKey.currentState?.pauseRefresh();
           _guideTabKey.currentState?.resumeRefresh();
         case LiveTvTab.whatsOn:
-          _guideTabKey.currentState?.pauseRefresh();
-          _recordingsTabKey.currentState?.pauseRefresh();
           _whatsOnTabKey.currentState?.resumeRefresh();
         case LiveTvTab.recordings:
-          _guideTabKey.currentState?.pauseRefresh();
-          _whatsOnTabKey.currentState?.pauseRefresh();
           _recordingsTabKey.currentState?.resumeRefresh();
+        case LiveTvTab.channels:
+          _channelsTabKey.currentState?.resumeRefresh();
       }
     }
   }
@@ -199,6 +210,10 @@ class _LiveTvScreenState extends State<LiveTvScreen>
   ///   client-side channel re-fetch.
   /// - Recordings: re-fetches scheduled recordings + rules.
   Future<void> _onRefresh() async {
+    if (_currentTab == LiveTvTab.channels) {
+      await _channelsTabKey.currentState?.reload();
+      return;
+    }
     if (_currentTab == LiveTvTab.recordings) {
       await _recordingsTabKey.currentState?.reload();
       return;
@@ -283,7 +298,13 @@ class _LiveTvScreenState extends State<LiveTvScreen>
       canProcessRules = canProcessRules || dvr.supportsRuleProcessing;
     }
     return (
-      tabs: [LiveTvTab.guide, if (hasPlexServer) LiveTvTab.whatsOn, if (hasDvr) LiveTvTab.recordings],
+      // Without a tuner, Live TV still hosts the user's own channels.
+      tabs: [
+        if (multiServer.liveTvServers.isNotEmpty) LiveTvTab.guide,
+        if (hasPlexServer) LiveTvTab.whatsOn,
+        if (hasDvr) LiveTvTab.recordings,
+        LiveTvTab.channels,
+      ],
       canProcessRules: canProcessRules,
     );
   }
@@ -360,9 +381,10 @@ class _LiveTvScreenState extends State<LiveTvScreen>
       final liveTvServers = multiServer.liveTvServers;
 
       if (liveTvServers.isEmpty) {
+        // No tuner: only the Channels tab shows, so this is not an error.
         setState(() {
           _isLoading = false;
-          _error = t.liveTv.noDvr;
+          _channels = [];
         });
         return;
       }
@@ -743,6 +765,8 @@ class _LiveTvScreenState extends State<LiveTvScreen>
           _whatsOnTabKey.currentState?.focusFirstHub();
         case LiveTvTab.recordings:
           _recordingsTabKey.currentState?.focusContent();
+        case LiveTvTab.channels:
+          _channelsTabKey.currentState?.focusContent();
       }
     }
     setState(() {
@@ -758,6 +782,7 @@ class _LiveTvScreenState extends State<LiveTvScreen>
       LiveTvTab.guide => t.liveTv.guide,
       LiveTvTab.whatsOn => t.liveTv.whatsOn,
       LiveTvTab.recordings => t.liveTv.recordings,
+      LiveTvTab.channels => 'Channels',
     };
   }
 
@@ -781,6 +806,7 @@ class _LiveTvScreenState extends State<LiveTvScreen>
     final useSideNav = PlatformDetector.shouldUseSideNavigation(context);
 
     final isRecordings = _currentTab == LiveTvTab.recordings;
+    final hasGuide = _visibleTabs.contains(LiveTvTab.guide);
     return Scaffold(
       appBar: AppBar(
         title: useSideNav ? TabChipStrip(children: _buildTabChipItems()) : Text(t.liveTv.title),
@@ -794,8 +820,13 @@ class _LiveTvScreenState extends State<LiveTvScreen>
               // the tab chips, and RIGHT selects each tab it crosses — a
               // guide-only action would be unmounted before focus could ever
               // reach it. Selecting a result switches back to the guide tab.
-              FocusableAction(icon: Symbols.search_rounded, tooltip: t.liveTv.searchGuide, onPressed: _showGuideSearch),
-              if (!isRecordings)
+              if (hasGuide)
+                FocusableAction(
+                  icon: Symbols.search_rounded,
+                  tooltip: t.liveTv.searchGuide,
+                  onPressed: _showGuideSearch,
+                ),
+              if (!isRecordings && hasGuide)
                 FocusableAction(
                   icon: _showFavoritesOnly ? Symbols.star_rounded : Symbols.star_outline_rounded,
                   iconFill: _showFavoritesOnly ? 1.0 : 0.0,
@@ -832,7 +863,8 @@ class _LiveTvScreenState extends State<LiveTvScreen>
   Widget _buildTabContent(LiveTvTab tab, List<LiveTvChannel> guideChannels) {
     return switch (tab) {
       LiveTvTab.guide =>
-        guideChannels.isEmpty && _channels.isNotEmpty
+        _tunerState() ??
+            (guideChannels.isEmpty && _channels.isNotEmpty
             ? EmptyStateWidget(
                 icon: Symbols.star_outline_rounded,
                 message: t.liveTv.noFavoriteChannels,
@@ -851,21 +883,19 @@ class _LiveTvScreenState extends State<LiveTvScreen>
                 onToggleFavorite: _toggleFavorite,
                 onNavigateUp: focusTabBar,
                 onBack: onTabBarBack,
-              ),
-      LiveTvTab.whatsOn => WhatsOnTab(
-        key: _whatsOnTabKey,
-        channels: _channels,
-        onNavigateUp: focusTabBar,
-        onBack: onTabBarBack,
-      ),
+              )),
+      LiveTvTab.whatsOn =>
+        _tunerState() ??
+            WhatsOnTab(key: _whatsOnTabKey, channels: _channels, onNavigateUp: focusTabBar, onBack: onTabBarBack),
       LiveTvTab.recordings => RecordingsTab(key: _recordingsTabKey, onNavigateUp: focusTabBar, onBack: onTabBarBack),
+      LiveTvTab.channels => ChannelsTab(key: _channelsTabKey, onNavigateUp: focusTabBar, onBack: onTabBarBack),
     };
   }
 
-  Widget _buildLiveTvBody(bool useSideNav) {
-    if (_isLoading) {
-      return const Center(child: CircularProgressIndicator());
-    }
+  /// Loading, error and empty states of the tuner tabs, or null when their
+  /// content can show. Kept inside those tabs so they never cover Channels.
+  Widget? _tunerState() {
+    if (_isLoading) return const Center(child: CircularProgressIndicator());
     if (_error != null) {
       return ErrorStateWidget(
         message: _error!,
@@ -875,10 +905,11 @@ class _LiveTvScreenState extends State<LiveTvScreen>
         actionUseBackgroundFocus: true,
       );
     }
-    if (_channels.isEmpty && !_visibleTabs.contains(LiveTvTab.recordings)) {
-      return Center(child: Text(t.liveTv.noChannels));
-    }
+    if (_channels.isEmpty) return Center(child: Text(t.liveTv.noChannels));
+    return null;
+  }
 
+  Widget _buildLiveTvBody(bool useSideNav) {
     final guideChannels = _filteredChannels;
 
     return Column(

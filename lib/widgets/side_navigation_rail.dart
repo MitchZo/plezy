@@ -989,7 +989,9 @@ class SideNavigationRailState extends State<SideNavigationRail> with MountedSetS
     final isCollapsed = !_shouldExpand;
     final effectiveCollapsedWidth = collapsedWidthForContext(context);
     final horizontalPadding = horizontalPaddingForContext(context, isCollapsed: isCollapsed);
-    final hasLiveTv = context.watch<MultiServerProvider>().hasLiveTv;
+    // Live TV always shows: besides tuners, it hosts the user's virtual channels.
+    context.watch<MultiServerProvider>();
+    const hasLiveTv = true;
     final hasUnreachableServers = context.select<MultiServerProvider, bool>((p) => p.hasUnreachableServers);
     final showOfflineGlyph = hasUnreachableServers && PlatformDetector.isTV();
     // Nullable watch: rail tests (and any host without the profile session

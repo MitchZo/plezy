@@ -109,8 +109,12 @@ class LineupResolver {
     return result;
   }
 
+  /// Every show on the connected servers, by title, for show pickers.
+  Future<List<MediaItem>> allShows() => resolveShows(const ShowRule(), capped: false);
+
   /// Every show matching [rule], without duplicates across servers, by title.
-  Future<List<MediaItem>> resolveShows(ShowRule rule) async {
+  /// With [capped], at most [maxShowsPerRule].
+  Future<List<MediaItem>> resolveShows(ShowRule rule, {bool capped = true}) async {
     final seen = <String>{};
     final result = <MediaItem>[];
     await _forEachLibrary(rule.serverIds, MediaKind.show, (client, library) async {
@@ -121,7 +125,7 @@ class LineupResolver {
       }
     });
     result.sort((a, b) => _sortTitle(a).compareTo(_sortTitle(b)));
-    if (result.length > maxShowsPerRule) {
+    if (capped && result.length > maxShowsPerRule) {
       appLogger.w('Virtual channels: show rule matched ${result.length} shows; using the first $maxShowsPerRule');
       return result.sublist(0, maxShowsPerRule);
     }

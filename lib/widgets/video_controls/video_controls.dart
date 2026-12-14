@@ -640,6 +640,10 @@ class PlexVideoControls extends StatefulWidget {
   /// Channel name for live TV display
   final String? liveChannelName;
 
+  /// A virtual channel playing like broadcast TV: the play/pause button shows
+  /// a live-TV symbol while playing (the viewer cannot pause).
+  final bool isBroadcast;
+
   /// Capture buffer for live TV time-shift (null = no time-shift support)
   final CaptureBuffer? captureBuffer;
 
@@ -736,6 +740,7 @@ class PlexVideoControls extends StatefulWidget {
     this.thumbnailDataBuilder,
     this.isLive = false,
     this.liveChannelName,
+    this.isBroadcast = false,
     this.captureBuffer,
     this.isAtLiveEdge = true,
     this.liveEpochForPosition,
@@ -1342,6 +1347,7 @@ class _PlexVideoControlsState extends State<PlexVideoControls>
                                                       thumbnailDataBuilder: widget.thumbnailDataBuilder,
                                                       isLive: widget.isLive,
                                                       liveChannelName: widget.liveChannelName,
+                                                      isBroadcast: widget.isBroadcast,
                                                       captureBuffer: widget.captureBuffer,
                                                       isAtLiveEdge: widget.isAtLiveEdge,
                                                       liveEpochForPosition: widget.liveEpochForPosition,

@@ -64,6 +64,9 @@ class MobileVideoControls extends StatefulWidget {
 
   final String? liveChannelName;
 
+  /// Show a live-TV symbol instead of pause while a virtual channel plays.
+  final bool isBroadcast;
+
   // Live TV time-shift
   final CaptureBuffer? captureBuffer;
   final bool isAtLiveEdge;
@@ -113,6 +116,7 @@ class MobileVideoControls extends StatefulWidget {
     this.thumbnailDataBuilder,
     this.isLive = false,
     this.liveChannelName,
+    this.isBroadcast = false,
     this.captureBuffer,
     this.isAtLiveEdge = true,
     this.liveEpochForPosition,
@@ -366,8 +370,12 @@ class _MobileVideoControlsState extends State<MobileVideoControls> with SingleTi
               const SizedBox(width: 24),
             ],
             CircularControlButton(
-              semanticLabel: isPlaying ? t.videoControls.pauseButton : t.videoControls.playButton,
-              icon: isPlaying ? Symbols.pause_rounded : Symbols.play_arrow_rounded,
+              semanticLabel: isPlaying
+                  ? (widget.isBroadcast ? t.liveTv.live : t.videoControls.pauseButton)
+                  : t.videoControls.playButton,
+              icon: isPlaying
+                  ? (widget.isBroadcast ? Symbols.live_tv_rounded : Symbols.pause_rounded)
+                  : Symbols.play_arrow_rounded,
               iconSize: 72,
               onPressed: () {
                 widget.onPlayPause();

@@ -345,6 +345,7 @@ extension _VideoPlayerBuildMethods on VideoPlayerScreenState {
                         // A virtual channel uses the live layout: channel name
                         // and LIVE badge, no timeline, skips or speed control.
                         isLive: widget.isLive || widget.channel != null,
+                        isBroadcast: widget.channel != null,
                         liveChannelName: switch (widget.channel) {
                           final channel? => '${channel.channelNumber} · ${channel.channelName}',
                           null => _live.channelName,
