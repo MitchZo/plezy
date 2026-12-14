@@ -18,6 +18,7 @@ import '../virtual_channels_provider.dart';
 import 'editor_widgets.dart';
 import 'show_details_screen.dart';
 import 'show_picker_screen.dart';
+import 'show_rule_screen.dart';
 
 /// What the block editor decided: the new or changed block, or null when the
 /// block was deleted.
@@ -55,6 +56,9 @@ class _BlockEditorScreenState extends State<BlockEditorScreen> {
   // Time slot.
   int _lengthMinutes = 120;
   final List<ShowSource> _shows = [];
+
+  /// Shows chosen by genre or tag.
+  final List<ShowRuleSource> _showRules = [];
   final List<MovieSource> _movies = [];
   PoolOrder _order = PoolOrder.shuffle;
 
@@ -97,6 +101,8 @@ class _BlockEditorScreenState extends State<BlockEditorScreen> {
           switch (source) {
             case final ShowSource show:
               _shows.add(show);
+            case final ShowRuleSource rule:
+              _showRules.add(rule);
             case final MovieSource movie:
               _movies.add(movie);
             default:
@@ -118,11 +124,13 @@ class _BlockEditorScreenState extends State<BlockEditorScreen> {
       ? Recurrence.once(date: _date!, startMinute: _startMinute)
       : Recurrence.weekly(weekdays: _weekdays.toList()..sort(), startMinute: _startMinute);
 
-  ContentPool get _pool => ContentPool(sources: [..._shows, ..._movies, ..._otherSources], order: _order);
+  ContentPool get _pool =>
+      ContentPool(sources: [..._shows, ..._showRules, ..._movies, ..._otherSources], order: _order);
 
   String get _defaultTitle {
     if (_isMarathon) return _collection == null ? 'Marathon' : '${_collection!.title} marathon';
-    if (_shows.length == 1 && _movies.isEmpty) return _shows.single.title;
+    if (_shows.length == 1 && _showRules.isEmpty && _movies.isEmpty) return _shows.single.title;
+    if (_showRules.length == 1 && _shows.isEmpty && _movies.isEmpty) return showRuleSummary(_showRules.single.rule);
     return _movies.isNotEmpty && _shows.isEmpty ? 'Movie time' : 'Time slot';
   }
 
@@ -269,6 +277,24 @@ class _BlockEditorScreenState extends State<BlockEditorScreen> {
         _shows.removeAt(index);
       } else {
         _shows[index] = show;
+      }
+    });
+  }
+
+  /// Open the show rule at [index], or a new one when [index] is null.
+  Future<void> _editShowRule(int? index) async {
+    final result = await Navigator.of(context).push<ShowRuleResult>(
+      MaterialPageRoute(builder: (_) => ShowRuleScreen(source: index == null ? null : _showRules[index])),
+    );
+    if (result == null || !mounted) return;
+    setState(() {
+      final source = result.source;
+      if (index == null) {
+        if (source != null) _showRules.add(source);
+      } else if (source == null) {
+        _showRules.removeAt(index);
+      } else {
+        _showRules[index] = source;
       }
     });
   }
@@ -537,6 +563,18 @@ class _BlockEditorScreenState extends State<BlockEditorScreen> {
                 onSelect: () => _editShow(index),
               ),
             SettingRow(title: 'Add shows', icon: Symbols.add_rounded, onSelect: _addShows),
+            for (final (index, rule) in _showRules.indexed)
+              SettingRow(
+                title: showRuleSummary(rule.rule),
+                value: 'By genre or tag',
+                icon: Symbols.label_rounded,
+                onSelect: () => _editShowRule(index),
+              ),
+            SettingRow(
+              title: 'Add shows by genre or tag',
+              icon: Symbols.add_rounded,
+              onSelect: () => _editShowRule(null),
+            ),
             const SectionLabel('Movies'),
             for (final movie in _movies)
               SettingRow(
@@ -547,7 +585,7 @@ class _BlockEditorScreenState extends State<BlockEditorScreen> {
               ),
             SettingRow(title: 'Add movies', icon: Symbols.add_rounded, onSelect: _addMovies),
             if (_otherSources.isNotEmpty)
-              SectionLabel('Also plays ${_otherSources.length} rule-based source(s) not editable here yet'),
+              SectionLabel('Also plays ${_otherSources.length} other source(s) not editable here yet'),
             SettingRow(title: 'Order', value: _orderLabel(_order), onSelect: _chooseOrder),
           ],
           const SizedBox(height: 8),

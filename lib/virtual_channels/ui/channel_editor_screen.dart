@@ -19,6 +19,7 @@ import 'block_editor_screen.dart';
 import 'editor_widgets.dart';
 import 'show_details_screen.dart';
 import 'show_picker_screen.dart';
+import 'show_rule_screen.dart';
 
 /// Genres offered for movie channels. Plex, Jellyfin and Emby use these names.
 const movieGenres = [
@@ -74,6 +75,9 @@ class _ChannelEditorScreenState extends State<ChannelEditorScreen> {
   late int _number;
   _ContentKind _kind = _ContentKind.shows;
   final List<ShowSource> _shows = [];
+
+  /// Shows chosen by genre or tag.
+  final List<ShowRuleSource> _showRules = [];
 
   /// Movies picked by hand for a movie channel.
   final List<MovieSource> _movies = [];
@@ -133,6 +137,8 @@ class _ChannelEditorScreenState extends State<ChannelEditorScreen> {
         switch (source) {
           case final ShowSource show:
             _shows.add(show);
+          case final ShowRuleSource rule:
+            _showRules.add(rule);
           case final MovieSource movie:
             _kind = _ContentKind.movies;
             _movies.add(movie);
@@ -163,7 +169,7 @@ class _ChannelEditorScreenState extends State<ChannelEditorScreen> {
 
   ContentPool _pool() {
     final sources = <PoolSource>[
-      if (_kind == _ContentKind.shows) ..._shows,
+      if (_kind == _ContentKind.shows) ...[..._shows, ..._showRules],
       if (_kind == _ContentKind.movies) ..._movies,
       if (_kind == _ContentKind.movies && _playsMatchingMovies)
         MovieRuleSource(
@@ -282,6 +288,24 @@ class _ChannelEditorScreenState extends State<ChannelEditorScreen> {
         _shows.removeAt(index);
       } else {
         _shows[index] = show;
+      }
+    });
+  }
+
+  /// Open the show rule at [index], or a new one when [index] is null.
+  Future<void> _editShowRule(int? index) async {
+    final result = await Navigator.of(context).push<ShowRuleResult>(
+      MaterialPageRoute(builder: (_) => ShowRuleScreen(source: index == null ? null : _showRules[index])),
+    );
+    if (result == null || !mounted) return;
+    _update(() {
+      final source = result.source;
+      if (index == null) {
+        if (source != null) _showRules.add(source);
+      } else if (source == null) {
+        _showRules.removeAt(index);
+      } else {
+        _showRules[index] = source;
       }
     });
   }
@@ -513,6 +537,18 @@ class _ChannelEditorScreenState extends State<ChannelEditorScreen> {
                 onSelect: () => _editShow(index),
               ),
             SettingRow(title: 'Add shows', icon: Symbols.add_rounded, onSelect: _addShows),
+            for (final (index, rule) in _showRules.indexed)
+              SettingRow(
+                title: showRuleSummary(rule.rule),
+                value: 'By genre or tag',
+                icon: Symbols.label_rounded,
+                onSelect: () => _editShowRule(index),
+              ),
+            SettingRow(
+              title: 'Add shows by genre or tag',
+              icon: Symbols.add_rounded,
+              onSelect: () => _editShowRule(null),
+            ),
           ] else ...[
             const SectionLabel('Picked movies'),
             for (final movie in _movies)
@@ -564,7 +600,7 @@ class _ChannelEditorScreenState extends State<ChannelEditorScreen> {
               ),
           ],
           if (_otherSources.isNotEmpty)
-            SectionLabel('Also plays ${_otherSources.length} rule-based source(s) not editable here yet'),
+            SectionLabel('Also plays ${_otherSources.length} other source(s) not editable here yet'),
           const SectionLabel('Playback'),
           SettingRow(title: 'Order', value: _orderLabel(_order), onSelect: _chooseOrder),
           SettingRow(

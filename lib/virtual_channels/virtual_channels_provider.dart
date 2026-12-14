@@ -89,6 +89,12 @@ class VirtualChannelsProvider extends ChangeNotifier {
   /// air: a local server's copy, otherwise the best picture.
   Future<MediaItem> preferredCopy(List<MediaItem> copies) => _resolver.preferredCopy(copies);
 
+  /// Genre and tag names used by shows on the connected servers.
+  Future<({List<String> genres, List<String> tags})> showFacets() => _resolver.showFacets();
+
+  /// The shows [rule] matches, by title, without its cap.
+  Future<List<MediaItem>> showsMatching(ShowRule rule) => _resolver.resolveShows(rule, capped: false);
+
   /// Every collection and video playlist on the connected servers, by title.
   Future<List<({CollectionSource source, String server})>> allCollections() => _resolver.allCollections();
 

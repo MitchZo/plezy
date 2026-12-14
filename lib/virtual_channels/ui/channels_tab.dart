@@ -19,6 +19,7 @@ import '../virtual_channel.dart';
 import '../virtual_channel_service.dart';
 import '../virtual_channels_provider.dart';
 import 'channel_editor_screen.dart';
+import 'channel_guide_screen.dart';
 
 /// What a channel airs now and next, for its row.
 class _NowNext {
@@ -124,6 +125,11 @@ class ChannelsTabState extends State<ChannelsTab> with WidgetsBindingObserver, L
     if (!tuned && mounted) showErrorSnackBar(context, 'Nothing is on ${channel.name} right now.');
   }
 
+  Future<void> _openGuide() async {
+    await Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const ChannelGuideScreen()));
+    if (mounted) unawaited(_loadSchedules());
+  }
+
   Future<void> _openEditor([VirtualChannel? channel]) async {
     await Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => ChannelEditorScreen(channel: channel)));
     if (mounted) unawaited(_loadSchedules());
@@ -135,12 +141,21 @@ class ChannelsTabState extends State<ChannelsTab> with WidgetsBindingObserver, L
     return ListView(
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
       children: [
-        _NewChannelRow(
+        _ActionRow(
           focusNode: _newChannelFocusNode,
+          icon: Symbols.add_rounded,
+          label: 'New channel',
           onSelect: () => _openEditor(),
           onNavigateUp: widget.onNavigateUp,
           onBack: widget.onBack,
         ),
+        if (channels.isNotEmpty)
+          _ActionRow(
+            icon: Symbols.calendar_view_week_rounded,
+            label: 'Guide',
+            onSelect: _openGuide,
+            onBack: widget.onBack,
+          ),
         const SizedBox(height: 8),
         if (channels.isEmpty)
           Padding(
@@ -164,10 +179,20 @@ class ChannelsTabState extends State<ChannelsTab> with WidgetsBindingObserver, L
   }
 }
 
-class _NewChannelRow extends StatelessWidget {
-  const _NewChannelRow({required this.focusNode, required this.onSelect, this.onNavigateUp, this.onBack});
+/// A one-line action above the channel list: New channel, Guide.
+class _ActionRow extends StatelessWidget {
+  const _ActionRow({
+    required this.icon,
+    required this.label,
+    required this.onSelect,
+    this.focusNode,
+    this.onNavigateUp,
+    this.onBack,
+  });
 
-  final FocusNode focusNode;
+  final IconData icon;
+  final String label;
+  final FocusNode? focusNode;
   final VoidCallback onSelect;
   final VoidCallback? onNavigateUp;
   final VoidCallback? onBack;
@@ -183,7 +208,7 @@ class _NewChannelRow extends StatelessWidget {
       onSelect: onSelect,
       onNavigateUp: onNavigateUp,
       onBack: onBack,
-      semanticLabel: 'New channel',
+      semanticLabel: label,
       child: InkWell(
         canRequestFocus: false,
         onTap: onSelect,
@@ -191,9 +216,9 @@ class _NewChannelRow extends StatelessWidget {
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
           child: Row(
             children: [
-              const Icon(Symbols.add_rounded),
+              Icon(icon),
               const SizedBox(width: 12),
-              Text('New channel', style: theme.textTheme.bodyLarge?.copyWith(fontWeight: .w600)),
+              Text(label, style: theme.textTheme.bodyLarge?.copyWith(fontWeight: .w600)),
             ],
           ),
         ),

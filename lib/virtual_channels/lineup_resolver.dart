@@ -77,6 +77,33 @@ class LineupResolver {
     return sliceRange(ordered, block.fromIndex, block.toIndex);
   }
 
+  /// The genre and tag (Plex label) names used by shows on the connected
+  /// servers, by name, for show-rule pickers. A server that fails is logged
+  /// and skipped.
+  Future<({List<String> genres, List<String> tags})> showFacets() async {
+    final genres = <String, String>{};
+    final tags = <String, String>{};
+    await _forEachLibrary(const [], MediaKind.show, (client, library) async {
+      final available = await client.fetchLibraryFiltersWithValues(library.id, libraryKind: MediaKind.show);
+      for (final (names, fields) in [
+        (genres, const [MediaFilterField.genre]),
+        (tags, const ['label', MediaFilterField.tag]),
+      ]) {
+        final filter = available.filters.where((f) => fields.contains(f.filter)).firstOrNull;
+        if (filter == null) continue;
+        var values = available.cachedValues[filter.filter];
+        if (values == null && client is PlexClient) values = await client.getFilterValues(filter.key);
+        for (final value in values ?? const []) {
+          final name = value.title.trim();
+          if (name.isNotEmpty) names.putIfAbsent(name.toLowerCase(), () => name);
+        }
+      }
+    });
+    List<String> sorted(Map<String, String> names) =>
+        names.values.toList()..sort((a, b) => a.toLowerCase().compareTo(b.toLowerCase()));
+    return (genres: sorted(genres), tags: sorted(tags));
+  }
+
   /// Every collection (in movie and show libraries) and video playlist on the
   /// connected servers, by title, for marathon pickers. A server that fails is
   /// logged and skipped.
@@ -227,11 +254,14 @@ class LineupResolver {
   Future<List<MediaItem>> resolveShows(ShowRule rule, {bool capped = true, bool mergeServers = true}) async {
     final copies = _CopyPicker();
     final all = <MediaItem>[];
+    // A show left out on one server stays out when another server has it too.
+    final excludedTitles = <String>{};
     await _forEachLibrary(rule.serverIds, MediaKind.show, (client, library) async {
       final filters = await _serverFilters(client, library, MediaKind.show, genres: rule.genres, tags: rule.tags);
       if (filters == null) return;
       final local = isLocalServer(client);
       for (final show in await _drainLibrary(client, library, MediaKind.show, filters)) {
+        if (rule.excludedShowIds.contains(show.globalKey)) excludedTitles.add(_copyKey(show));
         if (!rule.matches(show)) continue;
         if (mergeServers) {
           copies.offer(show, local: local);
@@ -240,7 +270,10 @@ class LineupResolver {
         }
       }
     });
-    final result = (mergeServers ? copies.result : all)..sort((a, b) => _sortTitle(a).compareTo(_sortTitle(b)));
+    final result = [
+      for (final show in mergeServers ? copies.result : all)
+        if (!excludedTitles.contains(_copyKey(show))) show,
+    ]..sort((a, b) => _sortTitle(a).compareTo(_sortTitle(b)));
     if (capped && result.length > maxShowsPerRule) {
       appLogger.w('Virtual channels: show rule matched ${result.length} shows; using the first $maxShowsPerRule');
       return result.sublist(0, maxShowsPerRule);
