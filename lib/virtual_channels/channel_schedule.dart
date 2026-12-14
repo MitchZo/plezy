@@ -362,10 +362,29 @@ class ChannelPlayout {
     return PlayoutRun(programs: committedPrograms, committed: committed);
   }
 
+  /// [s] with its times in this playout's time zone (UTC with [utc], the
+  /// device's clock otherwise), so the programs generated from it are too.
+  /// Saved state comes back from storage in UTC.
+  PlayoutState _inZone(PlayoutState s) {
+    DateTime zoned(DateTime t) => utc ? t.toUtc() : t.toLocal();
+    final active = s.active;
+    return s
+      ..cursor = zoned(s.cursor)
+      ..lastBlockStart = s.lastBlockStart == null ? null : zoned(s.lastBlockStart!)
+      ..active = active == null
+          ? null
+          : ActiveBlock(
+              blockId: active.blockId,
+              scheduledStart: zoned(active.scheduledStart),
+              nextIndex: active.nextIndex,
+              joinOffset: active.joinOffset,
+            );
+  }
+
   /// Every program from [from] until the schedule passes [until], each with
   /// the state just before it.
   List<(ScheduledProgram, PlayoutState)> generate(PlayoutState from, DateTime until) {
-    final s = from.copy();
+    final s = _inZone(from.copy());
     final out = <(ScheduledProgram, PlayoutState)>[];
     PlayoutState? since;
     for (var guard = 0; s.cursor.isBefore(until) && guard < 50000; guard++) {

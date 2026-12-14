@@ -52,7 +52,11 @@ extension _VideoPlayerVirtualChannelMethods on VideoPlayerScreenState {
       _clearEpisodeLoadingFlags();
       // Nothing airs soon after this program: leave the player. A failed
       // channel change keeps the current program playing.
-      if (delta == 0) unawaited(_handleBackButton());
+      if (delta == 0) {
+        unawaited(_handleBackButton());
+      } else {
+        showAppSnackBar(context, 'No other channel is on the air');
+      }
       return;
     }
 

@@ -16,18 +16,18 @@ import 'virtual_channel_store.dart';
 /// Owns the active profile's channel list and tunes to channels.
 class VirtualChannelsProvider extends ChangeNotifier {
   VirtualChannelsProvider({
-    required Map<String, MediaServerClient> Function() clients,
+    required this._clients,
     VirtualChannelStore? store,
     VirtualChannelService? service,
     this._now = DateTime.now,
     this.joinUpcomingWithin = const Duration(minutes: 30),
-  }) : _store = store ?? VirtualChannelStore(),
-       _resolver = LineupResolver(clients: clients) {
+  }) : _store = store ?? VirtualChannelStore() {
     _service = service ?? VirtualChannelService(resolver: _resolver, store: _store, now: _now);
   }
 
+  final Map<String, MediaServerClient> Function() _clients;
   final VirtualChannelStore _store;
-  final LineupResolver _resolver;
+  late final LineupResolver _resolver = LineupResolver(clients: _clients);
   late final VirtualChannelService _service;
   final DateTime Function() _now;
 
@@ -41,6 +41,17 @@ class VirtualChannelsProvider extends ChangeNotifier {
   List<VirtualChannel> get channels => _channels;
 
   bool get hasChannels => _channels.isNotEmpty;
+
+  /// The servers channels can draw from (every visible, online server), by
+  /// name.
+  List<({String id, String name})> servers() {
+    final result = [
+      for (final MapEntry(:key, :value) in _clients().entries)
+        (id: key, name: (value.serverName?.trim().isNotEmpty ?? false) ? value.serverName!.trim() : key),
+    ];
+    result.sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
+    return result;
+  }
 
   /// Switch to [profileId]'s channels. Called when the active profile changes.
   Future<void> setActiveProfileId(String? profileId) async {
@@ -73,6 +84,10 @@ class VirtualChannelsProvider extends ChangeNotifier {
 
   /// Every show on the connected servers, for the channel editor's picker.
   Future<List<MediaItem>> allShows() => _resolver.allShows();
+
+  /// Which of [copies] of one show (on different servers) a channel should
+  /// air: a local server's copy, otherwise the best picture.
+  Future<MediaItem> preferredCopy(List<MediaItem> copies) => _resolver.preferredCopy(copies);
 
   /// The playable items [pool] would air, for the editor's preview.
   Future<List<MediaItem>> preview(ContentPool pool) => _resolver.resolvePool(pool);

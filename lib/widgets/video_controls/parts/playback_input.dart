@@ -49,7 +49,7 @@ extension _PlexVideoControlsPlaybackInputMethods on _PlexVideoControlsState {
   /// once the target is pinned at the start, the end, or the live edge, a
   /// press applies nothing and must not add a step to the readout (#2425).
   void _seekByWithFeedback(Duration delta) {
-    if (!widget.canControl || delta == Duration.zero) return;
+    if (!widget.canControl || widget.isBroadcast || delta == Duration.zero) return;
     final forward = !delta.isNegative;
 
     // Live TV: relative epoch-based skips go through the parent accumulator —
@@ -148,6 +148,7 @@ extension _PlexVideoControlsPlaybackInputMethods on _PlexVideoControlsState {
   /// Chapter-aware seek driven by a remote's transport keys. Shows a transient
   /// badge instead of raising the chrome (#1676).
   void _seekToChapterWithFeedback({required bool forward}) {
+    if (widget.isBroadcast) return;
     final resolved = _resolveChapterSeek(forward: forward);
     if (!resolved.usedChapters) {
       // No chapters: take the same coalesced path as every other badged seek.
@@ -773,7 +774,7 @@ extension _PlexVideoControlsPlaybackInputMethods on _PlexVideoControlsState {
   /// worth a round trip, and on the screen's seek path it would also announce
   /// a seek to a Watch Together room and re-poke the end-of-item trigger.
   void _handleDoubleTapSkip({required bool isForward}) {
-    if (!widget.canControl) return;
+    if (!widget.canControl || widget.isBroadcast) return;
 
     // This tap supersedes any burst the keyboard/D-pad left pending, and it
     // shares the badge with it. Retire that burst first, or its abandonment —

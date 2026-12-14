@@ -1,0 +1,29 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:plezy/media/media_kind.dart';
+import 'package:plezy/virtual_channels/program_title.dart';
+
+import '../test_helpers/media_items.dart';
+
+void main() {
+  test('an episode shows the show, the episode code and the episode title', () {
+    final item = testMediaItem(
+      id: 'e1',
+      kind: MediaKind.episode,
+      title: 'Pilot',
+      grandparentTitle: 'Cheers',
+      parentIndex: 1,
+      index: 1,
+    );
+    expect(programTitle(item), 'Cheers · S1E1 · Pilot');
+  });
+
+  test('an episode without numbers or a title still names its show', () {
+    final item = testMediaItem(id: 'e2', kind: MediaKind.episode, grandparentTitle: 'Cheers');
+    expect(programTitle(item), 'Cheers');
+  });
+
+  test('a movie keeps its own title', () {
+    final item = testMediaItem(id: 'm1', kind: MediaKind.movie, title: 'Alien');
+    expect(programTitle(item), 'Alien');
+  });
+}

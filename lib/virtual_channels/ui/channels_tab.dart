@@ -14,6 +14,7 @@ import '../../utils/formatters.dart';
 import '../../utils/snackbar_helper.dart';
 import '../channel_launcher.dart';
 import '../channel_schedule.dart';
+import '../program_title.dart';
 import '../virtual_channel.dart';
 import '../virtual_channel_service.dart';
 import '../virtual_channels_provider.dart';
@@ -232,12 +233,12 @@ class _ChannelRow extends StatelessWidget {
     } else if (now != null && nowItem != null) {
       final left = now.end.difference(DateTime.now());
       final minutes = left.inMinutes < 1 ? 1 : left.inMinutes;
-      nowLine = '${nowItem.displayTitle} · $minutes min left';
+      nowLine = '${programTitle(nowItem)} · $minutes min left';
     } else {
       nowLine = 'Off air';
     }
     final nextLine = next != null && nextItem != null
-        ? 'Next · ${formatClockTime(next.start, is24Hour: is24Hour)} · ${nextItem.displayTitle}'
+        ? 'Next · ${formatClockTime(next.start.toLocal(), is24Hour: is24Hour)} · ${programTitle(nextItem)}'
         : null;
     final total = now?.entry.duration.inSeconds ?? 0;
     final watched = now == null ? 0 : DateTime.now().difference(now.start).inSeconds + now.entryOffset.inSeconds;

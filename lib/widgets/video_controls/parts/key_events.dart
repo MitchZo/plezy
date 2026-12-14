@@ -247,6 +247,12 @@ extension _PlexVideoControlsKeyEventMethods on _PlexVideoControlsState {
     // the screen once per auto-repeat and drags the playhead minutes away
     // (#1375). Only the initial press acts — the repeats are the same press.
     final seekDirection = classifyPlayerSkipKey(event.logicalKey);
+    if (seekDirection != null && widget.isBroadcast) {
+      // A broadcast channel has no timeline to move along: the skip keys
+      // change the channel instead.
+      if (event is KeyDownEvent) _changeBroadcastChannel(forward: seekDirection == MediaSeekDirection.forward);
+      return KeyEventResult.handled;
+    }
     if (seekDirection != null) {
       // Same chrome treatment every other key reaching here gets: a visible
       // OSD stays up for the press, a hidden one stays down (#1676).
@@ -318,7 +324,11 @@ extension _PlexVideoControlsKeyEventMethods on _PlexVideoControlsState {
     // deliberate "show me the controls" gesture.
     if (!isMobile && key.isDpadDirection && playerDirectionalNavigationEnabled()) {
       if (!_showControls) {
-        if (key.isLeftKey || key.isRightKey) {
+        if ((key.isLeftKey || key.isRightKey) && widget.isBroadcast) {
+          // Left/right (a click or swipe on the Siri Remote) changes the
+          // channel; holding the key does not run through the lineup.
+          if (event is KeyDownEvent) _changeBroadcastChannel(forward: key.isRightKey);
+        } else if (key.isLeftKey || key.isRightKey) {
           if (shouldStartHiddenDirectionalSeek(event)) {
             _hiddenDirectionalSeek(forward: key == LogicalKeyboardKey.arrowRight, isRepeat: event is KeyRepeatEvent);
           }
@@ -354,5 +364,14 @@ extension _PlexVideoControlsKeyEventMethods on _PlexVideoControlsState {
     final result = _dispatchShortcut(event, onSkipMarker: _performAutoSkip);
     if (!consumeToPreventLeak) return result;
     return result == KeyEventResult.ignored ? KeyEventResult.handled : result;
+  }
+
+  /// Next or previous channel on a broadcast (virtual) channel, where the
+  /// left/right and skip keys would otherwise seek.
+  void _changeBroadcastChannel({required bool forward}) {
+    final change = forward ? widget.onNext : widget.onPrevious;
+    if (change == null) return;
+    _cancelAutoSkipFromUserInteraction();
+    change();
   }
 }

@@ -11,6 +11,7 @@ import '../media/media_server_client.dart';
 import '../services/plex_client.dart';
 import '../utils/app_logger.dart';
 import 'channel_schedule.dart';
+import 'server_preference.dart';
 import 'virtual_channel.dart';
 
 /// Whether [item] can air on a channel: a video with a known length.
@@ -94,42 +95,77 @@ class LineupResolver {
   /// because the backends differ in which comparisons they support. A server
   /// that fails is logged and skipped so one offline server never empties a
   /// channel.
+  ///
+  /// A movie on several servers airs from one copy: a local server's first,
+  /// otherwise the best picture.
   Future<List<MediaItem>> resolveMovies(MovieRule rule) async {
-    final seen = <String>{};
-    final result = <MediaItem>[];
+    final copies = _CopyPicker();
     await _forEachLibrary(rule.serverIds, MediaKind.movie, (client, library) async {
       final filters = await _serverFilters(client, library, MediaKind.movie, genres: rule.genres);
       if (filters == null) return;
       if (rule.unwatchedOnly) filters.add(const LibraryFilter(field: MediaFilterField.unwatched, values: ['1']));
+      final local = isLocalServer(client);
       for (final item in await _drainLibrary(client, library, MediaKind.movie, filters)) {
-        if (isSchedulable(item) && rule.matches(item) && seen.add(_dedupeKey(item))) result.add(item);
+        if (isSchedulable(item) && rule.matches(item)) copies.offer(item, local: local);
       }
     });
-    result.sort((a, b) => _sortTitle(a).compareTo(_sortTitle(b)));
-    return result;
+    return copies.result..sort((a, b) => _sortTitle(a).compareTo(_sortTitle(b)));
   }
 
-  /// Every show on the connected servers, by title, for show pickers.
-  Future<List<MediaItem>> allShows() => resolveShows(const ShowRule(), capped: false);
+  /// Every show on the connected servers, by title, for show pickers. A show
+  /// on several servers is listed once per server; [sameTitleKey] groups the
+  /// copies and [preferredCopy] chooses between them.
+  Future<List<MediaItem>> allShows() => resolveShows(const ShowRule(), capped: false, mergeServers: false);
 
-  /// Every show matching [rule], without duplicates across servers, by title.
-  /// With [capped], at most [maxShowsPerRule].
-  Future<List<MediaItem>> resolveShows(ShowRule rule, {bool capped = true}) async {
-    final seen = <String>{};
-    final result = <MediaItem>[];
+  /// Every show matching [rule], by title. With [mergeServers], a show on
+  /// several servers appears once, preferring a local server's copy. With
+  /// [capped], at most [maxShowsPerRule].
+  Future<List<MediaItem>> resolveShows(ShowRule rule, {bool capped = true, bool mergeServers = true}) async {
+    final copies = _CopyPicker();
+    final all = <MediaItem>[];
     await _forEachLibrary(rule.serverIds, MediaKind.show, (client, library) async {
       final filters = await _serverFilters(client, library, MediaKind.show, genres: rule.genres, tags: rule.tags);
       if (filters == null) return;
+      final local = isLocalServer(client);
       for (final show in await _drainLibrary(client, library, MediaKind.show, filters)) {
-        if (rule.matches(show) && seen.add(_dedupeKey(show))) result.add(show);
+        if (!rule.matches(show)) continue;
+        if (mergeServers) {
+          copies.offer(show, local: local);
+        } else {
+          all.add(show);
+        }
       }
     });
-    result.sort((a, b) => _sortTitle(a).compareTo(_sortTitle(b)));
+    final result = (mergeServers ? copies.result : all)..sort((a, b) => _sortTitle(a).compareTo(_sortTitle(b)));
     if (capped && result.length > maxShowsPerRule) {
       appLogger.w('Virtual channels: show rule matched ${result.length} shows; using the first $maxShowsPerRule');
       return result.sublist(0, maxShowsPerRule);
     }
     return result;
+  }
+
+  /// The copy of a show to add to a channel, among [copies] of it on different
+  /// servers: a local server's copy first; otherwise, of the copies with
+  /// (nearly) all the episodes, the one with the best picture. Falls back to
+  /// the first copy when no server answers.
+  Future<MediaItem> preferredCopy(List<MediaItem> copies) async {
+    if (copies.length < 2) return copies.single;
+    final clients = _clients();
+    final candidates = await Future.wait([
+      for (final show in copies)
+        () async {
+          final client = clients[show.serverId];
+          if (client == null) return null;
+          try {
+            final episodes = await client.fetchPlayableDescendants(show.id);
+            return (show: show, episodes: episodes, local: isLocalServer(client));
+          } catch (e, st) {
+            appLogger.w('Virtual channels: could not compare copies of ${show.title}', error: e, stackTrace: st);
+            return null;
+          }
+        }(),
+    ]);
+    return preferredShowCopy(candidates.nonNulls.toList())?.show ?? copies.first;
   }
 
   Future<List<List<MediaItem>>> _groupsFor(PoolSource source) async {
@@ -295,10 +331,30 @@ List<T> sliceRange<T>(List<T> items, int from, int? to) {
 
 String _sortTitle(MediaItem item) => (item.titleSort ?? item.title ?? '').toLowerCase();
 
-/// Identifies the same title on two servers: its guid when the server gives
-/// one, otherwise title plus year.
-String _dedupeKey(MediaItem item) {
-  final guid = item.guid;
-  if (guid != null && guid.isNotEmpty && !guid.startsWith('local://')) return guid;
-  return '${(item.title ?? '').toLowerCase()}|${item.year ?? ''}';
+/// Identifies the same title on two servers, whatever their kind (Plex,
+/// Jellyfin, Emby): the title, ignoring case and punctuation, plus the year.
+String sameTitleKey(MediaItem item) {
+  final title = (item.title ?? '')
+      .toLowerCase()
+      .replaceAll(RegExp("['\u2019]"), '')
+      .replaceAll(RegExp(r'[^\p{L}\p{N}]+', unicode: true), ' ')
+      .trim();
+  return '$title|${item.year ?? ''}';
+}
+
+/// Keeps one copy of each title: a local server's first, then the better
+/// picture; otherwise the first one offered.
+class _CopyPicker {
+  final _best = <String, ({MediaItem item, bool local})>{};
+
+  void offer(MediaItem item, {required bool local}) {
+    final key = sameTitleKey(item);
+    final current = _best[key];
+    if (current == null ||
+        isPreferredCopy(item, candidateLocal: local, current: current.item, currentLocal: current.local)) {
+      _best[key] = (item: item, local: local);
+    }
+  }
+
+  List<MediaItem> get result => [for (final entry in _best.values) entry.item];
 }

@@ -65,8 +65,10 @@ void main() {
     expect(await VirtualChannelStore().loadPlayout('p1', 'a'), isNull);
   });
 
-  test('nextFreeChannelNumber fills the first gap from 101', () {
+  test('nextFreeChannelNumber counts up from the highest channel', () {
     expect(nextFreeChannelNumber(const []), 101);
-    expect(nextFreeChannelNumber([channel('a', 101), channel('b', 103)]), 102);
+    expect(nextFreeChannelNumber([channel('a', 101), channel('b', 103)]), 104);
+    expect(nextFreeChannelNumber([channel('a', 7)]), 101);
+    expect(nextFreeChannelNumber([channel('a', 250), channel('b', 102)]), 251);
   });
 }

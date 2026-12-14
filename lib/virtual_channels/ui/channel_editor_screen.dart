@@ -64,6 +64,9 @@ class _ChannelEditorScreenState extends State<ChannelEditorScreen> {
   final List<ShowSource> _shows = [];
   final Set<String> _genres = {};
   int? _decade;
+
+  /// Servers a movie channel draws from; empty for every server.
+  final Set<String> _serverIds = {};
   PoolOrder _order = PoolOrder.shuffle;
   bool _countsTowardHistory = false;
 
@@ -94,6 +97,7 @@ class _ChannelEditorScreenState extends State<ChannelEditorScreen> {
             _kind = _ContentKind.movies;
             _genres.addAll(rule.genres);
             _decade = rule.yearFrom;
+            _serverIds.addAll(rule.serverIds);
           default:
             _otherSources.add(source);
         }
@@ -113,7 +117,12 @@ class _ChannelEditorScreenState extends State<ChannelEditorScreen> {
       if (_kind == _ContentKind.shows) ..._shows,
       if (_kind == _ContentKind.movies)
         MovieRuleSource(
-          MovieRule(genres: _genres.toList(), yearFrom: _decade, yearTo: _decade == null ? null : _decade! + 9),
+          MovieRule(
+            genres: _genres.toList(),
+            yearFrom: _decade,
+            yearTo: _decade == null ? null : _decade! + 9,
+            serverIds: _serverIds.toList(),
+          ),
         ),
       ..._otherSources,
     ];
@@ -179,6 +188,23 @@ class _ChannelEditorScreenState extends State<ChannelEditorScreen> {
     if (show == null || serverId == null) return;
     if (_shows.any((s) => s.serverId == serverId && s.showId == show.id)) return;
     _update(() => _shows.add(ShowSource(serverId: serverId, showId: show.id, title: show.displayTitle)));
+  }
+
+  Future<void> _chooseServers(List<({String id, String name})> servers) async {
+    final chosen = await showChoiceDialog<String>(
+      context,
+      title: 'Servers',
+      options: [for (final server in servers) (server.id, server.name)],
+      selected: _serverIds.isEmpty ? {for (final server in servers) server.id} : _serverIds,
+      multiple: true,
+    );
+    if (chosen == null) return;
+    _update(() {
+      _serverIds.clear();
+      // Every server (or none) chosen means no restriction, so servers added
+      // later are included too.
+      if (chosen.length < servers.length) _serverIds.addAll(chosen);
+    });
   }
 
   Future<void> _chooseGenres() async {
@@ -248,6 +274,16 @@ class _ChannelEditorScreenState extends State<ChannelEditorScreen> {
     navigator.pop();
   }
 
+  String _serversLabel(List<({String id, String name})> servers) {
+    if (_serverIds.isEmpty) return 'All';
+    final names = [
+      for (final server in servers)
+        if (_serverIds.contains(server.id)) server.name,
+    ];
+    final missing = _serverIds.length - names.length;
+    return [...names, if (missing > 0) '$missing offline'].join(', ');
+  }
+
   Future<void> _delete() async {
     final channel = widget.channel;
     if (channel == null) return;
@@ -264,6 +300,7 @@ class _ChannelEditorScreenState extends State<ChannelEditorScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final servers = context.read<VirtualChannelsProvider>().servers();
     final blocks = widget.channel?.blocks ?? const [];
     return Scaffold(
       appBar: AppBar(title: Text(_isNew ? 'New channel' : 'Edit channel')),
@@ -300,6 +337,12 @@ class _ChannelEditorScreenState extends State<ChannelEditorScreen> {
               value: _decade == null ? 'Any' : _decadeLabel(_decade!),
               onSelect: _chooseDecade,
             ),
+            if (servers.length > 1 || _serverIds.isNotEmpty)
+              _SettingRow(
+                title: 'Servers',
+                value: _serversLabel(servers),
+                onSelect: () => _chooseServers(servers),
+              ),
           ],
           if (_otherSources.isNotEmpty)
             _SectionLabel('Also plays ${_otherSources.length} rule-based source(s) not editable here yet'),

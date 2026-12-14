@@ -105,6 +105,20 @@ void main() {
       final copy = PlayoutState.fromJson(state.toJson())!;
       expect(copy.toJson(), state.toJson());
     });
+
+    test('times restored from storage come out on the device clock', () {
+      final po = ChannelPlayout(channelId: 'ch', lineup: Lineup(entries('S', 5, 30)));
+      final now = DateTime(2026, 12, 18, 20);
+      final first = po.run(null, now);
+      final restored = PlayoutState.fromJson(first.committed.toJson())!;
+      expect(restored.cursor.isUtc, isTrue);
+
+      final later = now.add(const Duration(minutes: 40));
+      final second = po.run(restored, later);
+      expect(second.programs, isNotEmpty);
+      expect(second.programs.every((p) => !p.start.isUtc && !p.end.isUtc), isTrue);
+      expect(second.programAt(later)!.start, first.programAt(later)!.start);
+    });
   });
 
   group('time slots', () {

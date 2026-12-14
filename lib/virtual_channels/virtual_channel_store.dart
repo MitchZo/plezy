@@ -88,12 +88,12 @@ class VirtualChannelStore {
   String _playoutKey(String profileId, String channelId) => '$_playoutPrefix$profileId.$channelId';
 }
 
-/// The lowest channel number from [first] upward that no channel uses.
+/// The number for a new channel: one past the highest number in use, or
+/// [first] when there are no channels yet.
 int nextFreeChannelNumber(List<VirtualChannel> channels, {int first = 101}) {
-  final used = {for (final c in channels) c.number};
-  var number = first;
-  while (used.contains(number)) {
-    number++;
+  var highest = first - 1;
+  for (final c in channels) {
+    if (c.number > highest) highest = c.number;
   }
-  return number;
+  return highest + 1;
 }
