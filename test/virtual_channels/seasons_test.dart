@@ -140,7 +140,7 @@ void main() {
       expect(keys[0] != keys[1], isTrue);
     });
 
-    test('a mixed-in holiday does not disturb the season's own order', () {
+    test("a mixed-in holiday does not disturb the season's own order", () {
       final run = playout().run(null, DateTime.utc(2026, 11, 19, 20), until: DateTime.utc(2026, 11, 21));
       final fall = [
         for (final p in run.programs)

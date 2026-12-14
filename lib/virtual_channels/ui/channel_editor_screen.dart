@@ -832,7 +832,7 @@ class _ChannelEditorScreenState extends State<ChannelEditorScreen> {
       _seasonal = _seasonal.copyWith(
         entries: [
           for (final e in _seasonal.entries)
-            if (e.id != entry.id) e else if (edited != null) edited,
+            if (e.id != entry.id) e else ?edited,
         ],
       );
     });
