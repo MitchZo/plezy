@@ -24,9 +24,19 @@ ScheduleEntry scheduleEntryFor(MediaItem item) =>
 
 /// Resolves pools and marathons against whichever servers are online.
 class LineupResolver {
-  LineupResolver({required this._clients, this.pageSize = 200, this.maxShowsPerRule = 300});
+  LineupResolver({
+    required this._clients,
+    this.pageSize = 200,
+    this.maxShowsPerRule = 300,
+    CopyGoal Function()? goal,
+  }) : _goal = goal ?? _bestPicture;
 
   final Map<String, MediaServerClient> Function() _clients;
+
+  /// What decides between copies of a title on servers away from home.
+  final CopyGoal Function() _goal;
+
+  static CopyGoal _bestPicture() => CopyGoal.bestPicture;
 
   /// Items requested per page while walking a library.
   final int pageSize;
@@ -205,7 +215,7 @@ class LineupResolver {
   /// A movie on several servers airs from one copy: a local server's first,
   /// otherwise the best picture.
   Future<List<MediaItem>> resolveMovies(MovieRule rule, {bool mergeServers = true}) async {
-    final copies = _CopyPicker();
+    final copies = _CopyPicker(_goal());
     final all = <MediaItem>[];
     await _forEachLibrary(rule.serverIds, MediaKind.movie, (client, library) async {
       final filters = await _serverFilters(client, library, MediaKind.movie, genres: rule.genres);
@@ -259,7 +269,13 @@ class LineupResolver {
 
     var best = copies.first;
     for (final candidate in copies.skip(1)) {
-      if (isPreferredCopy(candidate, candidateLocal: local(candidate), current: best, currentLocal: local(best))) {
+      if (isPreferredCopy(
+        candidate,
+        candidateLocal: local(candidate),
+        current: best,
+        currentLocal: local(best),
+        goal: _goal(),
+      )) {
         best = candidate;
       }
     }
@@ -275,7 +291,7 @@ class LineupResolver {
   /// several servers appears once, preferring a local server's copy. With
   /// [capped], at most [maxShowsPerRule].
   Future<List<MediaItem>> resolveShows(ShowRule rule, {bool capped = true, bool mergeServers = true}) async {
-    final copies = _CopyPicker();
+    final copies = _CopyPicker(_goal());
     final all = <MediaItem>[];
     // A show left out on one server stays out when another server has it too.
     final excludedTitles = <String>{};
@@ -325,7 +341,7 @@ class LineupResolver {
           }
         }(),
     ]);
-    return preferredShowCopy(candidates.nonNulls.toList())?.show ?? copies.first;
+    return preferredShowCopy(candidates.nonNulls.toList(), goal: _goal())?.show ?? copies.first;
   }
 
   Future<List<List<MediaItem>>> _groupsFor(PoolSource source) async {
@@ -521,13 +537,16 @@ String _copyKey(MediaItem item) =>
 /// Keeps one copy of each title: a local server's first, then the better
 /// picture; otherwise the first one offered.
 class _CopyPicker {
+  _CopyPicker(this.goal);
+
+  final CopyGoal goal;
   final _best = <String, ({MediaItem item, bool local})>{};
 
   void offer(MediaItem item, {required bool local}) {
     final key = _copyKey(item);
     final current = _best[key];
     if (current == null ||
-        isPreferredCopy(item, candidateLocal: local, current: current.item, currentLocal: current.local)) {
+        isPreferredCopy(item, candidateLocal: local, current: current.item, currentLocal: current.local, goal: goal)) {
       _best[key] = (item: item, local: local);
     }
   }

@@ -29,16 +29,16 @@ extension _VideoPlayerEpisodeNavigationMethods on VideoPlayerScreenState {
   /// direction is answered by its own list adjacency. Off live, `next` needs
   /// a loaded next item, while `previous` always has a target for an episode:
   /// [_restartOrPlayPrevious] restarts when nothing earlier is loaded.
-  bool get _hasNextItem => widget.channel != null || (widget.isLive ? _hasNextChannel : _episode.next != null);
+  bool get _hasNextItem => _channel != null || (widget.isLive ? _hasNextChannel : _episode.next != null);
 
   bool get _hasPreviousItem =>
-      widget.channel != null ||
+      _channel != null ||
       (widget.isLive ? _hasPreviousChannel : _currentMetadata.isEpisode || _episode.previous != null);
 
   /// The transport's next command: a channel zap on live TV, the next
   /// episode/queue item otherwise. Both targets no-op without one.
   Future<void> _navigateToNextItem() {
-    if (widget.channel != null) return _tuneVirtualChannel(1);
+    if (_channel != null) return _tuneVirtualChannel(1);
     return widget.isLive ? _switchLiveChannel(1) : _playNext();
   }
 
@@ -47,7 +47,7 @@ extension _VideoPlayerEpisodeNavigationMethods on VideoPlayerScreenState {
   /// absolute seek to zero would drag the playhead off the live edge — so
   /// the VOD fallback is unreachable here by construction.
   Future<void> _navigateToPreviousItem() {
-    if (widget.channel != null) return _tuneVirtualChannel(-1);
+    if (_channel != null) return _tuneVirtualChannel(-1);
     return widget.isLive ? _switchLiveChannel(-1) : _restartOrPlayPrevious();
   }
 

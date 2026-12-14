@@ -164,6 +164,11 @@ mixin _JellyfinLiveTvMethods on _JellyfinClientInternals {
     }
   }
 
+  /// End the server's transcode for [playSessionId] now, as when a virtual
+  /// channel leaves a program without reporting it stopped (channels report
+  /// no watch progress). Best-effort, like [_stopActiveEncodings].
+  Future<void> stopActiveEncodings(String playSessionId) => _stopActiveEncodings(playSessionId);
+
   /// Kill the transcode a never-adopted live session may already have
   /// started, leaving its live stream to [_closeLiveStream]. The server's
   /// `KillTranscodingJobs` does not touch the stream, whereas a job left to

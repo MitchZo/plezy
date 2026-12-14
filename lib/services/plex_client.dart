@@ -2262,6 +2262,19 @@ class PlexClient
     }
   }
 
+  /// End a transcode now instead of leaving it for the server to reap. Used
+  /// when playback leaves an item without a stopped timeline (a virtual
+  /// channel changing programs, which reports no watch progress); otherwise
+  /// each abandoned transcode counts against the server's limits until it
+  /// times out. Best-effort: errors are logged and swallowed.
+  Future<void> stopTranscodeSession(String transcodeSessionId) async {
+    try {
+      await _http.get('/video/:/transcode/universal/stop', queryParameters: {'session': transcodeSessionId});
+    } catch (e) {
+      appLogger.d('Transcode stop failed', error: e);
+    }
+  }
+
   /// Remove item from Continue Watching (On Deck) without affecting watch status or progress
   /// This uses the same endpoint Plex Web uses to hide items from Continue Watching
   Future<void> removeFromOnDeck(String ratingKey) async {

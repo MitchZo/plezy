@@ -2652,6 +2652,8 @@
     },
     "saved": "Saved",
     "holidayEpisodesSummary": "Holiday episodes mix in around their holidays.",
-    "matches": "Matches"
+    "matches": "Matches",
+    "quickStart": "Quick start",
+    "quickStartDescription": "Channels start sooner: from servers away from home, the lightest HD copy plays as it is, instead of the best picture."
   }
 }

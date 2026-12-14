@@ -111,7 +111,7 @@ class ChannelsTabState extends State<ChannelsTab> with WidgetsBindingObserver, L
     final generation = ++_generation;
     for (final channel in provider.channels) {
       try {
-        final run = await provider.schedule(channel);
+        final run = await provider.scheduleNow(channel);
         if (!mounted || generation != _generation) return;
         if (run == null) continue;
         setState(() => _nowNext[channel.id] = _NowNext.from(run, DateTime.now()));
@@ -138,7 +138,8 @@ class ChannelsTabState extends State<ChannelsTab> with WidgetsBindingObserver, L
 
   @override
   Widget build(BuildContext context) {
-    final channels = context.watch<VirtualChannelsProvider>().channels;
+    final provider = context.watch<VirtualChannelsProvider>();
+    final channels = provider.channels;
     return ListView(
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
       children: [
@@ -155,6 +156,15 @@ class ChannelsTabState extends State<ChannelsTab> with WidgetsBindingObserver, L
             icon: Symbols.calendar_view_week_rounded,
             label: t.virtualChannels.guide,
             onSelect: _openGuide,
+            onBack: widget.onBack,
+          ),
+        if (channels.isNotEmpty)
+          _ActionRow(
+            icon: Symbols.bolt_rounded,
+            label: t.virtualChannels.quickStart,
+            value: provider.quickStart ? t.virtualChannels.on : t.virtualChannels.off,
+            description: t.virtualChannels.quickStartDescription,
+            onSelect: () => unawaited(provider.setQuickStart(!provider.quickStart)),
             onBack: widget.onBack,
           ),
         const SizedBox(height: 8),
@@ -179,12 +189,15 @@ class ChannelsTabState extends State<ChannelsTab> with WidgetsBindingObserver, L
   }
 }
 
-/// A one-line action above the channel list: New channel, Guide.
+/// An action above the channel list: New channel, Guide, and settings that
+/// show their [value] and what they do.
 class _ActionRow extends StatelessWidget {
   const _ActionRow({
     required this.icon,
     required this.label,
     required this.onSelect,
+    this.value,
+    this.description,
     this.focusNode,
     this.onNavigateUp,
     this.onBack,
@@ -192,6 +205,8 @@ class _ActionRow extends StatelessWidget {
 
   final IconData icon;
   final String label;
+  final String? value;
+  final String? description;
   final FocusNode? focusNode;
   final VoidCallback onSelect;
   final VoidCallback? onNavigateUp;
@@ -208,7 +223,7 @@ class _ActionRow extends StatelessWidget {
       onSelect: onSelect,
       onNavigateUp: onNavigateUp,
       onBack: onBack,
-      semanticLabel: label,
+      semanticLabel: [label, ?value, ?description].join(', '),
       child: InkWell(
         canRequestFocus: false,
         onTap: onSelect,
@@ -218,7 +233,22 @@ class _ActionRow extends StatelessWidget {
             children: [
               Icon(icon),
               const SizedBox(width: 12),
-              Text(label, style: theme.textTheme.bodyLarge?.copyWith(fontWeight: .w600)),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: .start,
+                  children: [
+                    Text(label, style: theme.textTheme.bodyLarge?.copyWith(fontWeight: .w600)),
+                    if (description case final text?) ...[
+                      const SizedBox(height: 2),
+                      Text(text, style: theme.textTheme.bodySmall?.copyWith(color: tokens(context).textMuted)),
+                    ],
+                  ],
+                ),
+              ),
+              if (value case final text?) ...[
+                const SizedBox(width: 12),
+                Text(text, style: theme.textTheme.bodyLarge),
+              ],
             ],
           ),
         ),

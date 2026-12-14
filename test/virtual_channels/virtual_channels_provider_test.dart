@@ -159,4 +159,89 @@ void main() {
     await p.save(channel('empty', 101, lineup: const ContentPool(), blocks: [cartoons]));
     expect(await p.tune(p.channels.single), isNull);
   });
+
+  test('several presses at once move that many channels, skipping known empty ones', () async {
+    final p = provider({
+      'a': [episode('A0', 30)],
+      'c': [episode('C0', 30)],
+      'd': [episode('D0', 30)],
+    });
+    await p.setActiveProfileId('p1');
+    await p.save(channel('a', 101));
+    await p.save(channel('b', 102)); // nothing to play
+    await p.save(channel('c', 103));
+    await p.save(channel('d', 104));
+    final onA = await p.tune(p.channels.first);
+
+    // Nothing is known about the others yet: the banner counts every channel.
+    expect(onA!.controller.peek(1)?.number, 102);
+    expect(onA.controller.peek(1)?.onAir, isNull);
+
+    // Two presses count channel b, not yet known to be empty: c.
+    final twoUp = await onA.controller.adjacent(2);
+    expect(twoUp!.item.id, 'C0');
+    // One press tries b, finds nothing on, and goes on to c.
+    final oneUp = await onA.controller.adjacent(1);
+    expect(oneUp!.item.id, 'C0');
+    // Channel b is now known to be empty, so two steps from a reach d.
+    expect(onA.controller.peek(2)?.number, 104);
+    expect((await onA.controller.adjacent(2))!.item.id, 'D0');
+    // More presses than channels stop on the last one.
+    expect((await onA.controller.adjacent(9))!.item.id, 'D0');
+  });
+
+  test('preparing the neighbours lets the banner show what they air', () async {
+    final p = provider({
+      'a': [episode('A0', 30)],
+      'b': [episode('B0', 30)],
+      'c': [episode('C0', 30)],
+    });
+    await p.setActiveProfileId('p1');
+    await p.save(channel('a', 101));
+    await p.save(channel('b', 102));
+    await p.save(channel('c', 103));
+    final onB = await p.tune(p.channels[1]);
+
+    await p.prepareNeighbors(p.channels[1]);
+    final up = onB!.controller.peek(1);
+    expect(up?.number, 103);
+    expect(up?.onAir?.id, 'C0');
+    expect(onB.controller.peek(-1)?.onAir?.id, 'A0');
+  });
+
+  test('a schedule worked out ahead is reused, and dropped when a channel changes', () async {
+    final p = provider({
+      'a': [episode('A0', 30), episode('A1', 30)],
+    });
+    await p.setActiveProfileId('p1');
+    await p.save(channel('a', 101));
+    final first = await p.tune(p.channels.single);
+    now = now.add(const Duration(minutes: 5));
+    final again = await p.tune(p.channels.single);
+    expect(again!.item.id, first!.item.id);
+    expect(again.offset, const Duration(minutes: 5));
+
+    await p.save(channel('a', 101, lineup: show('a')));
+    expect((await p.tune(p.channels.single))!.offset, const Duration(minutes: 5));
+  });
+
+  test('quick start plays files as they are and is remembered on the device', () async {
+    final p = provider({
+      'a': [episode('A0', 30)],
+    });
+    await p.setActiveProfileId('p1');
+    await p.save(channel('a', 101));
+    expect(p.quickStart, isFalse);
+    expect((await p.tune(p.channels.single))!.playOriginal, isFalse);
+
+    await p.setQuickStart(true);
+    final target = await p.tune(p.channels.single);
+    expect(target!.playOriginal, isTrue);
+    // No server away from home here, so no version is forced.
+    expect(target.mediaIndex, isNull);
+
+    final other = provider(const {});
+    await other.setActiveProfileId('p2');
+    expect(other.quickStart, isTrue);
+  });
 }

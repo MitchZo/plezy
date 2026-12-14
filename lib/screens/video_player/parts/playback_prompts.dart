@@ -67,7 +67,7 @@ extension _VideoPlayerPlaybackPromptMethods on VideoPlayerScreenState {
     }
 
     // A virtual channel moves straight on to what it airs next.
-    if (widget.channel != null) {
+    if (_channel != null) {
       if (_episode.completionLatch.triggered) return;
       _logVideoCompleted('action=channelNext');
       _episode.completionLatch.latch();

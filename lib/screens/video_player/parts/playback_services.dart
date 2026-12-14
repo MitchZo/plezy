@@ -411,6 +411,10 @@ extension _VideoPlayerPlaybackServiceMethods on VideoPlayerScreenState {
     }
 
     _publishMediaControlsMetadata(metadata, mediaClient);
+    if (_channel != null) {
+      _channelSessionClient = mediaClient;
+      _prepareChannelNeighbors();
+    }
 
     // Scrobblers — Discord RPC plus the tracker coordinator, which fans out to
     // every connected service. Both accept the neutral [MediaServerClient]; null
@@ -667,7 +671,7 @@ extension _VideoPlayerPlaybackServiceMethods on VideoPlayerScreenState {
       onPause: () {
         final currentPlayer = player;
         // A virtual channel cannot be paused by the viewer.
-        if (currentPlayer == null || widget.channel != null) return;
+        if (currentPlayer == null || _channel != null) return;
         if (_frameRate.suppressesMediaPause) {
           appLogger.d('Media control: Pause event suppressed (frame rate switch in progress)');
           return;
@@ -680,7 +684,7 @@ extension _VideoPlayerPlaybackServiceMethods on VideoPlayerScreenState {
         final currentPlayer = player;
         if (currentPlayer == null) return;
         if (currentPlayer.state.isActive) {
-          if (widget.channel != null) return;
+          if (_channel != null) return;
           unawaited(_pauseWithPlaybackIntent(currentPlayer));
           _announceTransportCommand(willPlay: false);
         } else {
@@ -695,7 +699,7 @@ extension _VideoPlayerPlaybackServiceMethods on VideoPlayerScreenState {
         // A live stream has no absolute position to seek to: the session
         // never advertises SEEK_TO for one, and a stray event must not
         // resolve into a VOD seek against a moving live edge.
-        if (widget.isLive || widget.channel != null) return;
+        if (widget.isLive || _channel != null) return;
         final currentPlayer = player;
         if (currentPlayer != null) {
           unawaited(_seekPlayback(clampSeekPosition(currentPlayer, position)));
@@ -714,7 +718,7 @@ extension _VideoPlayerPlaybackServiceMethods on VideoPlayerScreenState {
       onSetSpeed: (speed) {
         // Rate changes do not apply to a live stream; the session leaves the
         // command un-advertised, and a stray event stays inert.
-        if (widget.isLive || widget.channel != null) return;
+        if (widget.isLive || _channel != null) return;
         unawaited(_setPlaybackRate(speed));
       },
     );

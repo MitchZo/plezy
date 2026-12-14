@@ -4,7 +4,7 @@ extension _VideoPlayerVirtualChannelMethods on VideoPlayerScreenState {
   /// Whether this playback reports progress and scrobbles. A virtual channel
   /// never does (its credits prompt marks programs watched on request);
   /// everything else always does.
-  bool get _reportsWatchHistory => widget.channel?.countsTowardHistory ?? true;
+  bool get _reportsWatchHistory => _channel?.countsTowardHistory ?? true;
 
   /// Seek handler for a virtual channel's controls: the viewer cannot seek a
   /// broadcast, so requests are dropped.
@@ -32,54 +32,232 @@ extension _VideoPlayerVirtualChannelMethods on VideoPlayerScreenState {
 
   /// Leave the current program of a virtual channel: for what the channel
   /// airs next ([delta] 0, when a program ends), or for the channel [delta]
-  /// steps away (next/previous). The replacement opens in a new player
-  /// screen at the right position, keeping the channel for later moves.
+  /// steps away (next/previous). The banner shows the destination at once.
+  /// Presses during a change add up and are acted on when it is done, and a
+  /// channel passed by on the way is never played.
   Future<void> _tuneVirtualChannel(int delta) async {
-    final controller = widget.channel;
-    if (controller == null || !mounted || _shuttingDown || _episode.isLoadingNext) return;
+    final controller = _channel;
+    if (controller == null || !mounted || _shuttingDown) return;
+    if (delta != 0) {
+      _pendingChannelDelta += delta;
+      _showChannelBanner(controller.peek(_pendingChannelDelta));
+    }
+    // A change under way moves on from this program anyway.
+    if (_channelChanging) return;
+    _channelChanging = true;
+    var programEnded = delta == 0;
+    try {
+      while (mounted && !_shuttingDown) {
+        final current = _channel;
+        if (current == null) break;
+        final int move;
+        if (_pendingChannelDelta != 0) {
+          move = _pendingChannelDelta;
+          _pendingChannelDelta = 0;
+        } else if (programEnded) {
+          move = 0;
+        } else {
+          break;
+        }
+        programEnded = false;
+        if (!await _changeChannelProgram(current, move)) break;
+      }
+    } finally {
+      _channelChanging = false;
+      if (mounted) _clearEpisodeLoadingFlags();
+    }
+  }
+
+  /// One step of [_tuneVirtualChannel]: find what to play for [move] and
+  /// play it. False when this player is done (it is closing, or handed over
+  /// to a new one).
+  Future<bool> _changeChannelProgram(ChannelPlaybackController controller, int move) async {
     _setPlayerState(() {
       _episode.isLoadingNext = true;
     });
 
     ChannelTuneTarget? target;
     try {
-      target = delta == 0 ? await controller.afterProgram(_currentMetadata) : await controller.adjacent(delta);
+      target = move == 0 ? await controller.afterProgram(_currentMetadata) : await controller.adjacent(move);
     } catch (e, st) {
       appLogger.w('Virtual channel: could not tune', error: e, stackTrace: st);
     }
-    if (!mounted) return;
+    if (!mounted || _shuttingDown) return false;
     if (target == null) {
       _clearEpisodeLoadingFlags();
       // Nothing airs soon after this program: leave the player. A failed
       // channel change keeps the current program playing.
-      if (delta == 0) {
+      if (move == 0) {
         unawaited(_handleBackButton());
-      } else {
-        showAppSnackBar(context, t.virtualChannels.noOtherChannel);
+        return false;
       }
-      return;
+      _hideChannelBanner();
+      showAppSnackBar(context, t.virtualChannels.noOtherChannel);
+      return true;
     }
 
-    try {
-      await navigateToVideoPlayer(
-        context,
-        metadata: target.item,
-        usePushReplacement: true,
-        isOffline: _offlineLibraryMode,
-        resolveWatchState: false,
-        initialPosition: target.offset,
-        explicitStartPolicy: true,
-        channel: target.controller,
-      );
-    } finally {
-      // No route commit (e.g. the launch was blocked): keep this screen usable.
-      if (mounted) _clearEpisodeLoadingFlags();
+    if (move != 0) {
+      if (_pendingChannelDelta != 0) {
+        // More presses came in while this channel was found: pass it by
+        // without starting its stream, and go on from it.
+        _channelOverride = target.controller;
+        _showChannelBanner(target.controller.peek(_pendingChannelDelta));
+        return true;
+      }
+      _showChannelBanner(_peekOf(target));
     }
+    return _playChannelTarget(target);
+  }
+
+  /// Load [target] into this player, keeping it (and its video surface)
+  /// rather than building a new one: much quicker. A transcode of the
+  /// program being left is ended first, so a server that allows one stream
+  /// at a time has room for the new one. If the player cannot take the new
+  /// program, a new player opens it instead.
+  Future<bool> _playChannelTarget(ChannelTuneTarget target) async {
+    _channelOverride = target.controller;
+    _channelPausedAt = null;
+    _playbackIntentShouldPlay = true;
+    if (_isTranscoding) {
+      // Paused first, so the stream ending under it raises no error.
+      try {
+        await player?.pause();
+      } catch (e) {
+        appLogger.d('Virtual channel: could not pause before a channel change', error: e);
+      }
+      await _endChannelServerSession();
+      if (!mounted || _shuttingDown) return false;
+    }
+    // Each program gets its own transcode session, so nothing aimed at the
+    // old one can reach the new one.
+    _playbackTranscodeSessionId = generateSessionIdentifier();
+
+    final outcome = await _reloadMediaInPlace(
+      metadata: target.item,
+      selectedMediaIndex: target.mediaIndex ?? 0,
+      selectedMediaSourceId: target.mediaSourceId,
+      qualityPreset: target.playOriginal ? TranscodeQualityPreset.original : null,
+      resumePosition: target.offset,
+      // Stream ids belong to the old file: let preferences pick the tracks.
+      useCurrentAudioStreamSelection: false,
+      showErrorUi: false,
+      reason: 'channel change',
+    );
+    if (!mounted || _shuttingDown) return false;
+    if (outcome == MediaReloadOutcome.opened) {
+      // A new program on the same channel gets the banner too.
+      if (_channelBanner == null) _showChannelBanner(_peekOf(target));
+      _scheduleChannelBannerHide();
+      return true;
+    }
+    if (outcome == MediaReloadOutcome.superseded) return false;
+    // Rejected or failed: anything the attempt started on the new program's
+    // server ends, and a new player takes over.
+    appLogger.w('Virtual channel: could not change in place ($outcome); opening a new player');
+    unawaited(_endServerSession(_onlineClientFor(target.item.serverId), transcodeId: _playbackTranscodeSessionId));
+    await _openChannelTargetInNewPlayer(target);
+    return false;
+  }
+
+  ChannelPeek _peekOf(ChannelTuneTarget target) => ChannelPeek(
+    number: target.controller.channelNumber,
+    name: target.controller.channelName,
+    onAir: target.item,
+  );
+
+  /// Open [target] in a new player screen in place of this one.
+  Future<void> _openChannelTargetInNewPlayer(ChannelTuneTarget target) async {
+    await navigateToVideoPlayer(
+      context,
+      metadata: target.item,
+      usePushReplacement: true,
+      isOffline: _offlineLibraryMode,
+      resolveWatchState: false,
+      initialPosition: target.offset,
+      explicitStartPolicy: true,
+      channel: target.controller,
+      selectedMediaIndex: target.mediaIndex,
+      selectedMediaSourceId: target.mediaSourceId,
+      selectedQualityPreset: target.playOriginal ? TranscodeQualityPreset.original : null,
+    );
+  }
+
+  /// Show [peek] in the channel banner. It stays up while the change loads
+  /// (at most several seconds) and hides shortly after the picture is back.
+  void _showChannelBanner(ChannelPeek? peek) {
+    if (peek == null) return;
+    _channelBannerTimer?.cancel();
+    _setPlayerState(() => _channelBanner = peek);
+    _channelBannerTimer = Timer(const Duration(seconds: 8), _hideChannelBanner);
+  }
+
+  void _scheduleChannelBannerHide() {
+    if (_channelBanner == null) return;
+    _channelBannerTimer?.cancel();
+    _channelBannerTimer = Timer(const Duration(seconds: 3), _hideChannelBanner);
+  }
+
+  void _hideChannelBanner() {
+    _channelBannerTimer?.cancel();
+    _channelBannerTimer = null;
+    if (_channelBanner != null) _setPlayerState(() => _channelBanner = null);
+  }
+
+  /// Once a channel's program is playing, work out what the channels either
+  /// side of it air, after a moment so it does not slow this start.
+  void _prepareChannelNeighbors() {
+    final controller = _channel;
+    if (controller == null) return;
+    unawaited(
+      Future<void>.delayed(const Duration(seconds: 3), () {
+        if (mounted && !_shuttingDown && identical(_channel, controller)) controller.prepareNeighbors();
+      }),
+    );
   }
 
   /// Move focus into the credits prompt when it is showing.
   bool _focusChannelCreditsPrompt() => _channelCreditsKey.currentState?.takeFocus() ?? false;
 
   /// The server the program on air comes from, or null when it is offline.
-  MediaServerClient? _channelItemClient() => _getOnlineMediaServerClient(context);
+  MediaServerClient? _channelItemClient() => _onlineClientFor(_currentMetadata.serverId);
+
+  /// The server [serverId] names when it is online, or null. Safe during
+  /// build (no listening, no `read`).
+  MediaServerClient? _onlineClientFor(String? serverId) {
+    final id = serverIdOrNull(serverId);
+    if (id == null) return null;
+    final manager = Provider.of<MultiServerProvider>(context, listen: false).serverManager;
+    return manager.isClientOnline(id) ? manager.getClient(id) : null;
+  }
+
+  /// End this program's transcode on the server. A channel sends no stopped
+  /// report (it records no watch progress), so without this every program
+  /// left behind, by surfing especially, keeps a transcode running until
+  /// the server reaps it, and the server's session limits fill up.
+  Future<void> _endChannelServerSession() => _endServerSession(
+    _channelSessionClient,
+    transcodeId: _playbackTranscodeSessionId,
+    playSessionId: _playbackPlaySessionId,
+  );
+
+  /// End the transcode [transcodeId] (Plex) or the encodings of
+  /// [playSessionId] (Jellyfin, Emby) on [client]. Failures are logged.
+  Future<void> _endServerSession(
+    MediaServerClient? client, {
+    required String transcodeId,
+    String? playSessionId,
+  }) async {
+    try {
+      switch (client) {
+        case final PlexClient plex:
+          await plex.stopTranscodeSession(transcodeId);
+        case final JellyfinClient jellyfin:
+          if (playSessionId != null) await jellyfin.stopActiveEncodings(playSessionId);
+        default:
+          break;
+      }
+    } catch (e, st) {
+      appLogger.d('Virtual channel: could not end a server session', error: e, stackTrace: st);
+    }
+  }
 }

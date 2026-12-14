@@ -92,4 +92,51 @@ void main() {
     expect(sameTitleKey(testMediaItem(id: '4', title: 'The Office!', year: 2005)), 'the office|2005');
     expect(sameTitleKey(jellyfin), 'greys anatomy|2005');
   });
+
+  group('quick start', () {
+    MediaItem movie(String id, List<MediaVersion> versions) =>
+        testMediaItem(id: id, title: 'Heat', mediaVersions: versions);
+
+    test('the lightest HD version is picked; SD only when nothing is HD', () {
+      final item = movie('m', const [
+        MediaVersion(id: '4k', height: 2160, bitrate: 60000),
+        MediaVersion(id: 'sd', height: 480, bitrate: 1500),
+        MediaVersion(id: 'hd', height: 1080, bitrate: 8000),
+      ]);
+      expect(quickStartVersion(item)?.index, 2);
+      expect(quickStartVersion(item)?.version.id, 'hd');
+
+      final sdOnly = movie('s', const [
+        MediaVersion(id: 'a', height: 480, bitrate: 2000),
+        MediaVersion(id: 'b', videoResolution: 'sd', bitrate: 1200),
+      ]);
+      expect(quickStartVersion(sdOnly)?.version.id, 'b');
+      expect(quickStartVersion(movie('u', const [MediaVersion(id: 'x', height: 1080)])), isNull);
+    });
+
+    test('between servers away from home the lighter copy wins; local still comes first', () {
+      final heavy = movie('heavy', const [MediaVersion(id: 'h', height: 2160, bitrate: 60000)]);
+      final light = movie('light', const [MediaVersion(id: 'l', height: 1080, bitrate: 6000)]);
+      expect(
+        isPreferredCopy(light, candidateLocal: false, current: heavy, currentLocal: false, goal: CopyGoal.quickStart),
+        isTrue,
+      );
+      expect(isPreferredCopy(light, candidateLocal: false, current: heavy, currentLocal: false), isFalse);
+      expect(
+        isPreferredCopy(light, candidateLocal: false, current: heavy, currentLocal: true, goal: CopyGoal.quickStart),
+        isFalse,
+      );
+    });
+
+    test('a show copy from away is chosen by its lighter episodes', () {
+      ShowCopy copy(String server, int bitrate) => (
+        show: testMediaItem(id: 'show-$server', kind: MediaKind.show, title: 'Cheers', serverId: server),
+        episodes: [for (var i = 0; i < 4; i++) _episode('$server-$i', height: 1080, bitrate: bitrate)],
+        local: false,
+      );
+      final copies = [copy('big', 20000), copy('small', 5000)];
+      expect(preferredShowCopy(copies, goal: CopyGoal.quickStart)?.show.id, 'show-small');
+      expect(preferredShowCopy(copies)?.show.id, 'show-big');
+    });
+  });
 }

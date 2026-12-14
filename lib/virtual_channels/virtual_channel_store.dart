@@ -1,5 +1,5 @@
-/// Saves each profile's virtual channels, and each channel's playout state,
-/// on the device.
+/// Saves each profile's virtual channels, each channel's playout state, and
+/// the channel settings of the device.
 library;
 
 import 'dart:convert';
@@ -86,6 +86,16 @@ class VirtualChannelStore {
   }
 
   String _playoutKey(String profileId, String channelId) => '$_playoutPrefix$profileId.$channelId';
+
+  static const _quickStartKey = 'virtual_channels.v1.quick_start';
+
+  /// Whether channels favor copies that start quickly over the best picture.
+  /// Kept for the whole device: it is about this device's connection.
+  Future<bool> loadQuickStart() async => (await _prefs()).getBool(_quickStartKey) ?? false;
+
+  Future<void> saveQuickStart(bool value) async {
+    await (await _prefs()).setBool(_quickStartKey, value);
+  }
 }
 
 /// The number for a new channel: one past the highest number in use, or

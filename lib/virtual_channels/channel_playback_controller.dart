@@ -5,7 +5,14 @@ import '../media/media_item.dart';
 
 /// What the player should open for a channel: an item and where to start.
 class ChannelTuneTarget {
-  const ChannelTuneTarget({required this.controller, required this.item, required this.offset});
+  const ChannelTuneTarget({
+    required this.controller,
+    required this.item,
+    required this.offset,
+    this.mediaIndex,
+    this.mediaSourceId,
+    this.playOriginal = false,
+  });
 
   /// The channel this target belongs to; the player keeps it for the next
   /// program and channel changes.
@@ -15,6 +22,27 @@ class ChannelTuneTarget {
 
   /// Where to start inside [item].
   final Duration offset;
+
+  /// The version of [item] to play (its index, and for servers that name
+  /// versions, its id), when the channel picked one; null leaves it to the
+  /// player's usual choice.
+  final int? mediaIndex;
+  final String? mediaSourceId;
+
+  /// Play the file as it is rather than at the player's default quality, so
+  /// the server does not have to convert it (quick channel changes).
+  final bool playOriginal;
+}
+
+/// A channel as shown the moment the viewer presses a channel button, before
+/// it has been tuned: its number and name, and what it airs now when that is
+/// already known.
+class ChannelPeek {
+  const ChannelPeek({required this.number, required this.name, this.onAir});
+
+  final int number;
+  final String name;
+  final MediaItem? onAir;
 }
 
 /// Lets the video player act as a channel: when a program ends it moves on to
@@ -33,7 +61,17 @@ abstract interface class ChannelPlaybackController {
   /// airs soon.
   Future<ChannelTuneTarget?> afterProgram(MediaItem finished);
 
-  /// The channel [delta] steps away in the channel list, tuned to what it
-  /// airs now. Channels with nothing on air are skipped; null when none has.
+  /// The channel [delta] steps away in the channel list (each step one
+  /// channel up or down), tuned to what it airs now. Channels with nothing on
+  /// air are skipped; null when none has.
   Future<ChannelTuneTarget?> adjacent(int delta);
+
+  /// The channel [adjacent] would most likely land on, without waiting: for
+  /// the banner shown as soon as a channel button is pressed. Null when there
+  /// is no other channel.
+  ChannelPeek? peek(int delta);
+
+  /// Work out in the background what the channels either side of this one
+  /// air, so changing to them starts sooner. Starts no streams.
+  void prepareNeighbors();
 }

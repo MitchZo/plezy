@@ -2,14 +2,19 @@
 /// tuning to them.
 library;
 
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 
+import '../media/media_backend.dart';
 import '../media/media_item.dart';
 import '../media/media_server_client.dart';
+import '../utils/app_logger.dart';
 import 'channel_playback_controller.dart';
 import 'channel_schedule.dart';
 import 'lineup_resolver.dart';
 import 'seasons.dart';
+import 'server_preference.dart';
 import 'virtual_channel.dart';
 import 'virtual_channel_service.dart';
 import 'virtual_channel_store.dart';
@@ -28,7 +33,10 @@ class VirtualChannelsProvider extends ChangeNotifier {
 
   final Map<String, MediaServerClient> Function() _clients;
   final VirtualChannelStore _store;
-  late final LineupResolver _resolver = LineupResolver(clients: _clients);
+  late final LineupResolver _resolver = LineupResolver(
+    clients: _clients,
+    goal: () => _quickStart ? CopyGoal.quickStart : CopyGoal.bestPicture,
+  );
   late final VirtualChannelService _service;
   final DateTime Function() _now;
 
@@ -36,8 +44,32 @@ class VirtualChannelsProvider extends ChangeNotifier {
   /// right away instead.
   final Duration joinUpcomingWithin;
 
+  /// How long a schedule worked out ahead stays good for tuning in.
+  static const _readyFor = Duration(minutes: 20);
+
   String? _profileId;
   List<VirtualChannel> _channels = const [];
+  bool _quickStart = false;
+
+  /// Schedules worked out ahead (by a tune, or [prepareNeighbors]), by
+  /// channel id, so the next tune to the channel needs no work.
+  final Map<String, ({ChannelRun run, DateTime at})> _ready = {};
+  final Map<String, Future<ChannelRun?>> _working = {};
+  int _readyGeneration = 0;
+
+  /// Whether channels favor copies that start quickly: from servers away
+  /// from home the lightest HD copy and version, played as it is, rather than
+  /// the best picture at the player's default quality.
+  bool get quickStart => _quickStart;
+
+  Future<void> setQuickStart(bool value) async {
+    if (value == _quickStart) return;
+    _quickStart = value;
+    // Lineups chose their copies with the old setting.
+    clearCache();
+    notifyListeners();
+    await _store.saveQuickStart(value);
+  }
 
   List<VirtualChannel> get channels => _channels;
 
@@ -59,8 +91,14 @@ class VirtualChannelsProvider extends ChangeNotifier {
     if (profileId == _profileId) return;
     _profileId = profileId;
     _channels = const [];
+    _forgetReady();
     notifyListeners();
     if (profileId == null) return;
+    final quickStart = await _store.loadQuickStart();
+    if (quickStart != _quickStart) {
+      _quickStart = quickStart;
+      _service.clearCache();
+    }
     final loaded = await _store.load(profileId);
     if (_profileId != profileId) return;
     _channels = loaded;
@@ -72,6 +110,7 @@ class VirtualChannelsProvider extends ChangeNotifier {
     final profileId = _profileId;
     if (profileId == null) return;
     _channels = await _store.upsert(profileId, channel);
+    _forgetReady();
     notifyListeners();
   }
 
@@ -80,6 +119,7 @@ class VirtualChannelsProvider extends ChangeNotifier {
     final profileId = _profileId;
     if (profileId == null) return;
     _channels = await _store.remove(profileId, channelId);
+    _forgetReady();
     notifyListeners();
   }
 
@@ -129,7 +169,16 @@ class VirtualChannelsProvider extends ChangeNotifier {
   Future<List<MediaItem>> preview(ContentPool pool) => _resolver.resolvePool(pool);
 
   /// Forget cached lineups, e.g. after a library changed.
-  void clearCache() => _service.clearCache();
+  void clearCache() {
+    _service.clearCache();
+    _forgetReady();
+  }
+
+  void _forgetReady() {
+    _readyGeneration++;
+    _ready.clear();
+    _working.clear();
+  }
 
   /// [channel]'s schedule from its saved state through at least [until].
   Future<ChannelRun?> schedule(VirtualChannel channel, {DateTime? until}) async {
@@ -137,6 +186,10 @@ class VirtualChannelsProvider extends ChangeNotifier {
     if (profileId == null) return null;
     return _service.run(profileId, channel, until: until);
   }
+
+  /// [channel]'s schedule covering now, kept for a few minutes so tuning to
+  /// it soon after needs no more work (the channel list uses this).
+  Future<ChannelRun?> scheduleNow(VirtualChannel channel) => _runNow(channel);
 
   /// What an unsaved [draft] of a channel would air from now through
   /// [until], continuing the saved channel's rotation when it has one;
@@ -150,7 +203,7 @@ class VirtualChannelsProvider extends ChangeNotifier {
   /// What to open when tuning to [channel] now, or null when nothing airs
   /// now or soon.
   Future<ChannelTuneTarget?> tune(VirtualChannel channel) async {
-    final run = await schedule(channel);
+    final run = await _runNow(channel);
     if (run == null) return null;
     final now = _now();
     final onAir = run.run.programAt(now);
@@ -160,7 +213,7 @@ class VirtualChannelsProvider extends ChangeNotifier {
 
   /// See [ChannelPlaybackController.afterProgram].
   Future<ChannelTuneTarget?> _afterProgram(VirtualChannel channel, MediaItem finished) async {
-    final run = await schedule(channel);
+    final run = await _runNow(channel);
     if (run == null) return null;
     final now = _now();
     final onAir = run.run.programAt(now);
@@ -174,17 +227,107 @@ class VirtualChannelsProvider extends ChangeNotifier {
     return null;
   }
 
-  /// See [ChannelPlaybackController.adjacent].
-  Future<ChannelTuneTarget?> _adjacent(VirtualChannel from, int delta) async {
+  /// [channel]'s schedule covering now: one worked out in the last few
+  /// minutes, or a fresh one. Only one is worked out at a time per channel,
+  /// as each saves the channel's rotation.
+  Future<ChannelRun?> _runNow(VirtualChannel channel) {
+    final ready = _readyRun(channel);
+    if (ready != null) return Future.value(ready);
+    final working = _working[channel.id];
+    if (working != null) return working;
+    final generation = _readyGeneration;
+    late final Future<ChannelRun?> future;
+    future = () async {
+      try {
+        final run = await schedule(channel);
+        // Kept only when nothing changed meanwhile (a save, another profile).
+        if (run != null && generation == _readyGeneration) _ready[channel.id] = (run: run, at: _now());
+        return run;
+      } finally {
+        if (identical(_working[channel.id], future)) _working.remove(channel.id);
+      }
+    }();
+    _working[channel.id] = future;
+    return future;
+  }
+
+  /// A schedule of [channel] worked out lately that still reaches well past
+  /// now, or null.
+  ChannelRun? _readyRun(VirtualChannel channel) {
+    final ready = _ready[channel.id];
+    if (ready == null) return null;
+    final now = _now();
+    final programs = ready.run.run.programs;
+    if (now.difference(ready.at) > _readyFor || now.isBefore(ready.at)) return null;
+    // A schedule with nothing in it stays good: the channel has nothing on.
+    if (programs.isNotEmpty && !programs.last.end.isAfter(now.add(joinUpcomingWithin))) return null;
+    return ready.run;
+  }
+
+  /// Whether [channel] airs something now or soon, going by a schedule
+  /// worked out lately; null when there is none to go by.
+  bool? _knownOnAir(VirtualChannel channel) {
+    final run = _readyRun(channel);
+    if (run == null) return null;
+    final now = _now();
+    return run.run.programAt(now) != null || _upcoming(run, now) != null;
+  }
+
+  /// The channels [delta] steps from [from], one at a time, wrapping around:
+  /// [from] itself is never one, and channels known to have nothing on are
+  /// passed over.
+  Iterable<VirtualChannel> _stepsFrom(VirtualChannel from, int delta) sync* {
     final channels = _channels;
     final index = channels.indexWhere((c) => c.id == from.id);
-    if (index < 0 || channels.length < 2 || delta == 0) return null;
+    if (index < 0 || channels.length < 2 || delta == 0) return;
+    final direction = delta.sign;
     for (var step = 1; step < channels.length; step++) {
-      final candidate = channels[(index + delta * step) % channels.length];
+      final candidate = channels[(index + direction * step) % channels.length];
+      if (_knownOnAir(candidate) == false) continue;
+      yield candidate;
+    }
+  }
+
+  /// See [ChannelPlaybackController.adjacent]. The [delta]th channel along
+  /// is tuned; if it turns out to have nothing on, the ones after it.
+  Future<ChannelTuneTarget?> _adjacent(VirtualChannel from, int delta) async {
+    var skip = delta.abs() - 1;
+    final candidates = _stepsFrom(from, delta).toList();
+    if (candidates.isEmpty) return null;
+    // More presses than channels: stop on the last one.
+    if (skip >= candidates.length) skip = candidates.length - 1;
+    for (final candidate in candidates.skip(skip)) {
       final target = await tune(candidate);
       if (target != null) return target;
     }
     return null;
+  }
+
+  /// See [ChannelPlaybackController.peek].
+  ChannelPeek? _peek(VirtualChannel from, int delta) {
+    final candidates = _stepsFrom(from, delta).toList();
+    if (candidates.isEmpty) return null;
+    final channel = candidates[(delta.abs() - 1).clamp(0, candidates.length - 1)];
+    final run = _readyRun(channel);
+    final onAir = run?.run.programAt(_now());
+    return ChannelPeek(number: channel.number, name: channel.name, onAir: onAir == null ? null : run!.itemFor(onAir));
+  }
+
+  /// See [ChannelPlaybackController.prepareNeighbors]: the nearest channel
+  /// each way with something on gets its schedule worked out.
+  Future<void> prepareNeighbors(VirtualChannel from) async {
+    for (final direction in const [1, -1]) {
+      for (final candidate in _stepsFrom(from, direction)) {
+        try {
+          final run = await _runNow(candidate);
+          // Stop at the first channel with something on (or no profile).
+          if (run == null || _knownOnAir(candidate) != false) break;
+        } catch (e, st) {
+          appLogger.d('Virtual channels: could not prepare ${candidate.name}', error: e, stackTrace: st);
+          break;
+        }
+      }
+    }
   }
 
   ChannelTuneTarget? _upcoming(ChannelRun run, DateTime now) {
@@ -200,7 +343,20 @@ class VirtualChannelsProvider extends ChangeNotifier {
   ChannelTuneTarget? _target(ChannelRun run, ScheduledProgram program, Duration offset) {
     final item = run.itemFor(program);
     if (item == null) return null;
-    return ChannelTuneTarget(controller: _ChannelController(this, run.channel), item: item, offset: offset);
+    final controller = _ChannelController(this, run.channel);
+    if (!_quickStart) return ChannelTuneTarget(controller: controller, item: item, offset: offset);
+    // From a server away from home, the lightest HD version; a local server
+    // sends any version as it is.
+    final client = _clients()[item.serverId];
+    final version = client != null && !isLocalServer(client) ? quickStartVersion(item) : null;
+    return ChannelTuneTarget(
+      controller: controller,
+      item: item,
+      offset: offset,
+      mediaIndex: version?.index,
+      mediaSourceId: version != null && item.backend != MediaBackend.plex ? version.version.id : null,
+      playOriginal: true,
+    );
   }
 }
 
@@ -226,4 +382,10 @@ class _ChannelController implements ChannelPlaybackController {
 
   @override
   Future<ChannelTuneTarget?> adjacent(int delta) => _provider._adjacent(_channel, delta);
+
+  @override
+  ChannelPeek? peek(int delta) => _provider._peek(_channel, delta);
+
+  @override
+  void prepareNeighbors() => unawaited(_provider.prepareNeighbors(_channel));
 }

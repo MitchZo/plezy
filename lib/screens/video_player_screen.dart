@@ -95,6 +95,7 @@ import '../utils/snackbar_helper.dart';
 import '../utils/stream_buffer_sizing.dart';
 import '../utils/video_player_navigation.dart';
 import '../virtual_channels/channel_playback_controller.dart';
+import '../virtual_channels/ui/channel_banner.dart';
 import '../virtual_channels/ui/credits_prompt.dart';
 import '../utils/android_exit_diagnostics.dart';
 import 'video_player/completion_latch.dart';
@@ -723,8 +724,29 @@ class VideoPlayerScreenState extends State<VideoPlayerScreen>
   /// viewer), so resuming can catch up with the broadcast.
   DateTime? _channelPausedAt;
 
+  /// The server of a virtual channel's program, kept so the transcode can be
+  /// ended when the program is left (channels send no stopped report).
+  MediaServerClient? _channelSessionClient;
+
   /// The "Seen it?" card a channel shows during the credits.
   final _channelCreditsKey = GlobalKey<ChannelCreditsPromptState>();
+
+  /// The channel the viewer changed to in this player, if any: a channel
+  /// change loads the new program into the same player.
+  ChannelPlaybackController? _channelOverride;
+
+  /// The virtual channel being watched, or null for anything else.
+  ChannelPlaybackController? get _channel => _channelOverride ?? widget.channel;
+
+  /// Channel button presses not yet acted on, summed (up is +1, down -1): a
+  /// change under way picks them up when it is done, so quick presses become
+  /// one change.
+  int _pendingChannelDelta = 0;
+  bool _channelChanging = false;
+
+  /// The banner shown as soon as a channel button is pressed.
+  ChannelPeek? _channelBanner;
+  Timer? _channelBannerTimer;
 
   int _pendingSubtitleCycleCount = 0;
   bool _subtitleCycleDrainActive = false;
@@ -967,7 +989,7 @@ class VideoPlayerScreenState extends State<VideoPlayerScreen>
     isPlaylistActive: () => context.read<PlaybackStateProvider>().isPlaylistActive,
     canControlPlayback: () => _canControlPlayback(),
     canNavigateMediaItems: () => _canNavigateMediaItems(),
-    rewindOnResumeSeconds: () => widget.channel != null ? 0 : _rewindOnResume,
+    rewindOnResumeSeconds: () => _channel != null ? 0 : _rewindOnResume,
     seek: (position) => _seekPlayback(position),
     play: _playWithPlaybackIntent,
     wasPlayingBeforeInactive: () => _wasPlayingBeforeInactive,
@@ -1176,7 +1198,7 @@ class VideoPlayerScreenState extends State<VideoPlayerScreen>
       return Future<void>.value();
     }
     _playbackIntentShouldPlay = true;
-    if (widget.channel != null && _channelPausedAt != null) {
+    if (_channel != null && _channelPausedAt != null) {
       return _catchUpVirtualChannel(currentPlayer);
     }
     if (widget.isLive && _live.retryFailed) {
@@ -1193,7 +1215,7 @@ class VideoPlayerScreenState extends State<VideoPlayerScreen>
 
   Future<void> _pauseWithPlaybackIntent(Player currentPlayer) {
     _playbackIntentShouldPlay = false;
-    if (widget.channel != null && currentPlayer.state.playing) _channelPausedAt ??= DateTime.now();
+    if (_channel != null && currentPlayer.state.playing) _channelPausedAt ??= DateTime.now();
     return currentPlayer.pause();
   }
 
@@ -1201,7 +1223,7 @@ class VideoPlayerScreenState extends State<VideoPlayerScreen>
     if (_shuttingDown) return Future<void>.value();
     // Like broadcast TV, a virtual channel cannot be paused by the viewer:
     // the toggle only ever resumes one the system paused.
-    if (widget.channel != null) {
+    if (_channel != null) {
       return currentPlayer.state.playing ? Future<void>.value() : _playWithPlaybackIntent(currentPlayer);
     }
     if (!automotivePlaybackAllowedNow()) {
@@ -2189,7 +2211,7 @@ class VideoPlayerScreenState extends State<VideoPlayerScreen>
       // until after first frame anyway.
       // A virtual channel decides what follows itself: no play queue and no
       // next-episode lookup.
-      if (widget.channel == null) {
+      if (_channel == null) {
         unawaited(
           _ensurePlayQueue().whenComplete(() {
             if (_ownsPlayerInitializationAttempt(generation, currentPlayer)) _loadAdjacentEpisodes();
@@ -2684,7 +2706,7 @@ class VideoPlayerScreenState extends State<VideoPlayerScreen>
       await switch (command) {
         TransportCommand.play => _playWithPlaybackIntent(currentPlayer),
         TransportCommand.pause =>
-          widget.channel != null ? Future<void>.value() : _pauseWithPlaybackIntent(currentPlayer),
+          _channel != null ? Future<void>.value() : _pauseWithPlaybackIntent(currentPlayer),
         TransportCommand.toggle => _playOrPauseWithPlaybackIntent(currentPlayer),
       };
       _announceTransportCommand(willPlay: _playbackIntentShouldPlay);
@@ -2703,7 +2725,7 @@ class VideoPlayerScreenState extends State<VideoPlayerScreen>
       await switch (command) {
         TransportCommand.play => _playWithPlaybackIntent(currentPlayer),
         TransportCommand.pause =>
-          widget.channel != null ? Future<void>.value() : _pauseWithPlaybackIntent(currentPlayer),
+          _channel != null ? Future<void>.value() : _pauseWithPlaybackIntent(currentPlayer),
         TransportCommand.toggle => _playOrPauseWithPlaybackIntent(currentPlayer),
       };
       _announceTransportCommand(willPlay: _playbackIntentShouldPlay);
@@ -2920,6 +2942,7 @@ class VideoPlayerScreenState extends State<VideoPlayerScreen>
     _tvSuspend.cancelGrace();
     _episode.autoPlayTimer?.cancel();
     _stillWatchingTimer?.cancel();
+    _channelBannerTimer?.cancel();
     _abortCurrentOpen('playback shutdown');
     _liveSeek.cancel();
     _relativeSkip.cancel();
@@ -2927,6 +2950,7 @@ class VideoPlayerScreenState extends State<VideoPlayerScreen>
     _live.resumeTimelineOnResume = false;
     _stopLiveTimelineUpdates();
     _progressTracker?.stopTracking();
+    if (_channel != null) unawaited(_endChannelServerSession());
     _companionRemote.unbind();
     _detachFromWatchTogetherSession(exiting: true);
     _detachPipStateListener();

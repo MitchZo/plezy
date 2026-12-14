@@ -62,7 +62,7 @@ extension _VideoPlayerSeekingMethods on VideoPlayerScreenState {
   void _seekRelative(Duration delta) {
     final currentPlayer = player;
     // A virtual channel plays like broadcast TV: no skipping.
-    if (currentPlayer == null || widget.channel != null) return;
+    if (currentPlayer == null || _channel != null) return;
     // Live TV keeps its own epoch accumulator: an absolute target is
     // meaningless against a moving live edge (#1253). Without a capture
     // buffer there is no window to step through at all, so the skip is

@@ -1040,6 +1040,12 @@ class Translations$virtualChannels$en {
 
 	/// en: 'Matches'
 	String get matches => 'Matches';
+
+	/// en: 'Quick start'
+	String get quickStart => 'Quick start';
+
+	/// en: 'Channels start sooner: from servers away from home, the lightest HD copy plays as it is, instead of the best picture.'
+	String get quickStartDescription => 'Channels start sooner: from servers away from home, the lightest HD copy plays as it is, instead of the best picture.';
 }
 
 // Path: app

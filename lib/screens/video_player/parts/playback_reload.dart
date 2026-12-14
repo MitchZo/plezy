@@ -696,7 +696,8 @@ extension _VideoPlayerReloadMethods on VideoPlayerScreenState {
               _resetScrubPreviewForNewItem(metadata: metadata, mediaInfo: result.mediaInfo, mediaClient: mediaClient);
             }
             _clearEpisodeLoadingFlags();
-            if (isItemChange) _showChromeForSwappedItem();
+            // A virtual channel shows its banner instead.
+            if (isItemChange && _channel == null) _showChromeForSwappedItem();
 
             _trackManager?.dispose();
             return true;
@@ -751,7 +752,8 @@ extension _VideoPlayerReloadMethods on VideoPlayerScreenState {
           appLogger.d('playbackState.setCurrentItem failed', error: e);
         }
 
-        unawaited(_loadAdjacentEpisodes(metadata: metadata, attempt: attempt));
+        // A virtual channel decides what follows itself.
+        if (_channel == null) unawaited(_loadAdjacentEpisodes(metadata: metadata, attempt: attempt));
         if (!isCurrentReload()) return MediaReloadOutcome.superseded;
 
         if (_autoPipEnabled) {

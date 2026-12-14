@@ -281,7 +281,8 @@ extension _VideoPlayerBuildMethods on VideoPlayerScreenState {
                     // does nothing. Live TV is never room-bound, and its zap
                     // debounces itself through the transition gate.
                     final canNavigateItems = widget.isLive || authority.canNavigateMediaItems;
-                    final onNext = _hasNextItem && !_episode.isLoadingNext && canNavigateItems
+                    // A channel takes presses during a change: they add up.
+                    final onNext = _hasNextItem && (_channel != null || !_episode.isLoadingNext) && canNavigateItems
                         ? _navigateToNextItem
                         : null;
                     final onPrevious = _hasPreviousItem && canNavigateItems ? _navigateToPreviousItem : null;
@@ -326,7 +327,7 @@ extension _VideoPlayerBuildMethods on VideoPlayerScreenState {
                         onAudioTrackChanged: _onAudioTrackChanged,
                         onSubtitleTrackChanged: _onSubtitleTrackChanged,
                         onSecondarySubtitleTrackChanged: _onSecondarySubtitleTrackChanged,
-                        onSeekRequested: widget.channel != null ? _ignoreViewerSeek : _seekPlayback,
+                        onSeekRequested: _channel != null ? _ignoreViewerSeek : _seekPlayback,
                         onRateRequested: _setPlaybackRate,
                         onPlayPauseRequested: _handleControlsTransport,
                         onBack: _handleBackButton,
@@ -344,10 +345,10 @@ extension _VideoPlayerBuildMethods on VideoPlayerScreenState {
                         thumbnailDataBuilder: _scrubPreviewSource?.isAvailable == true ? _getThumbnailData : null,
                         // A virtual channel uses the live layout: channel name
                         // and LIVE badge, no timeline, skips or speed control.
-                        isLive: widget.isLive || widget.channel != null,
-                        isBroadcast: widget.channel != null,
-                        onBroadcastDown: widget.channel != null ? _focusChannelCreditsPrompt : null,
-                        liveChannelName: switch (widget.channel) {
+                        isLive: widget.isLive || _channel != null,
+                        isBroadcast: _channel != null,
+                        onBroadcastDown: _channel != null ? _focusChannelCreditsPrompt : null,
+                        liveChannelName: switch (_channel) {
                           final channel? => '${channel.channelNumber} · ${channel.channelName}',
                           null => _live.channelName,
                         },
@@ -378,8 +379,14 @@ extension _VideoPlayerBuildMethods on VideoPlayerScreenState {
                 onCancel: _cancelAutoPlay,
                 onPlayNext: _playNext,
               ),
+              // The channel banner, shown as soon as a channel button is pressed.
+              if (_channelBanner case final banner?)
+                ChannelChangeBanner(
+                  peek: banner,
+                  client: _onlineClientFor(banner.onAir?.serverId),
+                ),
               // A channel's "Seen it?" card during the credits.
-              if (widget.channel != null && player != null)
+              if (_channel != null && player != null)
                 ChannelCreditsPrompt(
                   key: _channelCreditsKey,
                   player: player!,
