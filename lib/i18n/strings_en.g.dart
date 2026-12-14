@@ -91,6 +91,580 @@ class Translations with BaseTranslations<AppLocale, Translations> {
 	late final Translations$seerr$en seerr = Translations$seerr$en.internal(_root);
 	late final Translations$services$en services = Translations$services$en.internal(_root);
 	late final Translations$addServer$en addServer = Translations$addServer$en.internal(_root);
+	late final Translations$virtualChannels$en virtualChannels = Translations$virtualChannels$en.internal(_root);
+}
+
+// Path: virtualChannels
+class Translations$virtualChannels$en {
+	Translations$virtualChannels$en.internal(this._root);
+
+	final Translations _root; // ignore: unused_field
+
+	// Translations
+
+	/// en: 'Done'
+	String get done => 'Done';
+
+	/// en: 'Remove'
+	String get remove => 'Remove';
+
+	/// en: 'Any'
+	String get any => 'Any';
+
+	/// en: 'None'
+	String get none => 'None';
+
+	/// en: 'All'
+	String get all => 'All';
+
+	/// en: 'On'
+	String get on => 'On';
+
+	/// en: 'Off'
+	String get off => 'Off';
+
+	/// en: 'Loading…'
+	String get loading => 'Loading…';
+
+	/// en: 'Not set'
+	String get notSet => 'Not set';
+
+	/// en: 'Name'
+	String get name => 'Name';
+
+	/// en: 'Order'
+	String get order => 'Order';
+
+	/// en: 'Server'
+	String get server => 'Server';
+
+	/// en: 'Servers'
+	String get servers => 'Servers';
+
+	/// en: 'All servers'
+	String get allServers => 'All servers';
+
+	/// en: 'Genres'
+	String get genres => 'Genres';
+
+	/// en: 'Tags'
+	String get tags => 'Tags';
+
+	/// en: 'Specials'
+	String get specials => 'Specials';
+
+	/// en: 'Shows'
+	String get shows => 'Shows';
+
+	/// en: 'Movies'
+	String get movies => 'Movies';
+
+	/// en: 'Episodes'
+	String get episodes => 'Episodes';
+
+	/// en: 'Add shows'
+	String get addShows => 'Add shows';
+
+	/// en: 'Add movies'
+	String get addMovies => 'Add movies';
+
+	/// en: 'Add shows by genre or tag'
+	String get addShowsByRule => 'Add shows by genre or tag';
+
+	/// en: 'By genre or tag'
+	String get byGenreOrTag => 'By genre or tag';
+
+	/// en: '(one) {Also plays ${n} other source not editable here yet} (other) {Also plays ${n} other sources not editable here yet}'
+	String otherSources({required num n}) => (_root.$meta.cardinalResolver ?? PluralResolvers.cardinal('en'))(n,
+		one: 'Also plays ${n} other source not editable here yet',
+		other: 'Also plays ${n} other sources not editable here yet',
+	);
+
+	/// en: 'Shuffle, no repeats'
+	String get orderShuffle => 'Shuffle, no repeats';
+
+	/// en: 'In order'
+	String get orderInOrder => 'In order';
+
+	/// en: 'Take turns between shows'
+	String get orderAlternate => 'Take turns between shows';
+
+	/// en: 'Nothing is on ${channel} right now.'
+	String nothingOnNow({required Object channel}) => 'Nothing is on ${channel} right now.';
+
+	/// en: 'No other channel is on the air'
+	String get noOtherChannel => 'No other channel is on the air';
+
+	/// en: 'Channels'
+	String get tabTitle => 'Channels';
+
+	/// en: 'New channel'
+	String get newChannel => 'New channel';
+
+	/// en: 'Guide'
+	String get guide => 'Guide';
+
+	/// en: 'Build your own channels from your shows and movies: a sitcom channel, an \'80s action channel, Saturday-morning cartoons. They play like broadcast TV.'
+	String get intro => 'Build your own channels from your shows and movies: a sitcom channel, an \'80s action channel, Saturday-morning cartoons. They play like broadcast TV.';
+
+	/// en: 'Off air'
+	String get offAir => 'Off air';
+
+	/// en: '${title} · ${minutes} min left'
+	String minutesLeft({required Object title, required Object minutes}) => '${title} · ${minutes} min left';
+
+	/// en: 'Next · ${time} · ${title}'
+	String nextAt({required Object time, required Object title}) => 'Next · ${time} · ${title}';
+
+	/// en: 'Channel ${number}, ${name}'
+	String channelSemantic({required Object number, required Object name}) => 'Channel ${number}, ${name}';
+
+	/// en: 'Edit ${name}'
+	String editNamed({required Object name}) => 'Edit ${name}';
+
+	/// en: 'Edit channel'
+	String get editChannel => 'Edit channel';
+
+	/// en: 'Channel name'
+	String get channelName => 'Channel name';
+
+	/// en: 'Channel number'
+	String get channelNumber => 'Channel number';
+
+	/// en: 'Number'
+	String get number => 'Number';
+
+	/// en: 'Enter a number above 0'
+	String get numberInvalid => 'Enter a number above 0';
+
+	/// en: 'Plays'
+	String get plays => 'Plays';
+
+	/// en: 'TV shows'
+	String get tvShows => 'TV shows';
+
+	/// en: 'Nothing selected yet'
+	String get previewNothing => 'Nothing selected yet';
+
+	/// en: 'Counting…'
+	String get previewCounting => 'Counting…';
+
+	/// en: '(one) {${n} episode · ${hours} h per loop} (other) {${n} episodes · ${hours} h per loop}'
+	String previewEpisodes({required num n, required Object hours}) => (_root.$meta.cardinalResolver ?? PluralResolvers.cardinal('en'))(n,
+		one: '${n} episode · ${hours} h per loop',
+		other: '${n} episodes · ${hours} h per loop',
+	);
+
+	/// en: '(one) {${n} movie · ${hours} h per loop} (other) {${n} movies · ${hours} h per loop}'
+	String previewMovies({required num n, required Object hours}) => (_root.$meta.cardinalResolver ?? PluralResolvers.cardinal('en'))(n,
+		one: '${n} movie · ${hours} h per loop',
+		other: '${n} movies · ${hours} h per loop',
+	);
+
+	/// en: 'Could not count items'
+	String get previewFailed => 'Could not count items';
+
+	/// en: 'Decade'
+	String get decade => 'Decade';
+
+	/// en: '${year} and later'
+	String yearsFrom({required Object year}) => '${year} and later';
+
+	/// en: 'Up to ${year}'
+	String yearsTo({required Object year}) => 'Up to ${year}';
+
+	/// en: 'Minimum rating'
+	String get minimumRating => 'Minimum rating';
+
+	/// en: '${rating} or higher'
+	String ratingOrHigher({required Object rating}) => '${rating} or higher';
+
+	/// en: 'Longest runtime'
+	String get longestRuntime => 'Longest runtime';
+
+	/// en: 'Leave out ratings'
+	String get leaveOutRatings => 'Leave out ratings';
+
+	/// en: 'Only unwatched'
+	String get onlyUnwatched => 'Only unwatched';
+
+	/// en: '${n} offline'
+	String serversOffline({required Object n}) => '${n} offline';
+
+	/// en: 'Give the channel a name first.'
+	String get nameFirst => 'Give the channel a name first.';
+
+	/// en: 'Add a show, a time slot or a marathon.'
+	String get nothingToPlayShows => 'Add a show, a time slot or a marathon.';
+
+	/// en: 'Nothing to play yet.'
+	String get nothingToPlay => 'Nothing to play yet.';
+
+	/// en: 'Delete ${name}?'
+	String deleteChannelTitle({required Object name}) => 'Delete ${name}?';
+
+	/// en: 'The channel and its schedule are removed. Your shows and movies are not touched.'
+	String get deleteChannelMessage => 'The channel and its schedule are removed. Your shows and movies are not touched.';
+
+	/// en: 'Picked movies'
+	String get pickedMovies => 'Picked movies';
+
+	/// en: 'Movies matching'
+	String get moviesMatching => 'Movies matching';
+
+	/// en: 'Also plays movies matching'
+	String get alsoMoviesMatching => 'Also plays movies matching';
+
+	/// en: 'Set a genre, decade or rating to also play movies matching it'
+	String get setFilterHint => 'Set a genre, decade or rating to also play movies matching it';
+
+	/// en: 'Collections and playlists'
+	String get collectionsAndPlaylists => 'Collections and playlists';
+
+	/// en: 'Loading collections…'
+	String get loadingCollections => 'Loading collections…';
+
+	/// en: 'Add a collection or playlist'
+	String get addCollection => 'Add a collection or playlist';
+
+	/// en: 'Playback'
+	String get playback => 'Playback';
+
+	/// en: 'Count toward watch history'
+	String get countTowardHistory => 'Count toward watch history';
+
+	/// en: 'Scheduled blocks · the lineup pauses while one airs'
+	String get scheduledBlocks => 'Scheduled blocks · the lineup pauses while one airs';
+
+	/// en: 'marathon'
+	String get marathonTag => 'marathon';
+
+	/// en: 'Add a time slot'
+	String get addTimeSlot => 'Add a time slot';
+
+	/// en: 'Add a marathon'
+	String get addMarathon => 'Add a marathon';
+
+	/// en: 'Save channel'
+	String get saveChannel => 'Save channel';
+
+	/// en: 'Delete channel'
+	String get deleteChannel => 'Delete channel';
+
+	/// en: 'No collections or playlists found on your servers.'
+	String get noCollections => 'No collections or playlists found on your servers.';
+
+	/// en: 'Collection or playlist'
+	String get collectionOrPlaylist => 'Collection or playlist';
+
+	/// en: 'playlist'
+	String get playlistTag => 'playlist';
+
+	/// en: 'Marathon'
+	String get marathon => 'Marathon';
+
+	/// en: '${title} marathon'
+	String collectionMarathon({required Object title}) => '${title} marathon';
+
+	/// en: 'Movie time'
+	String get movieTime => 'Movie time';
+
+	/// en: 'Time slot'
+	String get timeSlot => 'Time slot';
+
+	/// en: 'New marathon'
+	String get newMarathon => 'New marathon';
+
+	/// en: 'New time slot'
+	String get newTimeSlot => 'New time slot';
+
+	/// en: 'Block name'
+	String get blockName => 'Block name';
+
+	/// en: 'Repeats'
+	String get repeats => 'Repeats';
+
+	/// en: 'Every week'
+	String get everyWeek => 'Every week';
+
+	/// en: 'Once'
+	String get once => 'Once';
+
+	/// en: 'Days'
+	String get days => 'Days';
+
+	/// en: 'Choose at least one day.'
+	String get chooseDay => 'Choose at least one day.';
+
+	/// en: 'Date'
+	String get date => 'Date';
+
+	/// en: 'Choose a date.'
+	String get chooseDate => 'Choose a date.';
+
+	/// en: 'Starts at'
+	String get startsAt => 'Starts at';
+
+	/// en: 'Length'
+	String get length => 'Length';
+
+	/// en: 'Release date'
+	String get releaseDate => 'Release date';
+
+	/// en: 'Collection order'
+	String get collectionOrder => 'Collection order';
+
+	/// en: 'First movie'
+	String get firstMovie => 'First movie';
+
+	/// en: 'Last movie'
+	String get lastMovie => 'Last movie';
+
+	/// en: 'Through the end'
+	String get throughTheEnd => 'Through the end';
+
+	/// en: 'Choose a collection or playlist.'
+	String get chooseCollection => 'Choose a collection or playlist.';
+
+	/// en: 'Add at least one show or movie.'
+	String get addShowOrMovie => 'Add at least one show or movie.';
+
+	/// en: 'That time has passed'
+	String get timePassed => 'That time has passed';
+
+	/// en: 'Next: ${times}'
+	String nextAirings({required Object times}) => 'Next: ${times}';
+
+	/// en: 'until about ${time}'
+	String untilAbout({required Object time}) => 'until about ${time}';
+
+	/// en: 'When'
+	String get when => 'When';
+
+	/// en: 'Collection'
+	String get collection => 'Collection';
+
+	/// en: 'Choose'
+	String get choose => 'Choose';
+
+	/// en: 'Loading the collection…'
+	String get loadingCollection => 'Loading the collection…';
+
+	/// en: 'No playable movies in this collection'
+	String get noPlayableMovies => 'No playable movies in this collection';
+
+	/// en: '(one) {${n} movie · about ${length}} (other) {${n} movies · about ${length}}'
+	String marathonLength({required num n, required Object length}) => (_root.$meta.cardinalResolver ?? PluralResolvers.cardinal('en'))(n,
+		one: '${n} movie · about ${length}',
+		other: '${n} movies · about ${length}',
+	);
+
+	/// en: 'Delete marathon'
+	String get deleteMarathon => 'Delete marathon';
+
+	/// en: 'Delete time slot'
+	String get deleteTimeSlot => 'Delete time slot';
+
+	/// en: 'Could not load your shows.'
+	String get couldNotLoadShows => 'Could not load your shows.';
+
+	/// en: 'Could not load your movies.'
+	String get couldNotLoadMovies => 'Could not load your movies.';
+
+	/// en: 'Filter by title'
+	String get filterByTitle => 'Filter by title';
+
+	/// en: '(one) {Add ${n} show} (other) {Add ${n} shows}'
+	String addCountShows({required num n}) => (_root.$meta.cardinalResolver ?? PluralResolvers.cardinal('en'))(n,
+		one: 'Add ${n} show',
+		other: 'Add ${n} shows',
+	);
+
+	/// en: '(one) {Add ${n} movie} (other) {Add ${n} movies}'
+	String addCountMovies({required num n}) => (_root.$meta.cardinalResolver ?? PluralResolvers.cardinal('en'))(n,
+		one: 'Add ${n} movie',
+		other: 'Add ${n} movies',
+	);
+
+	/// en: 'No matching shows'
+	String get noMatchingShows => 'No matching shows';
+
+	/// en: 'No matching movies'
+	String get noMatchingMovies => 'No matching movies';
+
+	/// en: '${n} servers'
+	String serverCount({required Object n}) => '${n} servers';
+
+	/// en: '${title}, selected'
+	String selectedSemantic({required Object title}) => '${title}, selected';
+
+	/// en: 'All episodes'
+	String get allEpisodes => 'All episodes';
+
+	/// en: 'Season ${n}'
+	String season({required Object n}) => 'Season ${n}';
+
+	/// en: 'Seasons ${from}–${to}'
+	String seasonsRange({required Object from, required Object to}) => 'Seasons ${from}–${to}';
+
+	/// en: 'From season ${n}'
+	String fromSeason({required Object n}) => 'From season ${n}';
+
+	/// en: 'skips ${seasons}'
+	String skipsSeasons({required Object seasons}) => 'skips ${seasons}';
+
+	/// en: '(one) {${n} episode skipped} (other) {${n} episodes skipped}'
+	String episodesSkipped({required num n}) => (_root.$meta.cardinalResolver ?? PluralResolvers.cardinal('en'))(n,
+		one: '${n} episode skipped',
+		other: '${n} episodes skipped',
+	);
+
+	/// en: 'with specials'
+	String get withSpecials => 'with specials';
+
+	/// en: 'Could not load the episodes. Is the server online?'
+	String get couldNotLoadEpisodes => 'Could not load the episodes. Is the server online?';
+
+	/// en: 'First season'
+	String get firstSeason => 'First season';
+
+	/// en: 'Last season'
+	String get lastSeason => 'Last season';
+
+	/// en: 'Latest season'
+	String get latestSeason => 'Latest season';
+
+	/// en: 'First'
+	String get first => 'First';
+
+	/// en: 'Latest'
+	String get latest => 'Latest';
+
+	/// en: 'Specials that air'
+	String get specialsThatAir => 'Specials that air';
+
+	/// en: 'Season ${n} episodes that air'
+	String seasonEpisodesThatAir({required Object n}) => 'Season ${n} episodes that air';
+
+	/// en: 'Skipped'
+	String get skipped => 'Skipped';
+
+	/// en: 'Outside range'
+	String get outsideRange => 'Outside range';
+
+	/// en: 'All ${n}'
+	String allCount({required Object n}) => 'All ${n}';
+
+	/// en: '${n} of ${total}'
+	String countOf({required Object n, required Object total}) => '${n} of ${total}';
+
+	/// en: 'Remove show'
+	String get removeShow => 'Remove show';
+
+	/// en: '${n} of ${total} episodes air'
+	String episodesAir({required Object n, required Object total}) => '${n} of ${total} episodes air';
+
+	/// en: 'Seasons · choose one to pick its episodes'
+	String get seasonsHint => 'Seasons · choose one to pick its episodes';
+
+	/// en: 'or'
+	String get or => 'or';
+
+	/// en: 'tagged ${tags}'
+	String tagged({required Object tags}) => 'tagged ${tags}';
+
+	/// en: 'Every show'
+	String get everyShow => 'Every show';
+
+	/// en: 'Still loading genres and tags…'
+	String get stillLoadingFacets => 'Still loading genres and tags…';
+
+	/// en: 'None of your shows have tags.'
+	String get noShowTags => 'None of your shows have tags.';
+
+	/// en: 'None of your shows have genres.'
+	String get noShowGenres => 'None of your shows have genres.';
+
+	/// en: 'Leave out tags'
+	String get leaveOutTags => 'Leave out tags';
+
+	/// en: 'First aired'
+	String get firstAired => 'First aired';
+
+	/// en: 'Any time'
+	String get anyTime => 'Any time';
+
+	/// en: 'Still finding shows…'
+	String get stillFindingShows => 'Still finding shows…';
+
+	/// en: 'No shows match yet.'
+	String get noShowsMatch => 'No shows match yet.';
+
+	/// en: 'Shows that air'
+	String get showsThatAir => 'Shows that air';
+
+	/// en: 'Shows by genre or tag'
+	String get showsByRule => 'Shows by genre or tag';
+
+	/// en: 'Finding shows…'
+	String get findingShows => 'Finding shows…';
+
+	/// en: '(one) {${n} show matches} (other) {${n} shows match}'
+	String showsMatch({required num n}) => (_root.$meta.cardinalResolver ?? PluralResolvers.cardinal('en'))(n,
+		one: '${n} show matches',
+		other: '${n} shows match',
+	);
+
+	/// en: '${n} left out'
+	String leftOut({required Object n}) => '${n} left out';
+
+	/// en: 'Shows that are'
+	String get showsThatAre => 'Shows that are';
+
+	/// en: 'Leave out'
+	String get leaveOut => 'Leave out';
+
+	/// en: 'Ratings'
+	String get ratings => 'Ratings';
+
+	/// en: 'Single shows'
+	String get singleShows => 'Single shows';
+
+	/// en: 'Channel guide'
+	String get channelGuide => 'Channel guide';
+
+	/// en: 'No channels yet'
+	String get noChannelsYet => 'No channels yet';
+
+	/// en: '${title} starts at ${time} on ${channel}'
+	String programStarts({required Object title, required Object time, required Object channel}) => '${title} starts at ${time} on ${channel}';
+
+	/// en: '${title} aired at ${time} on ${channel}'
+	String programAired({required Object title, required Object time, required Object channel}) => '${title} aired at ${time} on ${channel}';
+
+	/// en: 'On now'
+	String get onNow => 'On now';
+
+	/// en: 'No days'
+	String get noDays => 'No days';
+
+	/// en: 'Every day'
+	String get everyDay => 'Every day';
+
+	/// en: 'Weekdays'
+	String get weekdays => 'Weekdays';
+
+	/// en: 'Weekends'
+	String get weekends => 'Weekends';
+
+	/// en: '${m} min'
+	String durationMinutes({required Object m}) => '${m} min';
+
+	/// en: '${h} h'
+	String durationHours({required Object h}) => '${h} h';
+
+	/// en: '${h} h ${m} min'
+	String durationHoursMinutes({required Object h, required Object m}) => '${h} h ${m} min';
 }
 
 // Path: app

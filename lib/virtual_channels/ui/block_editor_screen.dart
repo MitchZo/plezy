@@ -6,6 +6,7 @@ import 'package:material_symbols_icons/symbols.dart';
 import 'package:provider/provider.dart';
 import 'package:uuid/uuid.dart';
 
+import '../../i18n/strings.g.dart';
 import '../../media/media_item.dart';
 import '../../theme/mono_tokens.dart';
 import '../../utils/app_logger.dart';
@@ -15,6 +16,7 @@ import '../../utils/snackbar_helper.dart';
 import '../block_times.dart';
 import '../virtual_channel.dart';
 import '../virtual_channels_provider.dart';
+import 'collection_choice.dart';
 import 'editor_widgets.dart';
 import 'show_details_screen.dart';
 import 'show_picker_screen.dart';
@@ -128,15 +130,19 @@ class _BlockEditorScreenState extends State<BlockEditorScreen> {
       ContentPool(sources: [..._shows, ..._showRules, ..._movies, ..._otherSources], order: _order);
 
   String get _defaultTitle {
-    if (_isMarathon) return _collection == null ? 'Marathon' : '${_collection!.title} marathon';
+    if (_isMarathon) {
+      final collection = _collection;
+      if (collection == null) return t.virtualChannels.marathon;
+      return t.virtualChannels.collectionMarathon(title: collection.title);
+    }
     if (_shows.length == 1 && _showRules.isEmpty && _movies.isEmpty) return _shows.single.title;
     if (_showRules.length == 1 && _shows.isEmpty && _movies.isEmpty) return showRuleSummary(_showRules.single.rule);
-    return _movies.isNotEmpty && _shows.isEmpty ? 'Movie time' : 'Time slot';
+    return _movies.isNotEmpty && _shows.isEmpty ? t.virtualChannels.movieTime : t.virtualChannels.timeSlot;
   }
 
   String get _screenTitle {
     if (widget.block != null) return _title.isEmpty ? _defaultTitle : _title;
-    return _isMarathon ? 'New marathon' : 'New time slot';
+    return _isMarathon ? t.virtualChannels.newMarathon : t.virtualChannels.newTimeSlot;
   }
 
   /// Load the chosen collection's movies. Callers clear [_marathonMovies]
@@ -165,8 +171,8 @@ class _BlockEditorScreenState extends State<BlockEditorScreen> {
   Future<void> _editTitle() async {
     final title = await showTextInputDialog(
       context,
-      title: 'Block name',
-      labelText: 'Name',
+      title: t.virtualChannels.blockName,
+      labelText: t.virtualChannels.name,
       initialValue: _title.isEmpty ? _defaultTitle : _title,
     );
     if (title != null) setState(() => _title = title.trim());
@@ -175,8 +181,8 @@ class _BlockEditorScreenState extends State<BlockEditorScreen> {
   Future<void> _chooseRepeat() async {
     final chosen = await showChoiceDialog<bool>(
       context,
-      title: 'Repeats',
-      options: const [(false, 'Every week'), (true, 'Once')],
+      title: t.virtualChannels.repeats,
+      options: [(false, t.virtualChannels.everyWeek), (true, t.virtualChannels.once)],
       selected: {_once},
     );
     if (chosen == null || chosen.isEmpty) return;
@@ -187,14 +193,14 @@ class _BlockEditorScreenState extends State<BlockEditorScreen> {
   Future<void> _chooseDays() async {
     final chosen = await showChoiceDialog<int>(
       context,
-      title: 'Days',
-      options: [for (var d = DateTime.monday; d <= DateTime.sunday; d++) (d, _weekdayLong(d))],
+      title: t.virtualChannels.days,
+      options: [for (var d = DateTime.monday; d <= DateTime.sunday; d++) (d, weekdayName(d, long: true))],
       selected: _weekdays,
       multiple: true,
     );
     if (chosen == null) return;
     if (chosen.isEmpty) {
-      if (mounted) showErrorSnackBar(context, 'Choose at least one day.');
+      if (mounted) showErrorSnackBar(context, t.virtualChannels.chooseDay);
       return;
     }
     setState(() {
@@ -210,7 +216,7 @@ class _BlockEditorScreenState extends State<BlockEditorScreen> {
     final current = _date;
     final chosen = await showChoiceDialog<DateTime>(
       context,
-      title: 'Date',
+      title: t.virtualChannels.date,
       options: [for (final day in days) (day, _dateLabel(day))],
       selected: {?days.where((d) => current != null && DateUtils.isSameDay(d, current)).firstOrNull},
     );
@@ -222,7 +228,7 @@ class _BlockEditorScreenState extends State<BlockEditorScreen> {
     final is24Hour = MediaQuery.alwaysUse24HourFormatOf(context);
     final hour = await showChoiceDialog<int>(
       context,
-      title: 'Starts at',
+      title: t.virtualChannels.startsAt,
       options: [for (var h = 0; h < 24; h++) (h, startTimeLabel(h * 60, is24Hour: is24Hour))],
       selected: {_startMinute ~/ 60},
     );
@@ -230,7 +236,7 @@ class _BlockEditorScreenState extends State<BlockEditorScreen> {
     final h = hour.first;
     final minute = await showChoiceDialog<int>(
       context,
-      title: 'Starts at',
+      title: t.virtualChannels.startsAt,
       options: [for (final m in const [0, 15, 30, 45]) (m, startTimeLabel(h * 60 + m, is24Hour: is24Hour))],
       selected: {_startMinute ~/ 60 == h ? _startMinute % 60 : 0},
     );
@@ -243,7 +249,7 @@ class _BlockEditorScreenState extends State<BlockEditorScreen> {
   Future<void> _chooseLength() async {
     final chosen = await showChoiceDialog<int>(
       context,
-      title: 'Length',
+      title: t.virtualChannels.length,
       options: [
         for (final m in {...timeSlotLengths, _lengthMinutes}.toList()..sort()) (m, durationLabel(m)),
       ],
@@ -317,11 +323,9 @@ class _BlockEditorScreenState extends State<BlockEditorScreen> {
   Future<void> _chooseOrder() async {
     final chosen = await showChoiceDialog<PoolOrder>(
       context,
-      title: 'Order',
-      options: const [
-        (PoolOrder.shuffle, 'Shuffle, no repeats'),
-        (PoolOrder.inOrder, 'In order'),
-        (PoolOrder.alternateShows, 'Take turns between shows'),
+      title: t.virtualChannels.order,
+      options: [
+        for (final order in PoolOrder.values) (order, _orderLabel(order)),
       ],
       selected: {_order},
     );
@@ -332,40 +336,14 @@ class _BlockEditorScreenState extends State<BlockEditorScreen> {
 
   Future<void> _chooseCollection() async {
     if (_loadingCollections) return;
-    setState(() => _loadingCollections = true);
-    final provider = context.read<VirtualChannelsProvider>();
-    final List<({CollectionSource source, String server})> collections;
-    try {
-      collections = await provider.allCollections();
-    } finally {
-      if (mounted) setState(() => _loadingCollections = false);
-    }
-    if (!mounted) return;
-    if (collections.isEmpty) {
-      showErrorSnackBar(context, 'No collections or playlists found on your servers.');
-      return;
-    }
-    final servers = {for (final c in collections) c.server};
-    String key(CollectionSource c) => '${c.serverId}|${c.isPlaylist}|${c.itemId}';
-    final current = _collection;
-    final chosen = await showChoiceDialog<String>(
+    final picked = await chooseCollection(
       context,
-      title: 'Collection or playlist',
-      options: [
-        for (final c in collections)
-          (
-            key(c.source),
-            [
-              c.source.title,
-              if (c.source.isPlaylist) 'playlist',
-              if (servers.length > 1) c.server,
-            ].join(' · '),
-          ),
-      ],
-      selected: {if (current != null) key(current)},
+      current: _collection,
+      onLoading: (loading) {
+        if (mounted) setState(() => _loadingCollections = loading);
+      },
     );
-    if (chosen == null || chosen.isEmpty || !mounted) return;
-    final picked = collections.firstWhere((c) => key(c.source) == chosen.first).source;
+    if (picked == null || !mounted) return;
     setState(() {
       _collection = picked;
       _marathonMovies = null;
@@ -378,8 +356,11 @@ class _BlockEditorScreenState extends State<BlockEditorScreen> {
   Future<void> _chooseMarathonOrder() async {
     final chosen = await showChoiceDialog<MarathonOrder>(
       context,
-      title: 'Order',
-      options: const [(MarathonOrder.releaseDate, 'Release date'), (MarathonOrder.collection, 'Collection order')],
+      title: t.virtualChannels.order,
+      options: [
+        (MarathonOrder.releaseDate, t.virtualChannels.releaseDate),
+        (MarathonOrder.collection, t.virtualChannels.collectionOrder),
+      ],
       selected: {_marathonOrder},
     );
     if (chosen == null || chosen.isEmpty || chosen.first == _marathonOrder) return;
@@ -397,9 +378,9 @@ class _BlockEditorScreenState extends State<BlockEditorScreen> {
     if (movies == null || movies.isEmpty) return;
     final chosen = await showChoiceDialog<int>(
       context,
-      title: first ? 'First movie' : 'Last movie',
+      title: first ? t.virtualChannels.firstMovie : t.virtualChannels.lastMovie,
       options: [
-        if (!first) (0, 'Through the end'),
+        if (!first) (0, t.virtualChannels.throughTheEnd),
         for (var i = first ? 1 : _fromIndex; i <= movies.length; i++) (i, '$i · ${_movieLabel(movies[i - 1])}'),
       ],
       selected: {first ? _fromIndex : (_toIndex ?? 0)},
@@ -427,11 +408,11 @@ class _BlockEditorScreenState extends State<BlockEditorScreen> {
 
   void _done() {
     if (!_once && _weekdays.isEmpty) {
-      showErrorSnackBar(context, 'Choose at least one day.');
+      showErrorSnackBar(context, t.virtualChannels.chooseDay);
       return;
     }
     if (_once && _date == null) {
-      showErrorSnackBar(context, 'Choose a date.');
+      showErrorSnackBar(context, t.virtualChannels.chooseDate);
       return;
     }
     final id = widget.block?.id ?? const Uuid().v4();
@@ -440,7 +421,7 @@ class _BlockEditorScreenState extends State<BlockEditorScreen> {
     if (_isMarathon) {
       final collection = _collection;
       if (collection == null) {
-        showErrorSnackBar(context, 'Choose a collection or playlist.');
+        showErrorSnackBar(context, t.virtualChannels.chooseCollection);
         return;
       }
       block = MarathonBlock(
@@ -454,7 +435,7 @@ class _BlockEditorScreenState extends State<BlockEditorScreen> {
       );
     } else {
       if (_pool.isEmpty) {
-        showErrorSnackBar(context, 'Add at least one show or movie.');
+        showErrorSnackBar(context, t.virtualChannels.addShowOrMovie);
         return;
       }
       block = TimeSlotBlock(id: id, title: title, recurrence: _recurrence, pool: _pool, lengthMinutes: _lengthMinutes);
@@ -471,14 +452,17 @@ class _BlockEditorScreenState extends State<BlockEditorScreen> {
 
     final String preview;
     if (_once && _date == null) {
-      preview = 'Choose a date';
+      preview = t.virtualChannels.chooseDate;
     } else if (starts.isEmpty) {
-      preview = _once ? 'That time has passed' : 'Choose at least one day';
+      preview = _once ? t.virtualChannels.timePassed : t.virtualChannels.chooseDay;
     } else {
-      final when = starts.map((s) => '${DateFormat.MMMEd().format(s)} ${formatClockTime(s, is24Hour: is24Hour)}');
+      final dayFormat = DateFormat.MMMEd(LocaleSettings.currentLocale.intlLocaleName);
+      final when = starts.map((s) => '${dayFormat.format(s)} ${formatClockTime(s, is24Hour: is24Hour)}');
       final end = starts.first.add(Duration(minutes: _lengthMinutes));
-      final ends = _isMarathon ? '' : ' · until about ${formatClockTime(end, is24Hour: is24Hour)}';
-      preview = 'Next: ${when.join('; ')}$ends';
+      final next = t.virtualChannels.nextAirings(times: when.join('; '));
+      preview = _isMarathon
+          ? next
+          : '$next · ${t.virtualChannels.untilAbout(time: formatClockTime(end, is24Hour: is24Hour))}';
     }
 
     return Scaffold(
@@ -487,51 +471,62 @@ class _BlockEditorScreenState extends State<BlockEditorScreen> {
         padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
         children: [
           SettingRow(
-            title: 'Name',
+            title: t.virtualChannels.name,
             value: _title.isEmpty ? _defaultTitle : _title,
             onSelect: _editTitle,
             autofocus: true,
           ),
-          const SectionLabel('When'),
-          SettingRow(title: 'Repeats', value: _once ? 'Once' : 'Every week', onSelect: _chooseRepeat),
-          if (_once)
-            SettingRow(title: 'Date', value: _date == null ? 'Not set' : _dateLabel(_date!), onSelect: _chooseDate)
-          else
-            SettingRow(title: 'Days', value: weekdaysLabel(_weekdays), onSelect: _chooseDays),
+          SectionLabel(t.virtualChannels.when),
           SettingRow(
-            title: 'Starts at',
+            title: t.virtualChannels.repeats,
+            value: _once ? t.virtualChannels.once : t.virtualChannels.everyWeek,
+            onSelect: _chooseRepeat,
+          ),
+          if (_once)
+            SettingRow(
+              title: t.virtualChannels.date,
+              value: _date == null ? t.virtualChannels.notSet : _dateLabel(_date!),
+              onSelect: _chooseDate,
+            )
+          else
+            SettingRow(title: t.virtualChannels.days, value: weekdaysLabel(_weekdays), onSelect: _chooseDays),
+          SettingRow(
+            title: t.virtualChannels.startsAt,
             value: startTimeLabel(_startMinute, is24Hour: is24Hour),
             onSelect: _chooseStart,
           ),
-          if (!_isMarathon) SettingRow(title: 'Length', value: durationLabel(_lengthMinutes), onSelect: _chooseLength),
+          if (!_isMarathon)
+            SettingRow(title: t.virtualChannels.length, value: durationLabel(_lengthMinutes), onSelect: _chooseLength),
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
             child: Text(preview, style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: muted)),
           ),
           if (_isMarathon) ...[
-            const SectionLabel('Movies'),
+            SectionLabel(t.virtualChannels.movies),
             SettingRow(
-              title: 'Collection',
-              value: _loadingCollections ? 'Loading…' : (_collection?.title ?? 'Choose'),
+              title: t.virtualChannels.collection,
+              value: _loadingCollections ? t.virtualChannels.loading : (_collection?.title ?? t.virtualChannels.choose),
               onSelect: _chooseCollection,
             ),
             if (_collection != null) ...[
               SettingRow(
-                title: 'Order',
-                value: _marathonOrder == MarathonOrder.releaseDate ? 'Release date' : 'Collection order',
+                title: t.virtualChannels.order,
+                value: _marathonOrder == MarathonOrder.releaseDate
+                    ? t.virtualChannels.releaseDate
+                    : t.virtualChannels.collectionOrder,
                 onSelect: _chooseMarathonOrder,
               ),
               SettingRow(
-                title: 'First movie',
+                title: t.virtualChannels.firstMovie,
                 value: movies == null || movies.isEmpty
                     ? '$_fromIndex'
                     : '$_fromIndex · ${_movieLabel(movies[(_fromIndex - 1).clamp(0, movies.length - 1)])}',
                 onSelect: () => _chooseRange(first: true),
               ),
               SettingRow(
-                title: 'Last movie',
+                title: t.virtualChannels.lastMovie,
                 value: _toIndex == null
-                    ? 'Through the end'
+                    ? t.virtualChannels.throughTheEnd
                     : movies == null || movies.isEmpty
                     ? '$_toIndex'
                     : '$_toIndex · ${_movieLabel(movies[(_toIndex! - 1).clamp(0, movies.length - 1)])}',
@@ -541,12 +536,12 @@ class _BlockEditorScreenState extends State<BlockEditorScreen> {
                 padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
                 child: Text(
                   switch (movies) {
-                    null => 'Loading the collection…',
-                    [] => 'No playable movies in this collection',
+                    null => t.virtualChannels.loadingCollection,
+                    [] => t.virtualChannels.noPlayableMovies,
                     final all => () {
                       final slice = _marathonSlice(all);
                       final minutes = slice.fold<int>(0, (sum, m) => sum + (m.durationMs ?? 0) ~/ 60000);
-                      return '${slice.length} movie${slice.length == 1 ? '' : 's'} · about ${durationLabel(minutes)}';
+                      return t.virtualChannels.marathonLength(n: slice.length, length: durationLabel(minutes));
                     }(),
                   },
                   style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: muted),
@@ -554,7 +549,7 @@ class _BlockEditorScreenState extends State<BlockEditorScreen> {
               ),
             ],
           ] else ...[
-            const SectionLabel('Shows'),
+            SectionLabel(t.virtualChannels.shows),
             for (final (index, show) in _shows.indexed)
               SettingRow(
                 title: show.title,
@@ -562,37 +557,37 @@ class _BlockEditorScreenState extends State<BlockEditorScreen> {
                 icon: Symbols.tune_rounded,
                 onSelect: () => _editShow(index),
               ),
-            SettingRow(title: 'Add shows', icon: Symbols.add_rounded, onSelect: _addShows),
+            SettingRow(title: t.virtualChannels.addShows, icon: Symbols.add_rounded, onSelect: _addShows),
             for (final (index, rule) in _showRules.indexed)
               SettingRow(
                 title: showRuleSummary(rule.rule),
-                value: 'By genre or tag',
+                value: t.virtualChannels.byGenreOrTag,
                 icon: Symbols.label_rounded,
                 onSelect: () => _editShowRule(index),
               ),
             SettingRow(
-              title: 'Add shows by genre or tag',
+              title: t.virtualChannels.addShowsByRule,
               icon: Symbols.add_rounded,
               onSelect: () => _editShowRule(null),
             ),
-            const SectionLabel('Movies'),
+            SectionLabel(t.virtualChannels.movies),
             for (final movie in _movies)
               SettingRow(
                 title: movie.title,
-                value: 'Remove',
+                value: t.virtualChannels.remove,
                 icon: Symbols.close_rounded,
                 onSelect: () => setState(() => _movies.remove(movie)),
               ),
-            SettingRow(title: 'Add movies', icon: Symbols.add_rounded, onSelect: _addMovies),
+            SettingRow(title: t.virtualChannels.addMovies, icon: Symbols.add_rounded, onSelect: _addMovies),
             if (_otherSources.isNotEmpty)
-              SectionLabel('Also plays ${_otherSources.length} other source(s) not editable here yet'),
-            SettingRow(title: 'Order', value: _orderLabel(_order), onSelect: _chooseOrder),
+              SectionLabel(t.virtualChannels.otherSources(n: _otherSources.length)),
+            SettingRow(title: t.virtualChannels.order, value: _orderLabel(_order), onSelect: _chooseOrder),
           ],
           const SizedBox(height: 8),
-          SettingRow(title: 'Done', icon: Symbols.check_rounded, emphasized: true, onSelect: _done),
+          SettingRow(title: t.virtualChannels.done, icon: Symbols.check_rounded, emphasized: true, onSelect: _done),
           if (widget.block != null)
             SettingRow(
-              title: _isMarathon ? 'Delete marathon' : 'Delete time slot',
+              title: _isMarathon ? t.virtualChannels.deleteMarathon : t.virtualChannels.deleteTimeSlot,
               icon: Symbols.delete_rounded,
               destructive: true,
               onSelect: () => Navigator.of(context).pop<BlockEditorResult>((block: null)),
@@ -604,22 +599,12 @@ class _BlockEditorScreenState extends State<BlockEditorScreen> {
 }
 
 String _orderLabel(PoolOrder order) => switch (order) {
-  PoolOrder.shuffle => 'Shuffle, no repeats',
-  PoolOrder.inOrder => 'In order',
-  PoolOrder.alternateShows => 'Take turns between shows',
+  PoolOrder.shuffle => t.virtualChannels.orderShuffle,
+  PoolOrder.inOrder => t.virtualChannels.orderInOrder,
+  PoolOrder.alternateShows => t.virtualChannels.orderAlternate,
 };
 
-String _weekdayLong(int weekday) => const [
-  'Monday',
-  'Tuesday',
-  'Wednesday',
-  'Thursday',
-  'Friday',
-  'Saturday',
-  'Sunday',
-][weekday - 1];
-
-String _dateLabel(DateTime day) => DateFormat.yMMMEd().format(day);
+String _dateLabel(DateTime day) => DateFormat.yMMMEd(LocaleSettings.currentLocale.intlLocaleName).format(day);
 
 String _movieLabel(MediaItem movie) =>
     movie.year == null ? movie.displayTitle : '${movie.displayTitle} (${movie.year})';

@@ -6,6 +6,7 @@ import 'package:provider/provider.dart';
 
 import '../../focus/focusable_text_field.dart';
 import '../../focus/focusable_wrapper.dart';
+import '../../i18n/strings.g.dart';
 import '../../media/media_item.dart';
 import '../../theme/mono_tokens.dart';
 import '../../utils/app_logger.dart';
@@ -47,7 +48,6 @@ class _ShowPickerScreenState extends State<ShowPickerScreen> {
   /// True while the copies of the marked titles are compared.
   bool _choosing = false;
 
-  String get _noun => widget.movies ? 'movie' : 'show';
 
   @override
   void initState() {
@@ -72,8 +72,9 @@ class _ShowPickerScreenState extends State<ShowPickerScreen> {
       }
       if (mounted) setState(() => _titles = groups.values.toList());
     } catch (e, st) {
-      appLogger.w('Virtual channels: could not list ${_noun}s', error: e, stackTrace: st);
-      if (mounted) setState(() => _error = 'Could not load your ${_noun}s.');
+      appLogger.w('Virtual channels: could not list titles', error: e, stackTrace: st);
+      final error = widget.movies ? t.virtualChannels.couldNotLoadMovies : t.virtualChannels.couldNotLoadShows;
+      if (mounted) setState(() => _error = error);
     }
   }
 
@@ -91,8 +92,8 @@ class _ShowPickerScreenState extends State<ShowPickerScreen> {
   Future<void> _chooseServer(Map<String, String> servers) async {
     final chosen = await showChoiceDialog<String>(
       context,
-      title: 'Server',
-      options: [('', 'All servers'), for (final MapEntry(:key, :value) in servers.entries) (key, value)],
+      title: t.virtualChannels.server,
+      options: [('', t.virtualChannels.allServers), for (final MapEntry(:key, :value) in servers.entries) (key, value)],
       selected: {_serverId ?? ''},
     );
     if (chosen == null || chosen.isEmpty || !mounted) return;
@@ -151,25 +152,27 @@ class _ShowPickerScreenState extends State<ShowPickerScreen> {
     final count = _marked.length;
 
     return Scaffold(
-      appBar: AppBar(title: Text(widget.movies ? 'Add movies' : 'Add shows')),
+      appBar: AppBar(title: Text(widget.movies ? t.virtualChannels.addMovies : t.virtualChannels.addShows)),
       body: Column(
         children: [
           Padding(
             padding: const EdgeInsets.fromLTRB(24, 12, 24, 8),
             child: FocusableTextField(
               controller: _filter,
-              decoration: const InputDecoration(labelText: 'Filter by title'),
+              decoration: InputDecoration(labelText: t.virtualChannels.filterByTitle),
             ),
           ),
           if (servers.length > 1)
             _PickerRow(
-              title: 'Server',
-              value: serverId == null ? 'All servers' : servers[serverId]!,
+              title: t.virtualChannels.server,
+              value: serverId == null ? t.virtualChannels.allServers : servers[serverId]!,
               onSelect: () => _chooseServer(servers),
             ),
           if (count > 0)
             _PickerRow(
-              title: count == 1 ? 'Add 1 $_noun' : 'Add $count ${_noun}s',
+              title: widget.movies
+                  ? t.virtualChannels.addCountMovies(n: count)
+                  : t.virtualChannels.addCountShows(n: count),
               icon: Symbols.check_rounded,
               emphasized: true,
               onSelect: () => _add(serverId),
@@ -179,7 +182,9 @@ class _ShowPickerScreenState extends State<ShowPickerScreen> {
             child: switch ((titles, _error)) {
               (_, final String error) => Center(child: Text(error)),
               (null, _) => const Center(child: CircularProgressIndicator()),
-              _ when visible.isEmpty => Center(child: Text('No matching ${_noun}s')),
+              _ when visible.isEmpty => Center(
+                child: Text(widget.movies ? t.virtualChannels.noMatchingMovies : t.virtualChannels.noMatchingShows),
+              ),
               _ => ListView.builder(
                 padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 8),
                 itemCount: visible.length,
@@ -190,7 +195,7 @@ class _ShowPickerScreenState extends State<ShowPickerScreen> {
                   final detail = [
                     if (item.year != null) '${item.year}',
                     if (serverId == null && copies.length > 1)
-                      '${copies.length} servers'
+                      t.virtualChannels.serverCount(n: copies.length)
                     else if (serverId == null && servers.length > 1 && item.serverName != null)
                       item.serverName!,
                   ].join(' · ');
@@ -199,7 +204,9 @@ class _ShowPickerScreenState extends State<ShowPickerScreen> {
                     useBackgroundFocus: true,
                     disableScale: true,
                     onSelect: () => _toggle(copies),
-                    semanticLabel: '${item.displayTitle}${marked ? ', selected' : ''}',
+                    semanticLabel: marked
+                        ? t.virtualChannels.selectedSemantic(title: item.displayTitle)
+                        : item.displayTitle,
                     child: InkWell(
                       canRequestFocus: false,
                       onTap: () => _toggle(copies),

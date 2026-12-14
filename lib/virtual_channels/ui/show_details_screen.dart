@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:material_symbols_icons/symbols.dart';
 import 'package:provider/provider.dart';
 
+import '../../i18n/strings.g.dart';
 import '../../media/media_item.dart';
 import '../../theme/mono_tokens.dart';
 import '../../utils/app_logger.dart';
@@ -17,21 +18,22 @@ typedef ShowDetailsResult = ({ShowSource? show});
 
 /// A short description of [filter] for the show's row in the editor.
 String episodeFilterSummary(EpisodeFilter filter) {
-  if (filter.isEmpty) return 'All episodes';
+  final vc = t.virtualChannels;
+  if (filter.isEmpty) return vc.allEpisodes;
   final from = filter.seasonFrom;
   final to = filter.seasonTo;
   final skippedSeasons = [...filter.excludedSeasons]..sort();
   final skippedEpisodes = filter.excludedEpisodeIds.length;
   return [
     if (from != null && to != null)
-      from == to ? 'Season $from' : 'Seasons $from–$to'
+      from == to ? vc.season(n: from) : vc.seasonsRange(from: from, to: to)
     else if (from != null)
-      'From season $from'
+      vc.fromSeason(n: from)
     else if (to != null)
-      'Seasons 1–$to',
-    if (skippedSeasons.isNotEmpty) 'skips ${skippedSeasons.map((s) => 'S$s').join(', ')}',
-    if (skippedEpisodes > 0) '$skippedEpisodes episode${skippedEpisodes == 1 ? '' : 's'} skipped',
-    if (filter.includeSpecials) 'with specials',
+      vc.seasonsRange(from: 1, to: to),
+    if (skippedSeasons.isNotEmpty) vc.skipsSeasons(seasons: skippedSeasons.map((s) => 'S$s').join(', ')),
+    if (skippedEpisodes > 0) vc.episodesSkipped(n: skippedEpisodes),
+    if (filter.includeSpecials) vc.withSpecials,
   ].join(' · ');
 }
 
@@ -71,7 +73,7 @@ class _ShowDetailsScreenState extends State<ShowDetailsScreen> {
       if (mounted) setState(() => _seasons = sorted);
     } catch (e, st) {
       appLogger.w('Virtual channels: could not list episodes of ${widget.show.title}', error: e, stackTrace: st);
-      if (mounted) setState(() => _error = 'Could not load the episodes. Is the server online?');
+      if (mounted) setState(() => _error = t.virtualChannels.couldNotLoadEpisodes);
     }
   }
 
@@ -104,8 +106,8 @@ class _ShowDetailsScreenState extends State<ShowDetailsScreen> {
     final seasons = _regularSeasons;
     final chosen = await showChoiceDialog<int>(
       context,
-      title: 'First season',
-      options: [(0, 'First season'), for (final n in seasons) (n, 'Season $n')],
+      title: t.virtualChannels.firstSeason,
+      options: [(0, t.virtualChannels.firstSeason), for (final n in seasons) (n, t.virtualChannels.season(n: n))],
       selected: {_filter.seasonFrom ?? 0},
     );
     if (chosen == null || chosen.isEmpty) return;
@@ -122,11 +124,11 @@ class _ShowDetailsScreenState extends State<ShowDetailsScreen> {
     final from = _filter.seasonFrom;
     final chosen = await showChoiceDialog<int>(
       context,
-      title: 'Last season',
+      title: t.virtualChannels.lastSeason,
       options: [
-        (0, 'Latest season'),
+        (0, t.virtualChannels.latestSeason),
         for (final n in seasons)
-          if (from == null || n >= from) (n, 'Season $n'),
+          if (from == null || n >= from) (n, t.virtualChannels.season(n: n)),
       ],
       selected: {_filter.seasonTo ?? 0},
     );
@@ -146,7 +148,7 @@ class _ShowDetailsScreenState extends State<ShowDetailsScreen> {
     };
     final chosen = await showChoiceDialog<String>(
       context,
-      title: season == 0 ? 'Specials that air' : 'Season $season episodes that air',
+      title: season == 0 ? t.virtualChannels.specialsThatAir : t.virtualChannels.seasonEpisodesThatAir(n: season),
       options: [for (final e in episodes) (e.id, _episodeLabel(e))],
       // A skipped season opens with every episode ticked, so ticking nothing
       // more and choosing Done brings the whole season back.
@@ -181,11 +183,13 @@ class _ShowDetailsScreenState extends State<ShowDetailsScreen> {
   }
 
   String _seasonValue(int season, List<MediaItem> episodes) {
-    if (season == 0 && !_filter.includeSpecials) return 'Off';
-    if (season > 0 && _filter.excludedSeasons.contains(season)) return 'Skipped';
-    if (!_filter.inRange(season)) return 'Outside range';
+    if (season == 0 && !_filter.includeSpecials) return t.virtualChannels.off;
+    if (season > 0 && _filter.excludedSeasons.contains(season)) return t.virtualChannels.skipped;
+    if (!_filter.inRange(season)) return t.virtualChannels.outsideRange;
     final airing = episodes.where((e) => !_filter.excludedEpisodeIds.contains(e.id)).length;
-    return airing == episodes.length ? 'All $airing' : '$airing of ${episodes.length}';
+    return airing == episodes.length
+        ? t.virtualChannels.allCount(n: airing)
+        : t.virtualChannels.countOf(n: airing, total: episodes.length);
   }
 
   int _airingCount(Map<int, List<MediaItem>> seasons) =>
@@ -203,7 +207,7 @@ class _ShowDetailsScreenState extends State<ShowDetailsScreen> {
           children: [
             Padding(padding: const EdgeInsets.all(16), child: Text(error)),
             SettingRow(
-              title: 'Remove show',
+              title: t.virtualChannels.removeShow,
               icon: Symbols.delete_rounded,
               destructive: true,
               autofocus: true,
@@ -218,43 +222,50 @@ class _ShowDetailsScreenState extends State<ShowDetailsScreen> {
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
               child: Text(
-                '${_airingCount(seasons)} of ${seasons.values.fold(0, (sum, e) => sum + e.length)} episodes air',
+                t.virtualChannels.episodesAir(
+                  n: _airingCount(seasons),
+                  total: seasons.values.fold(0, (sum, e) => sum + e.length),
+                ),
                 style: Theme.of(context).textTheme.bodyLarge?.copyWith(color: muted),
               ),
             ),
             SettingRow(
-              title: 'First season',
-              value: _filter.seasonFrom == null ? 'First' : 'Season ${_filter.seasonFrom}',
+              title: t.virtualChannels.firstSeason,
+              value: _filter.seasonFrom == null
+                  ? t.virtualChannels.first
+                  : t.virtualChannels.season(n: _filter.seasonFrom!),
               onSelect: _chooseFrom,
               autofocus: true,
             ),
             SettingRow(
-              title: 'Last season',
-              value: _filter.seasonTo == null ? 'Latest' : 'Season ${_filter.seasonTo}',
+              title: t.virtualChannels.lastSeason,
+              value: _filter.seasonTo == null
+                  ? t.virtualChannels.latest
+                  : t.virtualChannels.season(n: _filter.seasonTo!),
               onSelect: _chooseTo,
             ),
             if (_hasSpecials)
               SettingRow(
-                title: 'Specials',
-                value: _filter.includeSpecials ? 'On' : 'Off',
+                title: t.virtualChannels.specials,
+                value: _filter.includeSpecials ? t.virtualChannels.on : t.virtualChannels.off,
                 onSelect: () => setState(() => _filter = _with(includeSpecials: !_filter.includeSpecials)),
               ),
-            const SectionLabel('Seasons · choose one to pick its episodes'),
+            SectionLabel(t.virtualChannels.seasonsHint),
             for (final MapEntry(key: season, value: episodes) in seasons.entries)
               SettingRow(
-                title: season == 0 ? 'Specials' : 'Season $season',
+                title: season == 0 ? t.virtualChannels.specials : t.virtualChannels.season(n: season),
                 value: _seasonValue(season, episodes),
                 onSelect: () => _chooseEpisodes(season, episodes),
               ),
             const SizedBox(height: 8),
             SettingRow(
-              title: 'Done',
+              title: t.virtualChannels.done,
               icon: Symbols.check_rounded,
               emphasized: true,
               onSelect: () => Navigator.of(context).pop<ShowDetailsResult>((show: widget.show.withEpisodes(_filter))),
             ),
             SettingRow(
-              title: 'Remove show',
+              title: t.virtualChannels.removeShow,
               icon: Symbols.delete_rounded,
               destructive: true,
               onSelect: () => Navigator.of(context).pop<ShowDetailsResult>((show: null)),

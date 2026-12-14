@@ -55,7 +55,7 @@ extension _VideoPlayerVirtualChannelMethods on VideoPlayerScreenState {
       if (delta == 0) {
         unawaited(_handleBackButton());
       } else {
-        showAppSnackBar(context, 'No other channel is on the air');
+        showAppSnackBar(context, t.virtualChannels.noOtherChannel);
       }
       return;
     }

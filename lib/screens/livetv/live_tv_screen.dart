@@ -782,7 +782,7 @@ class _LiveTvScreenState extends State<LiveTvScreen>
       LiveTvTab.guide => t.liveTv.guide,
       LiveTvTab.whatsOn => t.liveTv.whatsOn,
       LiveTvTab.recordings => t.liveTv.recordings,
-      LiveTvTab.channels => 'Channels',
+      LiveTvTab.channels => t.virtualChannels.tabTitle,
     };
   }
 

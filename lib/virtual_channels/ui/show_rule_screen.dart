@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:material_symbols_icons/symbols.dart';
 import 'package:provider/provider.dart';
 
+import '../../i18n/strings.g.dart';
 import '../../media/media_item.dart';
 import '../../theme/mono_tokens.dart';
 import '../../utils/app_logger.dart';
@@ -24,12 +25,14 @@ const showDecades = [1950, 1960, 1970, 1980, 1990, 2000, 2010, 2020];
 
 /// A short description of [rule] for its row: "Animation · tag Kids".
 String showRuleSummary(ShowRule rule) {
+  final vc = t.virtualChannels;
+  final or = ' ${vc.or} ';
   final parts = [
-    if (rule.genres.isNotEmpty) rule.genres.join(' or '),
-    if (rule.tags.isNotEmpty) 'tagged ${rule.tags.join(' or ')}',
+    if (rule.genres.isNotEmpty) rule.genres.join(or),
+    if (rule.tags.isNotEmpty) vc.tagged(tags: rule.tags.join(or)),
     if (rule.yearFrom != null && rule.yearTo == rule.yearFrom! + 9) '${rule.yearFrom}s',
   ];
-  return parts.isEmpty ? 'Every show' : parts.join(' · ');
+  return parts.isEmpty ? vc.everyShow : parts.join(' · ');
 }
 
 /// Edits "shows by genre or tag": every show matching a [ShowRule], with an
@@ -162,15 +165,16 @@ class _ShowRuleScreenState extends State<ShowRuleScreen> {
   Future<void> _chooseFacet({required bool tags, Set<String>? target}) async {
     final facets = _facets;
     if (facets == null) {
-      showAppSnackBar(context, 'Still loading genres and tags…');
+      showAppSnackBar(context, t.virtualChannels.stillLoadingFacets);
       return;
     }
     final names = tags ? facets.tags : facets.genres;
     if (names.isEmpty && (target ?? (tags ? _tags : _genres)).isEmpty) {
-      showErrorSnackBar(context, tags ? 'None of your shows have tags.' : 'None of your shows have genres.');
+      showErrorSnackBar(context, tags ? t.virtualChannels.noShowTags : t.virtualChannels.noShowGenres);
       return;
     }
-    final title = target == _excludedTags ? 'Leave out tags' : (tags ? 'Tags' : 'Genres');
+    final vc = t.virtualChannels;
+    final title = target == _excludedTags ? vc.leaveOutTags : (tags ? vc.tags : vc.genres);
     await _chooseNames(title, names, target ?? (tags ? _tags : _genres));
   }
 
@@ -179,9 +183,9 @@ class _ShowRuleScreenState extends State<ShowRuleScreen> {
     final custom = decade == null && (_yearFrom != null || _yearTo != null);
     final chosen = await showChoiceDialog<int>(
       context,
-      title: 'First aired',
+      title: t.virtualChannels.firstAired,
       options: [
-        (0, 'Any time'),
+        (0, t.virtualChannels.anyTime),
         if (custom) (-1, _yearsLabel),
         for (final d in showDecades) (d, '${d}s'),
       ],
@@ -199,7 +203,7 @@ class _ShowRuleScreenState extends State<ShowRuleScreen> {
     final servers = context.read<VirtualChannelsProvider>().servers();
     final chosen = await showChoiceDialog<String>(
       context,
-      title: 'Servers',
+      title: t.virtualChannels.servers,
       options: [for (final s in servers) (s.id, s.name)],
       selected: _serverIds.isEmpty ? {for (final s in servers) s.id} : _serverIds,
       multiple: true,
@@ -214,16 +218,16 @@ class _ShowRuleScreenState extends State<ShowRuleScreen> {
   Future<void> _chooseLeftOutShows() async {
     final shows = _matching;
     if (shows == null) {
-      showAppSnackBar(context, 'Still finding shows…');
+      showAppSnackBar(context, t.virtualChannels.stillFindingShows);
       return;
     }
     if (shows.isEmpty) {
-      showErrorSnackBar(context, 'No shows match yet.');
+      showErrorSnackBar(context, t.virtualChannels.noShowsMatch);
       return;
     }
     final chosen = await showChoiceDialog<String>(
       context,
-      title: 'Shows that air',
+      title: t.virtualChannels.showsThatAir,
       options: [for (final show in shows) (show.globalKey, show.displayTitle)],
       selected: {
         for (final show in shows)
@@ -245,7 +249,7 @@ class _ShowRuleScreenState extends State<ShowRuleScreen> {
   String get _yearsLabel {
     final from = _yearFrom;
     final to = _yearTo;
-    if (from == null && to == null) return 'Any time';
+    if (from == null && to == null) return t.virtualChannels.anyTime;
     if (from != null && to == from + 9 && from % 10 == 0) return '${from}s';
     return '${from ?? '…'}–${to ?? '…'}';
   }
@@ -260,7 +264,7 @@ class _ShowRuleScreenState extends State<ShowRuleScreen> {
     final servers = context.read<VirtualChannelsProvider>().servers();
 
     return Scaffold(
-      appBar: AppBar(title: Text(widget.source == null ? 'Shows by genre or tag' : showRuleSummary(_rule()))),
+      appBar: AppBar(title: Text(widget.source == null ? t.virtualChannels.showsByRule : showRuleSummary(_rule()))),
       body: ListView(
         padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
         children: [
@@ -268,68 +272,74 @@ class _ShowRuleScreenState extends State<ShowRuleScreen> {
             padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
             child: Text(
               matching == null
-                  ? 'Finding shows…'
-                  : '$airing show${airing == 1 ? '' : 's'} match'
-                        '${_excludedShowIds.isEmpty ? '' : ' (${_excludedShowIds.length} left out)'}',
+                  ? t.virtualChannels.findingShows
+                  : [
+                      t.virtualChannels.showsMatch(n: airing ?? 0),
+                      if (_excludedShowIds.isNotEmpty) '(${t.virtualChannels.leftOut(n: _excludedShowIds.length)})',
+                    ].join(' '),
               style: Theme.of(context).textTheme.bodyLarge?.copyWith(color: muted),
             ),
           ),
-          const SectionLabel('Shows that are'),
+          SectionLabel(t.virtualChannels.showsThatAre),
           SettingRow(
-            title: 'Genres',
-            value: _namesValue(_genres, 'Any'),
+            title: t.virtualChannels.genres,
+            value: _namesValue(_genres, t.virtualChannels.any),
             onSelect: () => _chooseFacet(tags: false),
             autofocus: true,
           ),
-          SettingRow(title: 'Tags', value: _namesValue(_tags, 'Any'), onSelect: () => _chooseFacet(tags: true)),
           SettingRow(
-            title: 'First aired',
+            title: t.virtualChannels.tags,
+            value: _namesValue(_tags, t.virtualChannels.any),
+            onSelect: () => _chooseFacet(tags: true),
+          ),
+          SettingRow(
+            title: t.virtualChannels.firstAired,
             value: _yearsLabel,
             onSelect: _chooseDecade,
           ),
           if (servers.length > 1 || _serverIds.isNotEmpty)
             SettingRow(
-              title: 'Servers',
+              title: t.virtualChannels.servers,
               value: _serverIds.isEmpty
-                  ? 'All'
+                  ? t.virtualChannels.all
                   : [
                       for (final s in servers)
                         if (_serverIds.contains(s.id)) s.name,
                     ].join(', '),
               onSelect: _chooseServers,
             ),
-          const SectionLabel('Leave out'),
+          SectionLabel(t.virtualChannels.leaveOut),
           SettingRow(
-            title: 'Tags',
-            value: _namesValue(_excludedTags, 'None'),
+            title: t.virtualChannels.tags,
+            value: _namesValue(_excludedTags, t.virtualChannels.none),
             onSelect: () => _chooseFacet(tags: true, target: _excludedTags),
           ),
           SettingRow(
-            title: 'Ratings',
-            value: _namesValue(_excludedRatings, 'None'),
-            onSelect: () => _chooseNames('Leave out ratings', showContentRatings, _excludedRatings),
+            title: t.virtualChannels.ratings,
+            value: _namesValue(_excludedRatings, t.virtualChannels.none),
+            onSelect: () => _chooseNames(t.virtualChannels.leaveOutRatings, showContentRatings, _excludedRatings),
           ),
           SettingRow(
-            title: 'Single shows',
-            value: _excludedShowIds.isEmpty ? 'None' : '${_excludedShowIds.length}',
+            title: t.virtualChannels.singleShows,
+            value: _excludedShowIds.isEmpty ? t.virtualChannels.none : '${_excludedShowIds.length}',
             onSelect: _chooseLeftOutShows,
           ),
-          const SectionLabel('Episodes'),
+          SectionLabel(t.virtualChannels.episodes),
           SettingRow(
-            title: 'Specials',
-            value: _includeSpecials ? 'On' : 'Off',
+            title: t.virtualChannels.specials,
+            value: _includeSpecials ? t.virtualChannels.on : t.virtualChannels.off,
             onSelect: () => _update(() => _includeSpecials = !_includeSpecials),
           ),
           const SizedBox(height: 8),
           SettingRow(
-            title: 'Done',
+            title: t.virtualChannels.done,
             icon: Symbols.check_rounded,
             emphasized: true,
             onSelect: () => Navigator.of(context).pop<ShowRuleResult>((source: _source())),
           ),
           if (widget.source != null)
             SettingRow(
-              title: 'Remove',
+              title: t.virtualChannels.remove,
               icon: Symbols.delete_rounded,
               destructive: true,
               onSelect: () => Navigator.of(context).pop<ShowRuleResult>((source: null)),

@@ -6,6 +6,7 @@ import 'package:material_symbols_icons/symbols.dart';
 import 'package:provider/provider.dart';
 import 'package:uuid/uuid.dart';
 
+import '../../i18n/strings.g.dart';
 import '../../media/media_item.dart';
 import '../../theme/mono_tokens.dart';
 import '../../utils/app_logger.dart';
@@ -16,6 +17,7 @@ import '../virtual_channel.dart';
 import '../virtual_channel_store.dart';
 import '../virtual_channels_provider.dart';
 import 'block_editor_screen.dart';
+import 'collection_choice.dart';
 import 'editor_widgets.dart';
 import 'show_details_screen.dart';
 import 'show_picker_screen.dart';
@@ -79,6 +81,10 @@ class _ChannelEditorScreenState extends State<ChannelEditorScreen> {
   /// Shows chosen by genre or tag.
   final List<ShowRuleSource> _showRules = [];
 
+  /// Collections and playlists, played whatever the channel plays otherwise.
+  final List<CollectionPoolSource> _collections = [];
+  bool _loadingCollections = false;
+
   /// Movies picked by hand for a movie channel.
   final List<MovieSource> _movies = [];
   final Set<String> _genres = {};
@@ -139,6 +145,8 @@ class _ChannelEditorScreenState extends State<ChannelEditorScreen> {
             _shows.add(show);
           case final ShowRuleSource rule:
             _showRules.add(rule);
+          case final CollectionPoolSource collection:
+            _collections.add(collection);
           case final MovieSource movie:
             _kind = _ContentKind.movies;
             _movies.add(movie);
@@ -184,6 +192,7 @@ class _ChannelEditorScreenState extends State<ChannelEditorScreen> {
             serverIds: _serverIds.toList(),
           ),
         ),
+      ..._collections,
       ..._otherSources,
     ];
     final order = _kind == _ContentKind.movies && _order == PoolOrder.alternateShows ? PoolOrder.shuffle : _order;
@@ -204,37 +213,44 @@ class _ChannelEditorScreenState extends State<ChannelEditorScreen> {
     final pool = _pool();
     final generation = ++_previewGeneration;
     if (pool.isEmpty) {
-      setState(() => _preview = 'Nothing selected yet');
+      setState(() => _preview = t.virtualChannels.previewNothing);
       return;
     }
-    setState(() => _preview = 'Counting…');
+    setState(() => _preview = t.virtualChannels.previewCounting);
     try {
       final items = await context.read<VirtualChannelsProvider>().preview(pool);
       if (!mounted || generation != _previewGeneration) return;
       final minutes = items.fold<int>(0, (sum, item) => sum + (item.durationMs ?? 0) ~/ 60000);
-      final noun = _kind == _ContentKind.shows ? 'episodes' : 'movies';
       final hours = (minutes / 60).toStringAsFixed(minutes < 600 ? 1 : 0);
-      setState(() => _preview = '${items.length} $noun · $hours h per loop');
+      final preview = _kind == _ContentKind.shows
+          ? t.virtualChannels.previewEpisodes(n: items.length, hours: hours)
+          : t.virtualChannels.previewMovies(n: items.length, hours: hours);
+      setState(() => _preview = preview);
     } catch (e, st) {
       appLogger.w('Virtual channels: preview failed', error: e, stackTrace: st);
-      if (mounted && generation == _previewGeneration) setState(() => _preview = 'Could not count items');
+      if (mounted && generation == _previewGeneration) setState(() => _preview = t.virtualChannels.previewFailed);
     }
   }
 
   Future<void> _editName() async {
-    final name = await showTextInputDialog(context, title: 'Channel name', labelText: 'Name', initialValue: _name);
+    final name = await showTextInputDialog(
+      context,
+      title: t.virtualChannels.channelName,
+      labelText: t.virtualChannels.name,
+      initialValue: _name,
+    );
     if (name != null) setState(() => _name = name.trim());
   }
 
   Future<void> _editNumber() async {
     final value = await showTextInputDialog(
       context,
-      title: 'Channel number',
-      labelText: 'Number',
+      title: t.virtualChannels.channelNumber,
+      labelText: t.virtualChannels.number,
       initialValue: '$_number',
       keyboardType: TextInputType.number,
       inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-      validator: (v) => (int.tryParse(v) ?? 0) > 0 ? null : 'Enter a number above 0',
+      validator: (v) => (int.tryParse(v) ?? 0) > 0 ? null : t.virtualChannels.numberInvalid,
     );
     final number = int.tryParse(value ?? '');
     if (number != null) setState(() => _number = number);
@@ -310,6 +326,24 @@ class _ChannelEditorScreenState extends State<ChannelEditorScreen> {
     });
   }
 
+  Future<void> _addCollection() async {
+    if (_loadingCollections) return;
+    final picked = await chooseCollection(
+      context,
+      onLoading: (loading) {
+        if (mounted) setState(() => _loadingCollections = loading);
+      },
+    );
+    if (picked == null || !mounted) return;
+    final duplicate = _collections.any(
+      (c) =>
+          c.collection.serverId == picked.serverId &&
+          c.collection.itemId == picked.itemId &&
+          c.collection.isPlaylist == picked.isPlaylist,
+    );
+    if (!duplicate) _update(() => _collections.add(CollectionPoolSource(picked)));
+  }
+
   Future<void> _addMovies() async {
     final picked = await Navigator.of(
       context,
@@ -328,7 +362,7 @@ class _ChannelEditorScreenState extends State<ChannelEditorScreen> {
   Future<void> _chooseServers(List<({String id, String name})> servers) async {
     final chosen = await showChoiceDialog<String>(
       context,
-      title: 'Servers',
+      title: t.virtualChannels.servers,
       options: [for (final server in servers) (server.id, server.name)],
       selected: _serverIds.isEmpty ? {for (final server in servers) server.id} : _serverIds,
       multiple: true,
@@ -345,7 +379,7 @@ class _ChannelEditorScreenState extends State<ChannelEditorScreen> {
   Future<void> _chooseGenres() async {
     final chosen = await showChoiceDialog<String>(
       context,
-      title: 'Genres',
+      title: t.virtualChannels.genres,
       options: [for (final g in movieGenres) (g, g)],
       selected: _genres,
       multiple: true,
@@ -364,11 +398,11 @@ class _ChannelEditorScreenState extends State<ChannelEditorScreen> {
       _yearFrom != null && _yearFrom! % 10 == 0 && _yearTo == _yearFrom! + 9 ? _yearFrom : null;
 
   String get _yearsLabel {
-    if (_yearFrom == null && _yearTo == null) return 'Any';
+    if (_yearFrom == null && _yearTo == null) return t.virtualChannels.any;
     final decade = _decade;
     if (decade != null) return _decadeLabel(decade);
-    if (_yearTo == null) return '$_yearFrom and later';
-    if (_yearFrom == null) return 'Up to $_yearTo';
+    if (_yearTo == null) return t.virtualChannels.yearsFrom(year: _yearFrom!);
+    if (_yearFrom == null) return t.virtualChannels.yearsTo(year: _yearTo!);
     return '$_yearFrom–$_yearTo';
   }
 
@@ -376,9 +410,9 @@ class _ChannelEditorScreenState extends State<ChannelEditorScreen> {
     final custom = _decade == null && (_yearFrom != null || _yearTo != null);
     final chosen = await showChoiceDialog<int>(
       context,
-      title: 'Decade',
+      title: t.virtualChannels.decade,
       options: [
-        (0, 'Any'),
+        (0, t.virtualChannels.any),
         if (custom) (-1, _yearsLabel),
         for (final d in movieDecades) (d, _decadeLabel(d)),
       ],
@@ -395,8 +429,11 @@ class _ChannelEditorScreenState extends State<ChannelEditorScreen> {
   Future<void> _chooseMinRating() async {
     final chosen = await showChoiceDialog<double>(
       context,
-      title: 'Minimum rating',
-      options: [(0, 'Any'), for (final r in movieMinRatings) (r, '${_ratingLabel(r)} or higher')],
+      title: t.virtualChannels.minimumRating,
+      options: [
+        (0, t.virtualChannels.any),
+        for (final r in movieMinRatings) (r, t.virtualChannels.ratingOrHigher(rating: _ratingLabel(r))),
+      ],
       selected: {_minRating ?? 0},
     );
     if (chosen != null && chosen.isNotEmpty) _update(() => _minRating = chosen.first == 0 ? null : chosen.first);
@@ -405,8 +442,8 @@ class _ChannelEditorScreenState extends State<ChannelEditorScreen> {
   Future<void> _chooseMaxMinutes() async {
     final chosen = await showChoiceDialog<int>(
       context,
-      title: 'Longest runtime',
-      options: [(0, 'Any'), for (final m in movieMaxMinutes) (m, durationLabel(m))],
+      title: t.virtualChannels.longestRuntime,
+      options: [(0, t.virtualChannels.any), for (final m in movieMaxMinutes) (m, durationLabel(m))],
       selected: {_maxMinutes ?? 0},
     );
     if (chosen != null && chosen.isNotEmpty) _update(() => _maxMinutes = chosen.first == 0 ? null : chosen.first);
@@ -416,7 +453,7 @@ class _ChannelEditorScreenState extends State<ChannelEditorScreen> {
     final known = {for (final r in movieContentRatings) r.toLowerCase()};
     final chosen = await showChoiceDialog<String>(
       context,
-      title: 'Leave out ratings',
+      title: t.virtualChannels.leaveOutRatings,
       options: [
         for (final r in movieContentRatings) (r, r),
         for (final r in _excludedRatings)
@@ -437,7 +474,7 @@ class _ChannelEditorScreenState extends State<ChannelEditorScreen> {
   Future<void> _chooseOrder() async {
     final chosen = await showChoiceDialog<PoolOrder>(
       context,
-      title: 'Order',
+      title: t.virtualChannels.order,
       options: [
         (PoolOrder.shuffle, _orderLabel(PoolOrder.shuffle)),
         (PoolOrder.inOrder, _orderLabel(PoolOrder.inOrder)),
@@ -450,7 +487,7 @@ class _ChannelEditorScreenState extends State<ChannelEditorScreen> {
 
   Future<void> _save() async {
     if (_name.isEmpty) {
-      showErrorSnackBar(context, 'Give the channel a name first.');
+      showErrorSnackBar(context, t.virtualChannels.nameFirst);
       return;
     }
     final pool = _pool();
@@ -458,7 +495,7 @@ class _ChannelEditorScreenState extends State<ChannelEditorScreen> {
     if (pool.isEmpty && _blocks.isEmpty) {
       showErrorSnackBar(
         context,
-        _kind == _ContentKind.shows ? 'Add a show, a time slot or a marathon.' : 'Nothing to play yet.',
+        _kind == _ContentKind.shows ? t.virtualChannels.nothingToPlayShows : t.virtualChannels.nothingToPlay,
       );
       return;
     }
@@ -486,13 +523,13 @@ class _ChannelEditorScreenState extends State<ChannelEditorScreen> {
   }
 
   String _serversLabel(List<({String id, String name})> servers) {
-    if (_serverIds.isEmpty) return 'All';
+    if (_serverIds.isEmpty) return t.virtualChannels.all;
     final names = [
       for (final server in servers)
         if (_serverIds.contains(server.id)) server.name,
     ];
     final missing = _serverIds.length - names.length;
-    return [...names, if (missing > 0) '$missing offline'].join(', ');
+    return [...names, if (missing > 0) t.virtualChannels.serversOffline(n: missing)].join(', ');
   }
 
   Future<void> _delete() async {
@@ -500,8 +537,8 @@ class _ChannelEditorScreenState extends State<ChannelEditorScreen> {
     if (channel == null) return;
     final confirmed = await showDeleteConfirmation(
       context,
-      title: 'Delete ${channel.name}?',
-      message: 'The channel and its schedule are removed. Your shows and movies are not touched.',
+      title: t.virtualChannels.deleteChannelTitle(name: channel.name),
+      message: t.virtualChannels.deleteChannelMessage,
     );
     if (!confirmed || !mounted) return;
     final navigator = Navigator.of(context);
@@ -514,21 +551,26 @@ class _ChannelEditorScreenState extends State<ChannelEditorScreen> {
     final servers = context.read<VirtualChannelsProvider>().servers();
     final is24Hour = MediaQuery.alwaysUse24HourFormatOf(context);
     return Scaffold(
-      appBar: AppBar(title: Text(_isNew ? 'New channel' : 'Edit channel')),
+      appBar: AppBar(title: Text(_isNew ? t.virtualChannels.newChannel : t.virtualChannels.editChannel)),
       body: ListView(
         padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
         children: [
-          SettingRow(title: 'Name', value: _name.isEmpty ? 'Not set' : _name, onSelect: _editName, autofocus: true),
-          SettingRow(title: 'Channel number', value: '$_number', onSelect: _editNumber),
           SettingRow(
-            title: 'Plays',
-            value: _kind == _ContentKind.shows ? 'TV shows' : 'Movies',
+            title: t.virtualChannels.name,
+            value: _name.isEmpty ? t.virtualChannels.notSet : _name,
+            onSelect: _editName,
+            autofocus: true,
+          ),
+          SettingRow(title: t.virtualChannels.channelNumber, value: '$_number', onSelect: _editNumber),
+          SettingRow(
+            title: t.virtualChannels.plays,
+            value: _kind == _ContentKind.shows ? t.virtualChannels.tvShows : t.virtualChannels.movies,
             onSelect: () => _update(
               () => _kind = _kind == _ContentKind.shows ? _ContentKind.movies : _ContentKind.shows,
             ),
           ),
           if (_kind == _ContentKind.shows) ...[
-            const SectionLabel('Shows'),
+            SectionLabel(t.virtualChannels.shows),
             for (final (index, show) in _shows.indexed)
               SettingRow(
                 title: show.title,
@@ -536,93 +578,106 @@ class _ChannelEditorScreenState extends State<ChannelEditorScreen> {
                 icon: Symbols.tune_rounded,
                 onSelect: () => _editShow(index),
               ),
-            SettingRow(title: 'Add shows', icon: Symbols.add_rounded, onSelect: _addShows),
+            SettingRow(title: t.virtualChannels.addShows, icon: Symbols.add_rounded, onSelect: _addShows),
             for (final (index, rule) in _showRules.indexed)
               SettingRow(
                 title: showRuleSummary(rule.rule),
-                value: 'By genre or tag',
+                value: t.virtualChannels.byGenreOrTag,
                 icon: Symbols.label_rounded,
                 onSelect: () => _editShowRule(index),
               ),
             SettingRow(
-              title: 'Add shows by genre or tag',
+              title: t.virtualChannels.addShowsByRule,
               icon: Symbols.add_rounded,
               onSelect: () => _editShowRule(null),
             ),
           ] else ...[
-            const SectionLabel('Picked movies'),
+            SectionLabel(t.virtualChannels.pickedMovies),
             for (final movie in _movies)
               SettingRow(
                 title: movie.title,
-                value: 'Remove',
+                value: t.virtualChannels.remove,
                 icon: Symbols.close_rounded,
                 onSelect: () => _update(() => _movies.remove(movie)),
               ),
-            SettingRow(title: 'Add movies', icon: Symbols.add_rounded, onSelect: _addMovies),
+            SettingRow(title: t.virtualChannels.addMovies, icon: Symbols.add_rounded, onSelect: _addMovies),
             SectionLabel(
               _movies.isEmpty
-                  ? 'Movies matching'
+                  ? t.virtualChannels.moviesMatching
                   : _hasMovieFilters
-                  ? 'Also plays movies matching'
-                  : 'Set a genre, decade or rating to also play movies matching it',
+                  ? t.virtualChannels.alsoMoviesMatching
+                  : t.virtualChannels.setFilterHint,
             ),
             SettingRow(
-              title: 'Genres',
-              value: _genres.isEmpty ? 'Any' : (_genres.toList()..sort()).join(', '),
+              title: t.virtualChannels.genres,
+              value: _genres.isEmpty ? t.virtualChannels.any : (_genres.toList()..sort()).join(', '),
               onSelect: _chooseGenres,
             ),
-            SettingRow(title: 'Decade', value: _yearsLabel, onSelect: _chooseDecade),
+            SettingRow(title: t.virtualChannels.decade, value: _yearsLabel, onSelect: _chooseDecade),
             SettingRow(
-              title: 'Minimum rating',
-              value: _minRating == null ? 'Any' : '${_ratingLabel(_minRating!)}+',
+              title: t.virtualChannels.minimumRating,
+              value: _minRating == null ? t.virtualChannels.any : '${_ratingLabel(_minRating!)}+',
               onSelect: _chooseMinRating,
             ),
             SettingRow(
-              title: 'Longest runtime',
-              value: _maxMinutes == null ? 'Any' : durationLabel(_maxMinutes!),
+              title: t.virtualChannels.longestRuntime,
+              value: _maxMinutes == null ? t.virtualChannels.any : durationLabel(_maxMinutes!),
               onSelect: _chooseMaxMinutes,
             ),
             SettingRow(
-              title: 'Leave out ratings',
-              value: _excludedRatings.isEmpty ? 'None' : (_excludedRatings.toList()..sort()).join(', '),
+              title: t.virtualChannels.leaveOutRatings,
+              value: _excludedRatings.isEmpty ? t.virtualChannels.none : (_excludedRatings.toList()..sort()).join(', '),
               onSelect: _chooseExcludedRatings,
             ),
             SettingRow(
-              title: 'Only unwatched',
-              value: _unwatchedOnly ? 'On' : 'Off',
+              title: t.virtualChannels.onlyUnwatched,
+              value: _unwatchedOnly ? t.virtualChannels.on : t.virtualChannels.off,
               onSelect: () => _update(() => _unwatchedOnly = !_unwatchedOnly),
             ),
             if (servers.length > 1 || _serverIds.isNotEmpty)
               SettingRow(
-                title: 'Servers',
+                title: t.virtualChannels.servers,
                 value: _serversLabel(servers),
                 onSelect: () => _chooseServers(servers),
               ),
           ],
-          if (_otherSources.isNotEmpty)
-            SectionLabel('Also plays ${_otherSources.length} other source(s) not editable here yet'),
-          const SectionLabel('Playback'),
-          SettingRow(title: 'Order', value: _orderLabel(_order), onSelect: _chooseOrder),
+          SectionLabel(t.virtualChannels.collectionsAndPlaylists),
+          for (final source in _collections)
+            SettingRow(
+              title: source.collection.title,
+              value: t.virtualChannels.remove,
+              icon: Symbols.close_rounded,
+              onSelect: () => _update(() => _collections.remove(source)),
+            ),
           SettingRow(
-            title: 'Count toward watch history',
-            value: _countsTowardHistory ? 'On' : 'Off',
+            title: _loadingCollections ? t.virtualChannels.loadingCollections : t.virtualChannels.addCollection,
+            icon: Symbols.add_rounded,
+            onSelect: _addCollection,
+          ),
+          if (_otherSources.isNotEmpty)
+            SectionLabel(t.virtualChannels.otherSources(n: _otherSources.length)),
+          SectionLabel(t.virtualChannels.playback),
+          SettingRow(title: t.virtualChannels.order, value: _orderLabel(_order), onSelect: _chooseOrder),
+          SettingRow(
+            title: t.virtualChannels.countTowardHistory,
+            value: _countsTowardHistory ? t.virtualChannels.on : t.virtualChannels.off,
             onSelect: () => setState(() => _countsTowardHistory = !_countsTowardHistory),
           ),
-          const SectionLabel('Scheduled blocks · the lineup pauses while one airs'),
+          SectionLabel(t.virtualChannels.scheduledBlocks),
           for (final (index, block) in _blocks.indexed)
             SettingRow(
               title: block.title,
               value: recurrenceLabel(block.recurrence, is24Hour: is24Hour) +
                   switch (block) {
                     TimeSlotBlock(:final lengthMinutes) => ' · ${durationLabel(lengthMinutes)}',
-                    MarathonBlock() => ' · marathon',
+                    MarathonBlock() => ' · ${t.virtualChannels.marathonTag}',
                   },
               icon: block is MarathonBlock ? Symbols.movie_rounded : Symbols.schedule_rounded,
               onSelect: () => _editBlock(index),
             ),
-          SettingRow(title: 'Add a time slot', icon: Symbols.add_rounded, onSelect: () => _editBlock(null)),
+          SettingRow(title: t.virtualChannels.addTimeSlot, icon: Symbols.add_rounded, onSelect: () => _editBlock(null)),
           SettingRow(
-            title: 'Add a marathon',
+            title: t.virtualChannels.addMarathon,
             icon: Symbols.add_rounded,
             onSelect: () => _editBlock(null, marathon: true),
           ),
@@ -635,9 +690,19 @@ class _ChannelEditorScreenState extends State<ChannelEditorScreen> {
               ),
             ),
           const SizedBox(height: 8),
-          SettingRow(title: 'Save channel', icon: Symbols.check_rounded, onSelect: _save, emphasized: true),
+          SettingRow(
+            title: t.virtualChannels.saveChannel,
+            icon: Symbols.check_rounded,
+            onSelect: _save,
+            emphasized: true,
+          ),
           if (!_isNew)
-            SettingRow(title: 'Delete channel', icon: Symbols.delete_rounded, onSelect: _delete, destructive: true),
+            SettingRow(
+              title: t.virtualChannels.deleteChannel,
+              icon: Symbols.delete_rounded,
+              onSelect: _delete,
+              destructive: true,
+            ),
         ],
       ),
     );
@@ -649,7 +714,7 @@ String _ratingLabel(double rating) => rating == rating.roundToDouble() ? '${rati
 String _decadeLabel(int decade) => decade >= 2000 ? '${decade}s' : "'${(decade % 100).toString().padLeft(2, '0')}s";
 
 String _orderLabel(PoolOrder order) => switch (order) {
-  PoolOrder.shuffle => 'Shuffle (every item once before repeats)',
-  PoolOrder.inOrder => 'In order',
-  PoolOrder.alternateShows => 'Shows take turns',
+  PoolOrder.shuffle => t.virtualChannels.orderShuffle,
+  PoolOrder.inOrder => t.virtualChannels.orderInOrder,
+  PoolOrder.alternateShows => t.virtualChannels.orderAlternate,
 };

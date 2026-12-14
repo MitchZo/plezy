@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:material_symbols_icons/symbols.dart';
 
 import '../../focus/focusable_wrapper.dart';
+import '../../i18n/strings.g.dart';
 import '../../theme/mono_tokens.dart';
 import '../../utils/dialogs.dart';
 
@@ -147,7 +148,7 @@ class _ChoiceDialogState<T> extends State<_ChoiceDialog<T>> {
                 ),
               if (widget.multiple)
                 SettingRow(
-                  title: 'Done',
+                  title: t.virtualChannels.done,
                   emphasized: true,
                   onSelect: () => Navigator.of(context).pop(_selected),
                 ),

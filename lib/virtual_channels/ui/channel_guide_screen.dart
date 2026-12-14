@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../../focus/focusable_wrapper.dart';
+import '../../i18n/strings.g.dart';
 import '../../media/media_item.dart';
 import '../../theme/mono_tokens.dart';
 import '../../utils/app_logger.dart';
@@ -101,15 +102,18 @@ class _ChannelGuideScreenState extends State<ChannelGuideScreen> {
     final now = DateTime.now();
     if (program.airsAt(now)) {
       final tuned = await tuneToChannel(context, channel);
-      if (!tuned && mounted) showErrorSnackBar(context, 'Nothing is on ${channel.name} right now.');
+      if (!tuned && mounted) showErrorSnackBar(context, t.virtualChannels.nothingOnNow(channel: channel.name));
       return;
     }
     final is24Hour = MediaQuery.alwaysUse24HourFormatOf(context);
-    final verb = program.end.isAfter(now) ? 'starts' : 'aired';
+    final title = programTitle(item);
+    final time = formatClockTime(program.start.toLocal(), is24Hour: is24Hour);
+    final where = '${channel.number} ${channel.name}';
     showAppSnackBar(
       context,
-      '${programTitle(item)} $verb at ${formatClockTime(program.start.toLocal(), is24Hour: is24Hour)} '
-      'on ${channel.number} ${channel.name}',
+      program.end.isAfter(now)
+          ? t.virtualChannels.programStarts(title: title, time: time, channel: where)
+          : t.virtualChannels.programAired(title: title, time: time, channel: where),
     );
   }
 
@@ -123,9 +127,9 @@ class _ChannelGuideScreenState extends State<ChannelGuideScreen> {
     final now = DateTime.now();
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Channel guide')),
+      appBar: AppBar(title: Text(t.virtualChannels.channelGuide)),
       body: channels.isEmpty
-          ? const Center(child: Text('No channels yet'))
+          ? Center(child: Text(t.virtualChannels.noChannelsYet))
           : SingleChildScrollView(
               padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
               child: Row(
@@ -204,7 +208,7 @@ class _ChannelGuideScreenState extends State<ChannelGuideScreen> {
                                     : Align(
                                         alignment: Alignment.centerLeft,
                                         child: Text(
-                                          'Loading…',
+                                          t.virtualChannels.loading,
                                           style: theme.textTheme.bodyMedium?.copyWith(color: muted),
                                         ),
                                       ),
@@ -252,7 +256,7 @@ class _ProgramCell extends StatelessWidget {
         useBackgroundFocus: true,
         disableScale: true,
         onSelect: onSelect,
-        semanticLabel: '$title, $time${onAir ? ', on now' : ''}',
+        semanticLabel: onAir ? '$title, $time, ${t.virtualChannels.onNow}' : '$title, $time',
         child: InkWell(
           canRequestFocus: false,
           onTap: onSelect,
@@ -278,7 +282,7 @@ class _ProgramCell extends StatelessWidget {
                     style: theme.textTheme.bodyMedium?.copyWith(fontWeight: .w600),
                   ),
                   Text(
-                    onAir ? 'On now' : time,
+                    onAir ? t.virtualChannels.onNow : time,
                     maxLines: 1,
                     overflow: .clip,
                     style: theme.textTheme.labelMedium?.copyWith(color: muted),

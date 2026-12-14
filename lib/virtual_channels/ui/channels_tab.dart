@@ -6,6 +6,7 @@ import 'package:provider/provider.dart';
 
 import '../../focus/focusable_button.dart';
 import '../../focus/focusable_wrapper.dart';
+import '../../i18n/strings.g.dart';
 import '../../media/media_item.dart';
 import '../../screens/livetv/live_tv_refresh_mixin.dart';
 import '../../theme/mono_tokens.dart';
@@ -122,7 +123,7 @@ class ChannelsTabState extends State<ChannelsTab> with WidgetsBindingObserver, L
 
   Future<void> _tune(VirtualChannel channel) async {
     final tuned = await tuneToChannel(context, channel);
-    if (!tuned && mounted) showErrorSnackBar(context, 'Nothing is on ${channel.name} right now.');
+    if (!tuned && mounted) showErrorSnackBar(context, t.virtualChannels.nothingOnNow(channel: channel.name));
   }
 
   Future<void> _openGuide() async {
@@ -144,7 +145,7 @@ class ChannelsTabState extends State<ChannelsTab> with WidgetsBindingObserver, L
         _ActionRow(
           focusNode: _newChannelFocusNode,
           icon: Symbols.add_rounded,
-          label: 'New channel',
+          label: t.virtualChannels.newChannel,
           onSelect: () => _openEditor(),
           onNavigateUp: widget.onNavigateUp,
           onBack: widget.onBack,
@@ -152,7 +153,7 @@ class ChannelsTabState extends State<ChannelsTab> with WidgetsBindingObserver, L
         if (channels.isNotEmpty)
           _ActionRow(
             icon: Symbols.calendar_view_week_rounded,
-            label: 'Guide',
+            label: t.virtualChannels.guide,
             onSelect: _openGuide,
             onBack: widget.onBack,
           ),
@@ -161,8 +162,7 @@ class ChannelsTabState extends State<ChannelsTab> with WidgetsBindingObserver, L
           Padding(
             padding: const EdgeInsets.all(24),
             child: Text(
-              'Build your own channels from your shows and movies: a sitcom channel, an \'80s action channel, '
-              'Saturday-morning cartoons. They play like broadcast TV.',
+              t.virtualChannels.intro,
               style: Theme.of(context).textTheme.bodyLarge?.copyWith(color: tokens(context).textMuted),
             ),
           ),
@@ -254,16 +254,19 @@ class _ChannelRow extends StatelessWidget {
 
     final String nowLine;
     if (nowNext == null) {
-      nowLine = 'Loading…';
+      nowLine = t.virtualChannels.loading;
     } else if (now != null && nowItem != null) {
       final left = now.end.difference(DateTime.now());
       final minutes = left.inMinutes < 1 ? 1 : left.inMinutes;
-      nowLine = '${programTitle(nowItem)} · $minutes min left';
+      nowLine = t.virtualChannels.minutesLeft(title: programTitle(nowItem), minutes: minutes);
     } else {
-      nowLine = 'Off air';
+      nowLine = t.virtualChannels.offAir;
     }
     final nextLine = next != null && nextItem != null
-        ? 'Next · ${formatClockTime(next.start.toLocal(), is24Hour: is24Hour)} · ${programTitle(nextItem)}'
+        ? t.virtualChannels.nextAt(
+            time: formatClockTime(next.start.toLocal(), is24Hour: is24Hour),
+            title: programTitle(nextItem),
+          )
         : null;
     final total = now?.entry.duration.inSeconds ?? 0;
     final watched = now == null ? 0 : DateTime.now().difference(now.start).inSeconds + now.entryOffset.inSeconds;
@@ -282,7 +285,7 @@ class _ChannelRow extends StatelessWidget {
               onSelect: onTune,
               onLongPress: onEdit,
               onBack: onBack,
-              semanticLabel: 'Channel ${channel.number}, ${channel.name}',
+              semanticLabel: t.virtualChannels.channelSemantic(number: channel.number, name: channel.name),
               child: InkWell(
                 canRequestFocus: false,
                 onTap: onTune,
@@ -339,7 +342,7 @@ class _ChannelRow extends StatelessWidget {
             useBackgroundFocus: true,
             child: Padding(
               padding: const EdgeInsets.all(12),
-              child: Icon(Symbols.edit_rounded, semanticLabel: 'Edit ${channel.name}'),
+              child: Icon(Symbols.edit_rounded, semanticLabel: t.virtualChannels.editNamed(name: channel.name)),
             ),
           ),
         ],
