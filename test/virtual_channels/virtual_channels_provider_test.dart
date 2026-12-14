@@ -1,0 +1,162 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:plezy/media/media_item.dart';
+import 'package:plezy/media/media_kind.dart';
+import 'package:plezy/virtual_channels/lineup_resolver.dart';
+import 'package:plezy/virtual_channels/virtual_channel.dart';
+import 'package:plezy/virtual_channels/virtual_channel_service.dart';
+import 'package:plezy/virtual_channels/virtual_channel_store.dart';
+import 'package:plezy/virtual_channels/virtual_channels_provider.dart';
+
+import '../test_helpers/media_items.dart';
+import '../test_helpers/prefs.dart';
+
+MediaItem episode(String id, int minutes) =>
+    testMediaItem(id: id, title: id, kind: MediaKind.episode, durationMs: minutes * 60000, serverId: 'srv');
+
+/// Serves each show source's episodes by show id.
+class ShowsResolver extends LineupResolver {
+  ShowsResolver(this.shows) : super(clients: () => const {});
+
+  final Map<String, List<MediaItem>> shows;
+
+  @override
+  Future<List<MediaItem>> resolvePool(ContentPool pool) async => [
+    for (final source in pool.sources)
+      if (source is ShowSource) ...?shows[source.showId],
+  ];
+}
+
+ContentPool show(String showId) => ContentPool(
+  order: PoolOrder.inOrder,
+  sources: [ShowSource(serverId: 'srv', showId: showId, title: showId)],
+);
+
+VirtualChannel channel(String id, int number, {ContentPool? lineup, List<ChannelBlock> blocks = const []}) =>
+    VirtualChannel(id: id, number: number, name: id, lineup: lineup ?? show(id), blocks: blocks);
+
+void main() {
+  setUp(resetSharedPreferencesForTest);
+
+  late DateTime now;
+
+  VirtualChannelsProvider provider(Map<String, List<MediaItem>> shows) {
+    final store = VirtualChannelStore();
+    return VirtualChannelsProvider(
+      clients: () => const {},
+      store: store,
+      service: VirtualChannelService(resolver: ShowsResolver(shows), store: store, utc: true, now: () => now),
+      now: () => now,
+    );
+  }
+
+  setUp(() => now = DateTime.utc(2026, 12, 18, 20));
+
+  test('loads the active profile\'s channels and saves changes', () async {
+    final p = provider(const {});
+    await p.setActiveProfileId('p1');
+    await p.save(channel('b', 102));
+    await p.save(channel('a', 101));
+    expect(p.channels.map((c) => c.id), ['a', 'b']);
+
+    await p.setActiveProfileId('p2');
+    expect(p.channels, isEmpty);
+    await p.setActiveProfileId('p1');
+    expect(p.channels.map((c) => c.id), ['a', 'b']);
+
+    await p.remove('a');
+    expect(p.channels.map((c) => c.id), ['b']);
+  });
+
+  test('tune opens the program on air at the right position', () async {
+    final p = provider({
+      'a': [episode('A0', 30), episode('A1', 30)],
+    });
+    await p.setActiveProfileId('p1');
+    await p.save(channel('a', 101));
+
+    now = now.add(const Duration(minutes: 40));
+    // First run anchors the schedule at the time of the first tune.
+    final first = await p.tune(p.channels.single);
+    expect(first!.item.id, 'A0');
+    expect(first.offset, Duration.zero);
+
+    now = now.add(const Duration(minutes: 40));
+    final later = await p.tune(p.channels.single);
+    expect(later!.item.id, 'A1');
+    expect(later.offset, const Duration(minutes: 10));
+    expect(later.controller.channelNumber, 101);
+  });
+
+  test('after a program, the program on air plays from where it is', () async {
+    final p = provider({
+      'a': [episode('A0', 30), episode('A1', 30), episode('A2', 30)],
+    });
+    await p.setActiveProfileId('p1');
+    await p.save(channel('a', 101));
+    final first = await p.tune(p.channels.single);
+
+    // The viewer paused for five minutes, so A0 ends five minutes late.
+    now = now.add(const Duration(minutes: 35));
+    final next = await first!.controller.afterProgram(first.item);
+    expect(next!.item.id, 'A1');
+    expect(next.offset, const Duration(minutes: 5));
+  });
+
+  test('a program that ended early hands over to the next one from the top', () async {
+    final p = provider({
+      'a': [episode('A0', 30), episode('A1', 30)],
+    });
+    await p.setActiveProfileId('p1');
+    await p.save(channel('a', 101));
+    final first = await p.tune(p.channels.single);
+
+    // The viewer skipped ahead and finished A0 after ten minutes.
+    now = now.add(const Duration(minutes: 10));
+    final next = await first!.controller.afterProgram(first.item);
+    expect(next!.item.id, 'A1');
+    expect(next.offset, Duration.zero);
+  });
+
+  test('changing channel wraps around and skips channels with nothing on', () async {
+    final p = provider({
+      'a': [episode('A0', 30)],
+      'c': [episode('C0', 30)],
+    });
+    await p.setActiveProfileId('p1');
+    await p.save(channel('a', 101));
+    await p.save(channel('b', 102)); // nothing to play
+    await p.save(channel('c', 103));
+    final onA = await p.tune(p.channels.first);
+
+    final up = await onA!.controller.adjacent(1);
+    expect(up!.item.id, 'C0');
+    final down = await onA.controller.adjacent(-1);
+    expect(down!.item.id, 'C0');
+    final backUp = await up.controller.adjacent(1);
+    expect(backUp!.item.id, 'A0');
+  });
+
+  test('an off-air channel plays a program starting within 30 minutes, not later', () async {
+    final cartoons = TimeSlotBlock(
+      id: 'cartoons',
+      title: 'Cartoons',
+      recurrence: Recurrence.once(date: DateTime(2026, 12, 18), startMinute: 20 * 60 + 20),
+      pool: show('slot'),
+      lengthMinutes: 60,
+    );
+    final p = provider({
+      'slot': [episode('S0', 22)],
+    });
+    await p.setActiveProfileId('p1');
+    await p.save(channel('empty', 101, lineup: const ContentPool(), blocks: [cartoons]));
+
+    final soon = await p.tune(p.channels.single);
+    expect(soon!.item.id, 'S0');
+    expect(soon.offset, Duration.zero);
+
+    now = DateTime.utc(2026, 12, 18, 19);
+    await p.setActiveProfileId('p2');
+    await p.save(channel('empty', 101, lineup: const ContentPool(), blocks: [cartoons]));
+    expect(await p.tune(p.channels.single), isNull);
+  });
+}
