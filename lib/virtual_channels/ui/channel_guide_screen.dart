@@ -15,6 +15,7 @@ import '../channel_schedule.dart';
 import '../program_title.dart';
 import '../virtual_channel.dart';
 import '../virtual_channels_provider.dart';
+import 'editor_widgets.dart';
 
 /// How far ahead the guide shows.
 const guideSpan = Duration(hours: 6);

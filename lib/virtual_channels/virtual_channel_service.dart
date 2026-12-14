@@ -7,6 +7,7 @@ import 'dart:convert';
 import '../media/media_item.dart';
 import 'channel_schedule.dart';
 import 'lineup_resolver.dart';
+import 'seasons.dart';
 import 'virtual_channel.dart';
 import 'virtual_channel_store.dart';
 
@@ -125,9 +126,22 @@ class VirtualChannelService {
       }
     }
 
+    var seasons = const <SeasonalLineup>[];
+    final plan = channel.seasonal;
+    if (plan != null) {
+      final byEntry = await seasonalItems(plan, refresh: refresh);
+      for (final list in byEntry.values) {
+        _addAll(items, list);
+      }
+      seasons = seasonalLineups(plan, byEntry, channel.lineup.order);
+    } else if (channel.holidayEpisodes.enabled) {
+      seasons = holidayEpisodeLineups(lineupItems, channel.holidayEpisodes, channel.lineup.order);
+    }
+
     final playout = ChannelPlayout(
       channelId: channel.id,
       lineup: Lineup(_entries(lineupItems), order: channel.lineup.order),
+      seasons: seasons,
       blocks: blocks,
       utc: utc,
     );
@@ -135,6 +149,33 @@ class VirtualChannelService {
     final result = playout.run(saved, _now(), horizon: horizon, until: until);
     if (persist) await _store.savePlayout(profileId, channel.id, result.committed);
     return ChannelRun(channel: channel, playout: playout, run: result, items: items);
+  }
+
+  /// The movies and episodes of each season and holiday of [plan], by id.
+  /// The candidates (every movie, every episode of its shows) are fetched
+  /// once and cached; matching them is quick.
+  Future<Map<String, List<MediaItem>>> seasonalItems(SeasonalPlan plan, {bool refresh = false}) async {
+    final candidates = <MediaItem>[
+      if (plan.movies)
+        ...await _items('all-movies', () => _resolver.resolveMovies(const MovieRule()), refresh: refresh),
+      if (plan.episodes)
+        ...await _items(
+          'episodes:${jsonEncode([for (final s in plan.shows) s.toJson()])}',
+          () => _resolver.allEpisodesOf(plan.shows),
+          refresh: refresh,
+        ),
+    ];
+    final result = <String, List<MediaItem>>{};
+    for (final entry in plan.entries) {
+      final listedPool = ContentPool(sources: entry.sources);
+      final listed = entry.sources.isEmpty
+          ? const <MediaItem>[]
+          : await _items('pool:${jsonEncode(listedPool.toJson())}', () {
+              return _resolver.resolvePool(listedPool);
+            }, refresh: refresh);
+      result[entry.id] = seasonItems(entry, candidates, listed: listed);
+    }
+    return result;
   }
 
   /// What [channel] is airing now, or null when it is off air.

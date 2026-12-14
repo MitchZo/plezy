@@ -9,6 +9,7 @@ import '../media/media_server_client.dart';
 import 'channel_playback_controller.dart';
 import 'channel_schedule.dart';
 import 'lineup_resolver.dart';
+import 'seasons.dart';
 import 'virtual_channel.dart';
 import 'virtual_channel_service.dart';
 import 'virtual_channel_store.dart';
@@ -114,6 +115,15 @@ class VirtualChannelsProvider extends ChangeNotifier {
   /// Which of [copies] of one movie a channel should air: a local server's
   /// copy, otherwise the best picture.
   MediaItem preferredMovieCopy(List<MediaItem> copies) => _resolver.preferredMovieCopy(copies);
+
+  /// Each season's and holiday's movies and episodes, by id, for the
+  /// seasonal editor.
+  Future<Map<String, List<MediaItem>>> seasonPreview(SeasonalPlan plan) => _service.seasonalItems(plan);
+
+  /// The holiday episodes among what [pool] airs, by holiday id, for a show
+  /// channel's "Holiday episodes" settings.
+  Future<Map<String, List<MediaItem>>> holidayEpisodesPreview(ContentPool pool, HolidayEpisodes settings) async =>
+      holidayEpisodesOf(await _resolver.resolvePool(pool), settings);
 
   /// The playable items [pool] would air, for the editor's preview.
   Future<List<MediaItem>> preview(ContentPool pool) => _resolver.resolvePool(pool);

@@ -887,6 +887,159 @@ class Translations$virtualChannels$en {
 
 	/// en: 'Back to close'
 	String get backToClose => 'Back to close';
+
+	/// en: 'Winter'
+	String get seasonWinter => 'Winter';
+
+	/// en: 'Spring'
+	String get seasonSpring => 'Spring';
+
+	/// en: 'Summer'
+	String get seasonSummer => 'Summer';
+
+	/// en: 'Fall'
+	String get seasonFall => 'Fall';
+
+	/// en: 'Halloween'
+	String get holidayHalloween => 'Halloween';
+
+	/// en: 'Thanksgiving'
+	String get holidayThanksgiving => 'Thanksgiving';
+
+	/// en: 'Christmas'
+	String get holidayChristmas => 'Christmas';
+
+	/// en: 'New holiday'
+	String get newHoliday => 'New holiday';
+
+	/// en: 'Movies and episodes'
+	String get playsBoth => 'Movies and episodes';
+
+	/// en: 'Episodes from'
+	String get episodesFrom => 'Episodes from';
+
+	/// en: 'All your shows'
+	String get allYourShows => 'All your shows';
+
+	/// en: '(one) {${n} show} (other) {${n} shows}'
+	String showsCount({required num n}) => (_root.$meta.cardinalResolver ?? PluralResolvers.cardinal('en'))(n,
+		one: '${n} show',
+		other: '${n} shows',
+	);
+
+	/// en: 'Seasons · one is always on'
+	String get seasonsCaption => 'Seasons · one is always on';
+
+	/// en: 'Holidays · take over their season or mix in'
+	String get holidaysCaption => 'Holidays · take over their season or mix in';
+
+	/// en: 'Add a holiday'
+	String get addHoliday => 'Add a holiday';
+
+	/// en: 'Reset to suggested seasons'
+	String get resetSeasons => 'Reset to suggested seasons';
+
+	/// en: 'takes over'
+	String get takesOver => 'takes over';
+
+	/// en: 'mixes in'
+	String get mixesIn => 'mixes in';
+
+	/// en: 'Right now it plays ${name}, through ${date}.'
+	String seasonalNow({required Object name, required Object date}) => 'Right now it plays ${name}, through ${date}.';
+
+	/// en: 'No season covers today, so the channel is off the air until one starts.'
+	String get seasonalNothingNow => 'No season covers today, so the channel is off the air until one starts.';
+
+	/// en: '(one) {${n} to play this season} (other) {${n} to play this season}'
+	String seasonItemsNow({required num n}) => (_root.$meta.cardinalResolver ?? PluralResolvers.cardinal('en'))(n,
+		one: '${n} to play this season',
+		other: '${n} to play this season',
+	);
+
+	/// en: '${from} – ${to}'
+	String dateRange({required Object from, required Object to}) => '${from} – ${to}';
+
+	/// en: 'From'
+	String get from => 'From';
+
+	/// en: 'Through'
+	String get through => 'Through';
+
+	/// en: 'Separate them with commas'
+	String get listLabel => 'Separate them with commas';
+
+	/// en: 'Title or description mentions'
+	String get wordsTitle => 'Title or description mentions';
+
+	/// en: 'Finds movies and episodes you haven\'t tagged'
+	String get wordsHint => 'Finds movies and episodes you haven\'t tagged';
+
+	/// en: 'Take over the season'
+	String get takeOver => 'Take over the season';
+
+	/// en: 'Only this holiday plays on these dates'
+	String get takeOverHint => 'Only this holiday plays on these dates';
+
+	/// en: 'Mix in'
+	String get mixIn => 'Mix in';
+
+	/// en: 'Takes turns with the season on these dates'
+	String get mixInHint => 'Takes turns with the season on these dates';
+
+	/// en: 'What plays · any of these'
+	String get whatPlaysAny => 'What plays · any of these';
+
+	/// en: '(one) {Review the ${n} match} (other) {Review all ${n} matches}'
+	String reviewMatches({required num n}) => (_root.$meta.cardinalResolver ?? PluralResolvers.cardinal('en'))(n,
+		one: 'Review the ${n} match',
+		other: 'Review all ${n} matches',
+	);
+
+	/// en: 'Untick any that don\'t belong; they stay out next year too'
+	String get reviewHint => 'Untick any that don\'t belong; they stay out next year too';
+
+	/// en: '${n} left out'
+	String leftOutCount({required Object n}) => '${n} left out';
+
+	/// en: 'Delete holiday'
+	String get deleteHoliday => 'Delete holiday';
+
+	/// en: 'Delete season'
+	String get deleteSeason => 'Delete season';
+
+	/// en: 'Holiday episodes · found by their titles and descriptions'
+	String get holidayEpisodesCaption => 'Holiday episodes · found by their titles and descriptions';
+
+	/// en: 'Around the holidays'
+	String get aroundHolidays => 'Around the holidays';
+
+	/// en: 'Mix in each show\'s Christmas, Halloween and Thanksgiving episodes'
+	String get aroundHolidaysHint => 'Mix in each show\'s Christmas, Halloween and Thanksgiving episodes';
+
+	/// en: 'The rest of the year'
+	String get restOfYear => 'The rest of the year';
+
+	/// en: 'Save holiday episodes for their holiday'
+	String get restOfYearHint => 'Save holiday episodes for their holiday';
+
+	/// en: 'Review holiday episodes'
+	String get reviewHolidayEpisodes => 'Review holiday episodes';
+
+	/// en: '(one) {${n} found} (other) {${n} found}'
+	String holidayEpisodesFound({required num n}) => (_root.$meta.cardinalResolver ?? PluralResolvers.cardinal('en'))(n,
+		one: '${n} found',
+		other: '${n} found',
+	);
+
+	/// en: 'Saved'
+	String get saved => 'Saved';
+
+	/// en: 'Holiday episodes mix in around their holidays.'
+	String get holidayEpisodesSummary => 'Holiday episodes mix in around their holidays.';
+
+	/// en: 'Matches'
+	String get matches => 'Matches';
 }
 
 // Path: app

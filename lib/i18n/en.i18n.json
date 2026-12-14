@@ -2593,6 +2593,65 @@
     "couldNotSave": "Could not save that to the server",
     "starsSemantic": "${n} stars",
     "pressDownToRate": "Press Down to mark watched or rate",
-    "backToClose": "Back to close"
+    "backToClose": "Back to close",
+    "seasonWinter": "Winter",
+    "seasonSpring": "Spring",
+    "seasonSummer": "Summer",
+    "seasonFall": "Fall",
+    "holidayHalloween": "Halloween",
+    "holidayThanksgiving": "Thanksgiving",
+    "holidayChristmas": "Christmas",
+    "newHoliday": "New holiday",
+    "playsBoth": "Movies and episodes",
+    "episodesFrom": "Episodes from",
+    "allYourShows": "All your shows",
+    "showsCount": {
+      "one": "${n} show",
+      "other": "${n} shows"
+    },
+    "seasonsCaption": "Seasons · one is always on",
+    "holidaysCaption": "Holidays · take over their season or mix in",
+    "addHoliday": "Add a holiday",
+    "resetSeasons": "Reset to suggested seasons",
+    "takesOver": "takes over",
+    "mixesIn": "mixes in",
+    "seasonalNow": "Right now it plays ${name}, through ${date}.",
+    "seasonalNothingNow": "No season covers today, so the channel is off the air until one starts.",
+    "seasonItemsNow": {
+      "one": "${n} to play this season",
+      "other": "${n} to play this season"
+    },
+    "dateRange": "${from} – ${to}",
+    "from": "From",
+    "through": "Through",
+    "listLabel": "Separate them with commas",
+    "wordsTitle": "Title or description mentions",
+    "wordsHint": "Finds movies and episodes you haven't tagged",
+    "takeOver": "Take over the season",
+    "takeOverHint": "Only this holiday plays on these dates",
+    "mixIn": "Mix in",
+    "mixInHint": "Takes turns with the season on these dates",
+    "whatPlaysAny": "What plays · any of these",
+    "reviewMatches": {
+      "one": "Review the ${n} match",
+      "other": "Review all ${n} matches"
+    },
+    "reviewHint": "Untick any that don't belong; they stay out next year too",
+    "leftOutCount": "${n} left out",
+    "deleteHoliday": "Delete holiday",
+    "deleteSeason": "Delete season",
+    "holidayEpisodesCaption": "Holiday episodes · found by their titles and descriptions",
+    "aroundHolidays": "Around the holidays",
+    "aroundHolidaysHint": "Mix in each show's Christmas, Halloween and Thanksgiving episodes",
+    "restOfYear": "The rest of the year",
+    "restOfYearHint": "Save holiday episodes for their holiday",
+    "reviewHolidayEpisodes": "Review holiday episodes",
+    "holidayEpisodesFound": {
+      "one": "${n} found",
+      "other": "${n} found"
+    },
+    "saved": "Saved",
+    "holidayEpisodesSummary": "Holiday episodes mix in around their holidays.",
+    "matches": "Matches"
   }
 }

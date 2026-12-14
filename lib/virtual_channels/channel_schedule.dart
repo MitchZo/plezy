@@ -300,11 +300,54 @@ class PlayoutRun {
   ];
 }
 
+/// A lineup that airs only on some days of every year: a season (Winter,
+/// Dec 1 – Feb 28) or a holiday on top of one (Christmas, Dec 1 – Dec 25).
+/// Each keeps its own rotation, so next year it carries on where it stopped.
+class SeasonalLineup {
+  const SeasonalLineup({
+    required this.id,
+    required this.lineup,
+    required this.fromMonth,
+    required this.fromDay,
+    required this.toMonth,
+    required this.toDay,
+    this.holiday = false,
+    this.mixIn = false,
+  });
+
+  final String id;
+  final Lineup lineup;
+  final int fromMonth;
+  final int fromDay;
+  final int toMonth;
+  final int toDay;
+
+  /// A holiday sits on top of the season it falls in.
+  final bool holiday;
+
+  /// A holiday that takes turns with its season instead of taking over.
+  final bool mixIn;
+
+  /// Whether [day]'s month and day fall in this window. A window may wrap
+  /// past the new year (Dec 1 – Feb 28).
+  bool activeOn(DateTime day) => isInYearWindow(day.month, day.day, fromMonth, fromDay, toMonth, toDay);
+}
+
+/// Whether month/day [month]-[day] lies from [fromMonth]-[fromDay] through
+/// [toMonth]-[toDay], every year; the window may wrap past the new year.
+bool isInYearWindow(int month, int day, int fromMonth, int fromDay, int toMonth, int toDay) {
+  final at = month * 100 + day;
+  final from = fromMonth * 100 + fromDay;
+  final to = toMonth * 100 + toDay;
+  return from <= to ? at >= from && at <= to : at >= from || at <= to;
+}
+
 /// One channel's playout rules: its lineup and blocks.
 class ChannelPlayout {
   ChannelPlayout({
     required this.channelId,
     required this.lineup,
+    this.seasons = const [],
     List<PlayoutBlock> blocks = const [],
     this.lateStartGrace = const Duration(minutes: 10),
     this.maxIdle = const Duration(hours: 12),
@@ -319,6 +362,11 @@ class ChannelPlayout {
 
   final String channelId;
   final Lineup lineup;
+
+  /// Seasons and holidays that replace [lineup] on their days. A take-over
+  /// holiday plays alone; mix-in holidays take turns with their season. On a
+  /// day no season covers, [lineup] plays.
+  final List<SeasonalLineup> seasons;
   final Map<String, PlayoutBlock> blocks;
 
   /// A lineup item may run this far into a block's start; the block then
@@ -430,8 +478,18 @@ class ChannelPlayout {
 
     // Before a block, only an item that ends in time may start.
     final fitWithin = next == null ? null : next.$2.difference(s.cursor) + lateStartGrace;
-    final entry = _take(s, lineupPoolId, lineup, fitWithin: fitWithin);
+    final entry = _takeLineup(s, fitWithin: fitWithin);
     if (entry == null) {
+      if (seasons.isNotEmpty) {
+        // Nothing for today's season: off air until tomorrow (or the next
+        // block), when another season may have something.
+        final day = _zoned(s.cursor);
+        final tomorrow = utc
+            ? DateTime.utc(day.year, day.month, day.day + 1)
+            : DateTime(day.year, day.month, day.day + 1);
+        s.cursor = next != null && next.$2.isBefore(tomorrow) ? next.$2 : tomorrow;
+        return (null, false);
+      }
       // Nothing (that fits) to play: off air until the next block, if any.
       if (next == null) return (null, true);
       s.cursor = next.$2;
@@ -525,6 +583,42 @@ class ChannelPlayout {
     }
     return null;
   }
+
+  DateTime _zoned(DateTime t) => utc ? t.toUtc() : t.toLocal();
+
+  /// The next lineup item at [PlayoutState.cursor]: from the season and
+  /// holidays of that day when the channel has any, else from [lineup].
+  ScheduleEntry? _takeLineup(PlayoutState s, {Duration? fitWithin}) {
+    if (seasons.isEmpty) return _take(s, lineupPoolId, lineup, fitWithin: fitWithin);
+    final day = _zoned(s.cursor);
+    final active = [for (final season in seasons) if (season.activeOn(day)) season];
+    final takeOver = active.where((x) => x.holiday && !x.mixIn && !x.lineup.isEmpty).firstOrNull;
+    if (takeOver != null) return _take(s, seasonPoolId(takeOver.id), takeOver.lineup, fitWithin: fitWithin);
+    final base = active.where((x) => !x.holiday).firstOrNull;
+    final pools = [
+      if (base != null) (seasonPoolId(base.id), base.lineup) else (lineupPoolId, lineup),
+      for (final h in active)
+        if (h.holiday && h.mixIn) (seasonPoolId(h.id), h.lineup),
+    ].where((p) => !p.$2.isEmpty).toList();
+    if (pools.isEmpty) return null;
+    // Mix-in holidays take turns with the season, one program each.
+    final turn = s.rotations.putIfAbsent(mixTurnPoolId, RotationState.new);
+    for (var i = 0; i < pools.length; i++) {
+      final (poolId, pool) = pools[(turn.cycle + i) % pools.length];
+      final entry = _take(s, poolId, pool, fitWithin: fitWithin);
+      if (entry != null) {
+        turn.cycle = (turn.cycle + i + 1) % 1000000;
+        return entry;
+      }
+    }
+    return null;
+  }
+
+  /// Rotation id of a season or holiday in [PlayoutState.rotations].
+  static String seasonPoolId(String seasonId) => 'season:$seasonId';
+
+  /// Where whose turn it is among mixed-in pools is kept (in its cycle).
+  static const mixTurnPoolId = 'mix-turn';
 
   /// The next item of [pool] for rotation [poolId], never repeating an item
   /// before the whole pool has aired. With [fitWithin], only an item at most

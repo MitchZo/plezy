@@ -595,6 +595,199 @@ enum ChannelKind {
   static ChannelKind? fromId(Object? id) => values.where((v) => v.id == id).firstOrNull;
 }
 
+/// One season or holiday of a seasonal channel, every year from
+/// [fromMonth]/[fromDay] through [toMonth]/[toDay]. Its movies and episodes
+/// are those with one of its [tags] or [genres], or whose title or
+/// description mentions one of its [words], plus whatever its [sources] list
+/// (collections, picked movies); [excluded] (item keys) are left out.
+class SeasonEntry {
+  const SeasonEntry({
+    required this.id,
+    required this.name,
+    required this.fromMonth,
+    required this.fromDay,
+    required this.toMonth,
+    required this.toDay,
+    this.holiday = false,
+    this.mixIn = false,
+    this.tags = const [],
+    this.genres = const [],
+    this.words = const [],
+    this.sources = const [],
+    this.excluded = const [],
+  });
+
+  final String id;
+  final String name;
+  final int fromMonth;
+  final int fromDay;
+  final int toMonth;
+  final int toDay;
+
+  /// A holiday sits on top of a season on its dates.
+  final bool holiday;
+
+  /// A holiday that takes turns with its season instead of taking over.
+  final bool mixIn;
+  final List<String> tags;
+  final List<String> genres;
+  final List<String> words;
+  final List<PoolSource> sources;
+  final List<String> excluded;
+
+  SeasonEntry copyWith({
+    String? name,
+    int? fromMonth,
+    int? fromDay,
+    int? toMonth,
+    int? toDay,
+    bool? mixIn,
+    List<String>? tags,
+    List<String>? genres,
+    List<String>? words,
+    List<PoolSource>? sources,
+    List<String>? excluded,
+  }) => SeasonEntry(
+    id: id,
+    name: name ?? this.name,
+    fromMonth: fromMonth ?? this.fromMonth,
+    fromDay: fromDay ?? this.fromDay,
+    toMonth: toMonth ?? this.toMonth,
+    toDay: toDay ?? this.toDay,
+    holiday: holiday,
+    mixIn: mixIn ?? this.mixIn,
+    tags: tags ?? this.tags,
+    genres: genres ?? this.genres,
+    words: words ?? this.words,
+    sources: sources ?? this.sources,
+    excluded: excluded ?? this.excluded,
+  );
+
+  Map<String, Object?> toJson() => {
+    'id': id,
+    'name': name,
+    'from': [fromMonth, fromDay],
+    'to': [toMonth, toDay],
+    if (holiday) 'holiday': true,
+    if (mixIn) 'mixIn': true,
+    if (tags.isNotEmpty) 'tags': tags,
+    if (genres.isNotEmpty) 'genres': genres,
+    if (words.isNotEmpty) 'words': words,
+    if (sources.isNotEmpty) 'sources': [for (final s in sources) s.toJson()],
+    if (excluded.isNotEmpty) 'excluded': excluded,
+  };
+
+  static SeasonEntry? fromJson(Map<String, Object?> json) {
+    final from = json['from'];
+    final to = json['to'];
+    if (from is! List || to is! List || from.length != 2 || to.length != 2) return null;
+    final fromMonth = _int(from[0]);
+    final fromDay = _int(from[1]);
+    final toMonth = _int(to[0]);
+    final toDay = _int(to[1]);
+    if (fromMonth == null || fromDay == null || toMonth == null || toDay == null) return null;
+    final rawSources = json['sources'];
+    return SeasonEntry(
+      id: json['id'] as String? ?? '',
+      name: json['name'] as String? ?? '',
+      fromMonth: fromMonth,
+      fromDay: fromDay,
+      toMonth: toMonth,
+      toDay: toDay,
+      holiday: json['holiday'] == true,
+      mixIn: json['mixIn'] == true,
+      tags: _stringList(json['tags']),
+      genres: _stringList(json['genres']),
+      words: _stringList(json['words']),
+      sources: [
+        if (rawSources is List)
+          for (final s in rawSources) ?PoolSource.fromJson(_map(s)),
+      ],
+      excluded: _stringList(json['excluded']),
+    );
+  }
+}
+
+/// What a seasonal channel plays through the year.
+class SeasonalPlan {
+  const SeasonalPlan({this.entries = const [], this.movies = true, this.episodes = true, this.shows = const []});
+
+  /// Seasons and holidays, in the order shown.
+  final List<SeasonEntry> entries;
+
+  /// Whether movies play.
+  final bool movies;
+
+  /// Whether episodes of shows play.
+  final bool episodes;
+
+  /// The shows episodes come from; empty for every show.
+  final List<ShowSource> shows;
+
+  SeasonalPlan copyWith({List<SeasonEntry>? entries, bool? movies, bool? episodes, List<ShowSource>? shows}) =>
+      SeasonalPlan(
+        entries: entries ?? this.entries,
+        movies: movies ?? this.movies,
+        episodes: episodes ?? this.episodes,
+        shows: shows ?? this.shows,
+      );
+
+  Map<String, Object?> toJson() => {
+    'entries': [for (final e in entries) e.toJson()],
+    'movies': movies,
+    'episodes': episodes,
+    if (shows.isNotEmpty) 'shows': [for (final s in shows) s.toJson()],
+  };
+
+  factory SeasonalPlan.fromJson(Map<String, Object?> json) {
+    final rawEntries = json['entries'];
+    final rawShows = json['shows'];
+    return SeasonalPlan(
+      entries: [
+        if (rawEntries is List)
+          for (final e in rawEntries) ?SeasonEntry.fromJson(_map(e)),
+      ],
+      movies: json['movies'] != false,
+      episodes: json['episodes'] != false,
+      shows: [
+        if (rawShows is List)
+          for (final s in rawShows)
+            if (PoolSource.fromJson(_map(s)) case final ShowSource show) show,
+      ],
+    );
+  }
+}
+
+/// A show channel's holiday episodes (found by their titles and
+/// descriptions): when [enabled], they mix in around their holiday; with
+/// [saveForHoliday], they air only then. [excluded] (episode keys) are not
+/// treated as holiday episodes.
+class HolidayEpisodes {
+  const HolidayEpisodes({this.enabled = false, this.saveForHoliday = true, this.excluded = const []});
+
+  final bool enabled;
+  final bool saveForHoliday;
+  final List<String> excluded;
+
+  HolidayEpisodes copyWith({bool? enabled, bool? saveForHoliday, List<String>? excluded}) => HolidayEpisodes(
+    enabled: enabled ?? this.enabled,
+    saveForHoliday: saveForHoliday ?? this.saveForHoliday,
+    excluded: excluded ?? this.excluded,
+  );
+
+  Map<String, Object?> toJson() => {
+    'enabled': enabled,
+    'saveForHoliday': saveForHoliday,
+    if (excluded.isNotEmpty) 'excluded': excluded,
+  };
+
+  factory HolidayEpisodes.fromJson(Map<String, Object?> json) => HolidayEpisodes(
+    enabled: json['enabled'] == true,
+    saveForHoliday: json['saveForHoliday'] != false,
+    excluded: _stringList(json['excluded']),
+  );
+}
+
 class VirtualChannel {
   const VirtualChannel({
     required this.id,
@@ -604,7 +797,15 @@ class VirtualChannel {
     this.kind,
     this.countsTowardHistory = false,
     this.blocks = const [],
+    this.seasonal,
+    this.holidayEpisodes = const HolidayEpisodes(),
   });
+
+  /// A seasonal channel's seasons and holidays.
+  final SeasonalPlan? seasonal;
+
+  /// A show channel's holiday episodes.
+  final HolidayEpisodes holidayEpisodes;
 
   final String id;
   final int number;
@@ -618,6 +819,7 @@ class VirtualChannel {
   ChannelKind get effectiveKind {
     final known = kind;
     if (known != null) return known;
+    if (seasonal != null) return ChannelKind.seasonal;
     final sources = lineup.sources;
     if (sources.any((s) => s is MovieRuleSource)) return ChannelKind.movieFilters;
     if (sources.any((s) => s is MovieSource)) return ChannelKind.pickedMovies;
@@ -646,6 +848,8 @@ class VirtualChannel {
     ChannelKind? kind,
     bool? countsTowardHistory,
     List<ChannelBlock>? blocks,
+    SeasonalPlan? seasonal,
+    HolidayEpisodes? holidayEpisodes,
   }) => VirtualChannel(
     id: id,
     number: number ?? this.number,
@@ -654,6 +858,8 @@ class VirtualChannel {
     kind: kind ?? this.kind,
     countsTowardHistory: countsTowardHistory ?? this.countsTowardHistory,
     blocks: blocks ?? this.blocks,
+    seasonal: seasonal ?? this.seasonal,
+    holidayEpisodes: holidayEpisodes ?? this.holidayEpisodes,
   );
 
   Map<String, Object?> toJson() => {
@@ -664,6 +870,8 @@ class VirtualChannel {
     if (kind != null) 'kind': kind!.id,
     if (countsTowardHistory) 'countsTowardHistory': true,
     if (blocks.isNotEmpty) 'blocks': [for (final b in blocks) b.toJson()],
+    if (seasonal != null) 'seasonal': seasonal!.toJson(),
+    if (holidayEpisodes.enabled || holidayEpisodes.excluded.isNotEmpty) 'holidayEpisodes': holidayEpisodes.toJson(),
   };
 
   factory VirtualChannel.fromJson(Map<String, Object?> json) {
@@ -674,6 +882,10 @@ class VirtualChannel {
       name: json['name'] as String? ?? '',
       lineup: ContentPool.fromJson(_map(json['lineup'])),
       kind: ChannelKind.fromId(json['kind']),
+      seasonal: json['seasonal'] is Map ? SeasonalPlan.fromJson(_map(json['seasonal'])) : null,
+      holidayEpisodes: json['holidayEpisodes'] is Map
+          ? HolidayEpisodes.fromJson(_map(json['holidayEpisodes']))
+          : const HolidayEpisodes(),
       countsTowardHistory: json['countsTowardHistory'] == true,
       blocks: [
         if (rawBlocks is List)

@@ -224,6 +224,25 @@ class LineupResolver {
     return (mergeServers ? copies.result : all)..sort((a, b) => _sortTitle(a).compareTo(_sortTitle(b)));
   }
 
+  /// Every playable episode of [shows], or of every show on the connected
+  /// servers when [shows] is empty (for seasonal channels). An episode on
+  /// several servers is kept once.
+  Future<List<MediaItem>> allEpisodesOf(List<ShowSource> shows) async {
+    if (shows.isNotEmpty) {
+      final perShow = await _mapInBatches(shows, resolveShow);
+      return [for (final episodes in perShow) ...episodes];
+    }
+    final seen = <String>{};
+    final result = <MediaItem>[];
+    await _forEachLibrary(const [], MediaKind.show, (client, library) async {
+      for (final episode in await _drainLibrary(client, library, MediaKind.episode, const [])) {
+        final key = '${episode.grandparentTitle}|${episode.parentIndex}|${episode.index}'.toLowerCase();
+        if (isSchedulable(episode) && seen.add(key)) result.add(episode);
+      }
+    });
+    return result;
+  }
+
   /// Every movie on the connected servers, by title, for movie pickers. A
   /// movie on several servers is listed once per server; [sameTitleKey] groups
   /// the copies and [preferredMovieCopy] chooses between them.

@@ -3,10 +3,12 @@ import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:intl/intl.dart';
 import 'package:material_symbols_icons/symbols.dart';
 import 'package:provider/provider.dart';
 import 'package:uuid/uuid.dart';
 
+import '../../i18n/app_locale_utils.dart';
 import '../../i18n/strings.g.dart';
 import '../../media/media_item.dart';
 import '../../theme/mono_tokens.dart';
@@ -17,12 +19,14 @@ import '../../utils/snackbar_helper.dart';
 import '../block_times.dart';
 import '../channel_schedule.dart';
 import '../program_title.dart';
+import '../seasons.dart';
 import '../virtual_channel.dart';
 import '../virtual_channel_store.dart';
 import '../virtual_channels_provider.dart';
 import 'block_editor_screen.dart';
 import 'collection_choice.dart';
 import 'editor_widgets.dart';
+import 'season_screen.dart';
 import 'show_details_screen.dart';
 import 'show_picker_screen.dart';
 import 'show_rule_screen.dart';
@@ -70,8 +74,14 @@ List<PoolOrder> ordersFor(ChannelKind kind) => switch (kind) {
   ChannelKind.seasonal => const [PoolOrder.shuffle, PoolOrder.releaseDate],
 };
 
-/// The kinds the editor offers. Seasonal channels have their own screens.
-const editorKinds = [ChannelKind.oneShow, ChannelKind.shows, ChannelKind.movieFilters, ChannelKind.pickedMovies];
+/// The kinds the editor offers, in the order shown.
+const editorKinds = [
+  ChannelKind.oneShow,
+  ChannelKind.shows,
+  ChannelKind.movieFilters,
+  ChannelKind.pickedMovies,
+  ChannelKind.seasonal,
+];
 
 /// Creates or edits a virtual channel on one page: what kind of channel it
 /// is, what plays, in what order, special programming, and its name and
@@ -114,6 +124,18 @@ class _ChannelEditorScreenState extends State<ChannelEditorScreen> {
   PoolOrder _order = PoolOrder.shuffle;
   final List<ChannelBlock> _blocks = [];
 
+  /// A seasonal channel's seasons and holidays.
+  late SeasonalPlan _seasonal;
+
+  /// A show channel's holiday episodes.
+  HolidayEpisodes _holiday = const HolidayEpisodes();
+
+  /// Each season's and holiday's items, by id, once counted.
+  Map<String, List<MediaItem>>? _seasonItems;
+
+  /// A show channel's holiday episodes by holiday, ignoring left-out ones.
+  Map<String, List<MediaItem>>? _holidayFound;
+
   /// Sources this editor cannot show (e.g. a second movie rule); kept.
   final List<PoolSource> _otherSources = [];
 
@@ -137,6 +159,8 @@ class _ChannelEditorScreenState extends State<ChannelEditorScreen> {
     final channel = widget.channel;
     _id = channel?.id ?? const Uuid().v4();
     _number = channel?.number ?? nextFreeChannelNumber(provider.channels);
+    _seasonal = channel?.seasonal ?? SeasonalPlan(entries: suggestedSeasons());
+    _holiday = channel?.holidayEpisodes ?? const HolidayEpisodes();
     if (channel != null) {
       _kind = channel.effectiveKind;
       _name = channel.name;
@@ -210,7 +234,9 @@ class _ChannelEditorScreenState extends State<ChannelEditorScreen> {
           ..._collections,
           if (_hasMovieFilters || (_movies.isEmpty && _collections.isEmpty)) MovieRuleSource(_movieRule),
         ],
-        ChannelKind.pickedMovies || ChannelKind.seasonal => [..._movies, ..._collections],
+        ChannelKind.pickedMovies => [..._movies, ..._collections],
+        // A seasonal channel plays its seasons; its own lineup stays empty.
+        ChannelKind.seasonal => const <PoolSource>[],
       },
       ..._otherSources,
     ];
@@ -230,8 +256,10 @@ class _ChannelEditorScreenState extends State<ChannelEditorScreen> {
         final decade = _decade;
         final parts = [if (decade != null) _decadeLabel(decade), ...(_genres.toList()..sort())];
         return parts.isEmpty ? t.virtualChannels.movies : parts.join(' ');
-      case ChannelKind.pickedMovies || ChannelKind.seasonal:
+      case ChannelKind.pickedMovies:
         return _collections.firstOrNull?.collection.title ?? _movies.firstOrNull?.title ?? '';
+      case ChannelKind.seasonal:
+        return t.virtualChannels.kindSeasonal;
       case null:
         return '';
     }
@@ -246,7 +274,12 @@ class _ChannelEditorScreenState extends State<ChannelEditorScreen> {
     lineup: _pool(),
     kind: _kind,
     blocks: List.of(_blocks),
+    seasonal: _kind == ChannelKind.seasonal ? _seasonal : null,
+    holidayEpisodes: _hasHolidayEpisodes ? _holiday : const HolidayEpisodes(),
   );
+
+  /// Whether this kind of channel offers holiday episodes.
+  bool get _hasHolidayEpisodes => _kind == ChannelKind.oneShow || _kind == ChannelKind.shows;
 
   String _draftJson() => jsonEncode(_draft().toJson());
 
@@ -267,7 +300,8 @@ class _ChannelEditorScreenState extends State<ChannelEditorScreen> {
   Future<void> _loadPreview() async {
     final pool = _pool();
     final generation = ++_previewGeneration;
-    if (pool.isEmpty && _blocks.isEmpty) {
+    final seasonal = _kind == ChannelKind.seasonal;
+    if (pool.isEmpty && _blocks.isEmpty && !seasonal) {
       setState(() {
         _preview = _kind == null ? null : t.virtualChannels.previewNothing;
         _upcoming = const [];
@@ -277,16 +311,31 @@ class _ChannelEditorScreenState extends State<ChannelEditorScreen> {
     setState(() => _preview = t.virtualChannels.previewCounting);
     final provider = context.read<VirtualChannelsProvider>();
     try {
-      final items = pool.isEmpty ? const <MediaItem>[] : await provider.preview(pool);
-      if (!mounted || generation != _previewGeneration) return;
-      final minutes = items.fold<int>(0, (sum, item) => sum + (item.durationMs ?? 0) ~/ 60000);
-      final hours = (minutes / 60).toStringAsFixed(minutes < 600 ? 1 : 0);
-      final movies = _kind == ChannelKind.movieFilters || _kind == ChannelKind.pickedMovies;
-      setState(() {
-        _preview = movies
-            ? t.virtualChannels.previewMovies(n: items.length, hours: hours)
-            : t.virtualChannels.previewEpisodes(n: items.length, hours: hours);
-      });
+      if (seasonal) {
+        final byId = await provider.seasonPreview(_seasonal);
+        if (!mounted || generation != _previewGeneration) return;
+        final current = seasonOn(_seasonal, DateTime.now());
+        setState(() {
+          _seasonItems = byId;
+          _preview = current == null ? null : t.virtualChannels.seasonItemsNow(n: byId[current.id]?.length ?? 0);
+        });
+      } else {
+        final items = pool.isEmpty ? const <MediaItem>[] : await provider.preview(pool);
+        if (!mounted || generation != _previewGeneration) return;
+        final minutes = items.fold<int>(0, (sum, item) => sum + (item.durationMs ?? 0) ~/ 60000);
+        final hours = (minutes / 60).toStringAsFixed(minutes < 600 ? 1 : 0);
+        final movies = _kind == ChannelKind.movieFilters || _kind == ChannelKind.pickedMovies;
+        setState(() {
+          _preview = movies
+              ? t.virtualChannels.previewMovies(n: items.length, hours: hours)
+              : t.virtualChannels.previewEpisodes(n: items.length, hours: hours);
+        });
+        if (_hasHolidayEpisodes && _holiday.enabled) {
+          final found = await provider.holidayEpisodesPreview(pool, _holiday.copyWith(excluded: const []));
+          if (!mounted || generation != _previewGeneration) return;
+          setState(() => _holidayFound = found);
+        }
+      }
       final now = DateTime.now();
       final until = now.add(const Duration(hours: 6));
       final run = await provider.previewSchedule(_draft(), until: until);
@@ -303,6 +352,13 @@ class _ChannelEditorScreenState extends State<ChannelEditorScreen> {
     final vc = t.virtualChannels;
     final kind = _kind;
     if (kind == null) return vc.pickKindPanel;
+    if (kind == ChannelKind.seasonal) {
+      final current = seasonOn(_seasonal, DateTime.now());
+      final sentence = current == null
+          ? vc.seasonalNothingNow
+          : vc.seasonalNow(name: current.name, date: monthDayLabel(current.toMonth, current.toDay));
+      return _blocks.isEmpty ? sentence : '$sentence ${vc.summaryBlocks(n: _blocks.length)}';
+    }
     final parts = <String>[];
     switch (kind) {
       case ChannelKind.oneShow:
@@ -318,8 +374,10 @@ class _ChannelEditorScreenState extends State<ChannelEditorScreen> {
           parts.add(_hasMovieFilters ? vc.moviesThatAreSummary(filters: _filtersSummary()) : vc.everyMovie);
         }
         if (_movies.isNotEmpty) parts.add(vc.pickedMoviesCount(n: _movies.length));
-      case ChannelKind.pickedMovies || ChannelKind.seasonal:
+      case ChannelKind.pickedMovies:
         if (_movies.isNotEmpty) parts.add(vc.pickedMoviesCount(n: _movies.length));
+      case ChannelKind.seasonal:
+        break;
     }
     if (kind != ChannelKind.oneShow && _collections.isNotEmpty) parts.add(vc.collectionsCount(n: _collections.length));
     final order = switch (_pool().order) {
@@ -328,8 +386,12 @@ class _ChannelEditorScreenState extends State<ChannelEditorScreen> {
       PoolOrder.alternateShows => vc.phraseAlternate,
       PoolOrder.releaseDate => vc.phraseRelease,
     };
-    final sentence = vc.summaryPlays(parts: parts.isEmpty ? vc.nothingYet : parts.join(', '), order: order);
-    return _blocks.isEmpty ? sentence : '$sentence ${vc.summaryBlocks(n: _blocks.length)}';
+    final sentence = [
+      vc.summaryPlays(parts: parts.isEmpty ? vc.nothingYet : parts.join(', '), order: order),
+      if (_hasHolidayEpisodes && _holiday.enabled) vc.holidayEpisodesSummary,
+      if (_blocks.isNotEmpty) vc.summaryBlocks(n: _blocks.length),
+    ];
+    return sentence.join(' ');
   }
 
   String _filtersSummary() => [
@@ -617,6 +679,186 @@ class _ChannelEditorScreenState extends State<ChannelEditorScreen> {
     return [...names, if (missing > 0) t.virtualChannels.serversOffline(n: missing)].join(', ');
   }
 
+  // --- Holiday episodes and seasons ----------------------------------------
+
+  List<Widget> _holidayRows(IconData add) {
+    final vc = t.virtualChannels;
+    final found = _holidayFound;
+    final count = found?.values.fold<int>(
+      0,
+      (sum, list) => sum + list.where((e) => !_holiday.excluded.contains(e.globalKey)).length,
+    );
+    return [
+      _Caption(vc.holidayEpisodesCaption),
+      SettingRow(
+        title: vc.aroundHolidays,
+        subtitle: vc.aroundHolidaysHint,
+        value: _holiday.enabled ? vc.mixIn : vc.off,
+        onSelect: () => _update(() => _holiday = _holiday.copyWith(enabled: !_holiday.enabled)),
+      ),
+      if (_holiday.enabled) ...[
+        SettingRow(
+          title: vc.restOfYear,
+          subtitle: vc.restOfYearHint,
+          value: _holiday.saveForHoliday ? vc.saved : vc.off,
+          onSelect: () => _update(() => _holiday = _holiday.copyWith(saveForHoliday: !_holiday.saveForHoliday)),
+        ),
+        SettingRow(
+          title: vc.reviewHolidayEpisodes,
+          value: count == null ? vc.previewCounting : vc.holidayEpisodesFound(n: count),
+          onSelect: _reviewHolidayEpisodes,
+        ),
+      ],
+    ];
+  }
+
+  Future<void> _reviewHolidayEpisodes() async {
+    final found = _holidayFound;
+    if (found == null) return;
+    final episodes = [for (final list in found.values) ...list];
+    if (episodes.isEmpty) return;
+    final keys = {for (final e in episodes) e.globalKey};
+    final chosen = await showChoiceDialog<String>(
+      context,
+      title: t.virtualChannels.reviewHolidayEpisodes,
+      options: [for (final e in episodes) (e.globalKey, programTitle(e))],
+      selected: {
+        for (final e in episodes)
+          if (!_holiday.excluded.contains(e.globalKey)) e.globalKey,
+      },
+      multiple: true,
+    );
+    if (chosen == null) return;
+    _update(() {
+      _holiday = _holiday.copyWith(
+        excluded: [
+          for (final key in _holiday.excluded)
+            if (!keys.contains(key)) key,
+          for (final key in keys)
+            if (!chosen.contains(key)) key,
+        ],
+      );
+    });
+  }
+
+  List<Widget> _seasonalRows(IconData add) {
+    final vc = t.virtualChannels;
+    final plan = _seasonal;
+    final items = _seasonItems;
+    String count(SeasonEntry e) => items == null ? '…' : '${items[e.id]?.length ?? 0}';
+    final plays = plan.movies && plan.episodes ? vc.playsBoth : (plan.movies ? vc.movies : vc.episodes);
+    return [
+      SettingRow(title: vc.plays, value: plays, onSelect: _choosePlays),
+      if (plan.episodes)
+        SettingRow(
+          title: vc.episodesFrom,
+          value: plan.shows.isEmpty ? vc.allYourShows : vc.showsCount(n: plan.shows.length),
+          onSelect: _chooseEpisodeShows,
+        ),
+      _YearBar(plan: plan),
+      _Caption(vc.seasonsCaption),
+      for (final entry in plan.entries)
+        if (!entry.holiday)
+          SettingRow(
+            title: entry.name,
+            subtitle: seasonDatesLabel(entry),
+            value: count(entry),
+            onSelect: () => _editSeason(entry),
+          ),
+      _Caption(vc.holidaysCaption),
+      for (final entry in plan.entries)
+        if (entry.holiday)
+          SettingRow(
+            title: entry.name,
+            subtitle: '${seasonDatesLabel(entry)} · ${entry.mixIn ? vc.mixesIn : vc.takesOver}',
+            value: count(entry),
+            onSelect: () => _editSeason(entry),
+          ),
+      SettingRow(title: vc.addHoliday, icon: add, onSelect: _addHoliday),
+      SettingRow(
+        title: vc.resetSeasons,
+        icon: Symbols.restart_alt_rounded,
+        onSelect: () => _update(() => _seasonal = _seasonal.copyWith(entries: suggestedSeasons())),
+      ),
+    ];
+  }
+
+  Future<void> _choosePlays() async {
+    final vc = t.virtualChannels;
+    final plan = _seasonal;
+    final chosen = await showChoiceDialog<int>(
+      context,
+      title: vc.plays,
+      options: [(0, vc.playsBoth), (1, vc.movies), (2, vc.episodes)],
+      selected: {plan.movies && plan.episodes ? 0 : (plan.movies ? 1 : 2)},
+    );
+    if (chosen == null || chosen.isEmpty) return;
+    final choice = chosen.first;
+    _update(() => _seasonal = _seasonal.copyWith(movies: choice != 2, episodes: choice != 1));
+  }
+
+  Future<void> _chooseEpisodeShows() async {
+    final vc = t.virtualChannels;
+    final chosen = await showChoiceDialog<bool>(
+      context,
+      title: vc.episodesFrom,
+      options: [(false, vc.allYourShows), (true, vc.showsYouPick)],
+      selected: {_seasonal.shows.isNotEmpty},
+    );
+    if (chosen == null || chosen.isEmpty || !mounted) return;
+    if (!chosen.first) {
+      _update(() => _seasonal = _seasonal.copyWith(shows: const []));
+      return;
+    }
+    final picked = await _pick();
+    if (picked == null || picked.isEmpty || !mounted) return;
+    _update(() {
+      _seasonal = _seasonal.copyWith(
+        shows: [
+          for (final show in picked)
+            if (show.serverId != null) ShowSource(serverId: show.serverId!, showId: show.id, title: show.displayTitle),
+        ],
+      );
+    });
+  }
+
+  Future<void> _editSeason(SeasonEntry entry) async {
+    final result = await Navigator.of(context).push<SeasonResult>(
+      MaterialPageRoute(builder: (_) => SeasonScreen(entry: entry, plan: _seasonal)),
+    );
+    if (result == null || !mounted) return;
+    final edited = result.entry;
+    _update(() {
+      _seasonal = _seasonal.copyWith(
+        entries: [
+          for (final e in _seasonal.entries)
+            if (e.id != entry.id) e else if (edited != null) edited,
+        ],
+      );
+    });
+  }
+
+  Future<void> _addHoliday() async {
+    final today = DateTime.now();
+    final end = today.add(const Duration(days: 7));
+    final entry = SeasonEntry(
+      id: const Uuid().v4(),
+      name: t.virtualChannels.newHoliday,
+      fromMonth: today.month,
+      fromDay: today.day,
+      toMonth: end.month,
+      toDay: end.day,
+      holiday: true,
+      mixIn: true,
+    );
+    final result = await Navigator.of(context).push<SeasonResult>(
+      MaterialPageRoute(builder: (_) => SeasonScreen(entry: entry, plan: _seasonal)),
+    );
+    final added = result?.entry;
+    if (added == null || !mounted) return;
+    _update(() => _seasonal = _seasonal.copyWith(entries: [..._seasonal.entries, added]));
+  }
+
   // --- Save, delete, leave ---------------------------------------------------
 
   /// Save the channel; false (with a message) when it is not ready yet.
@@ -628,7 +870,7 @@ class _ChannelEditorScreenState extends State<ChannelEditorScreen> {
     }
     final draft = _draft();
     // A channel of only time slots or marathons is off the air between them.
-    if (draft.lineup.isEmpty && draft.blocks.isEmpty) {
+    if (draft.lineup.isEmpty && draft.blocks.isEmpty && (draft.seasonal?.entries.isEmpty ?? true)) {
       showErrorSnackBar(context, _kind == ChannelKind.shows ? vc.nothingToPlayShows : vc.nothingToPlay);
       return false;
     }
@@ -849,6 +1091,7 @@ class _ChannelEditorScreenState extends State<ChannelEditorScreen> {
               icon: Symbols.tune_rounded,
               onSelect: () => _editShow(0),
             ),
+          ..._holidayRows(add),
         ];
       case ChannelKind.shows:
         return [
@@ -873,6 +1116,7 @@ class _ChannelEditorScreenState extends State<ChannelEditorScreen> {
           _Caption(vc.collectionsAndPlaylists),
           ...collections,
           addCollection,
+          ..._holidayRows(add),
         ];
       case ChannelKind.movieFilters:
         final servers = context.read<VirtualChannelsProvider>().servers();
@@ -913,7 +1157,9 @@ class _ChannelEditorScreenState extends State<ChannelEditorScreen> {
           SettingRow(title: vc.addMovies, icon: add, onSelect: _addMovies),
           addCollection,
         ];
-      case ChannelKind.pickedMovies || ChannelKind.seasonal:
+      case ChannelKind.seasonal:
+        return _seasonalRows(add);
+      case ChannelKind.pickedMovies:
         return [
           _Caption(vc.onlyListedPlays),
           ...collections,
@@ -922,6 +1168,64 @@ class _ChannelEditorScreenState extends State<ChannelEditorScreen> {
           addCollection,
         ];
     }
+  }
+}
+
+/// The year at a glance: twelve months tinted by the season covering each,
+/// with today's month marked.
+class _YearBar extends StatelessWidget {
+  const _YearBar({required this.plan});
+
+  final SeasonalPlan plan;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final seasons = [for (final e in plan.entries) if (!e.holiday) e];
+    final now = DateTime.now();
+    final locale = LocaleSettings.currentLocale.intlLocaleName;
+    final tints = [0.10, 0.22, 0.34, 0.46, 0.58];
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
+      child: Row(
+        children: [
+          for (var month = 1; month <= 12; month++)
+            Expanded(
+              child: Builder(
+                builder: (context) {
+                  final season = seasonOn(SeasonalPlan(entries: seasons), DateTime(now.year, month, 15));
+                  final index = season == null ? -1 : seasons.indexOf(season);
+                  final current = month == now.month;
+                  return Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 1),
+                    child: Column(
+                      children: [
+                        Container(
+                          height: 30,
+                          alignment: Alignment.center,
+                          color: index < 0
+                              ? Colors.transparent
+                              : theme.colorScheme.primary.withValues(alpha: tints[index % tints.length]),
+                          child: Text(
+                            DateFormat.MMM(locale).format(DateTime(2024, month)).characters.first.toUpperCase(),
+                            style: theme.textTheme.labelMedium,
+                          ),
+                        ),
+                        SizedBox(
+                          height: 14,
+                          child: current
+                              ? Icon(Symbols.arrow_drop_up_rounded, size: 18, color: theme.colorScheme.primary)
+                              : null,
+                        ),
+                      ],
+                    ),
+                  );
+                },
+              ),
+            ),
+        ],
+      ),
+    );
   }
 }
 
