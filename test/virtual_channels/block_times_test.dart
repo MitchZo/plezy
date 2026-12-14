@@ -1,8 +1,12 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:intl/date_symbol_data_local.dart';
 import 'package:plezy/virtual_channels/block_times.dart';
 import 'package:plezy/virtual_channels/virtual_channel.dart';
 
 void main() {
+  // The app loads date names at startup; day names here come from them.
+  setUpAll(() => initializeDateFormatting('en'));
+
   // 2026-12-14 is a Monday.
   final mondayNoon = DateTime(2026, 12, 14, 12);
 
