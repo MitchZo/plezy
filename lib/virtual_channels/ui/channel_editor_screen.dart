@@ -11,9 +11,11 @@ import '../../theme/mono_tokens.dart';
 import '../../utils/app_logger.dart';
 import '../../utils/dialogs.dart';
 import '../../utils/snackbar_helper.dart';
+import '../block_times.dart';
 import '../virtual_channel.dart';
 import '../virtual_channel_store.dart';
 import '../virtual_channels_provider.dart';
+import 'block_editor_screen.dart';
 import 'editor_widgets.dart';
 import 'show_details_screen.dart';
 import 'show_picker_screen.dart';
@@ -104,6 +106,9 @@ class _ChannelEditorScreenState extends State<ChannelEditorScreen> {
   PoolOrder _order = PoolOrder.shuffle;
   bool _countsTowardHistory = false;
 
+  /// Time slots and marathons, in the order they were added.
+  final List<ChannelBlock> _blocks = [];
+
   /// Sources this editor cannot show yet (e.g. show rules); kept on save.
   final List<PoolSource> _otherSources = [];
 
@@ -122,6 +127,7 @@ class _ChannelEditorScreenState extends State<ChannelEditorScreen> {
     _number = channel?.number ?? nextFreeChannelNumber(provider.channels);
     _countsTowardHistory = channel?.countsTowardHistory ?? false;
     if (channel != null) {
+      _blocks.addAll(channel.blocks);
       _order = channel.lineup.order;
       for (final source in channel.lineup.sources) {
         switch (source) {
@@ -242,6 +248,27 @@ class _ChannelEditorScreenState extends State<ChannelEditorScreen> {
     });
   }
 
+  /// Open the block at [index], or a new time slot or marathon when [index]
+  /// is null.
+  Future<void> _editBlock(int? index, {bool marathon = false}) async {
+    final result = await Navigator.of(context).push<BlockEditorResult>(
+      MaterialPageRoute(
+        builder: (_) => BlockEditorScreen(block: index == null ? null : _blocks[index], marathon: marathon),
+      ),
+    );
+    if (result == null || !mounted) return;
+    setState(() {
+      final block = result.block;
+      if (index == null) {
+        if (block != null) _blocks.add(block);
+      } else if (block == null) {
+        _blocks.removeAt(index);
+      } else {
+        _blocks[index] = block;
+      }
+    });
+  }
+
   /// Open the settings of the show at [index]: its seasons and episodes, or
   /// removing it.
   Future<void> _editShow(int index) async {
@@ -355,7 +382,7 @@ class _ChannelEditorScreenState extends State<ChannelEditorScreen> {
     final chosen = await showChoiceDialog<int>(
       context,
       title: 'Longest runtime',
-      options: [(0, 'Any'), for (final m in movieMaxMinutes) (m, _minutesLabel(m))],
+      options: [(0, 'Any'), for (final m in movieMaxMinutes) (m, durationLabel(m))],
       selected: {_maxMinutes ?? 0},
     );
     if (chosen != null && chosen.isNotEmpty) _update(() => _maxMinutes = chosen.first == 0 ? null : chosen.first);
@@ -403,8 +430,12 @@ class _ChannelEditorScreenState extends State<ChannelEditorScreen> {
       return;
     }
     final pool = _pool();
-    if (pool.isEmpty) {
-      showErrorSnackBar(context, _kind == _ContentKind.shows ? 'Add at least one show.' : 'Nothing to play yet.');
+    // A channel of only time slots or marathons is off the air between them.
+    if (pool.isEmpty && _blocks.isEmpty) {
+      showErrorSnackBar(
+        context,
+        _kind == _ContentKind.shows ? 'Add a show, a time slot or a marathon.' : 'Nothing to play yet.',
+      );
       return;
     }
     final provider = context.read<VirtualChannelsProvider>();
@@ -417,8 +448,15 @@ class _ChannelEditorScreenState extends State<ChannelEditorScreen> {
             name: _name,
             lineup: pool,
             countsTowardHistory: _countsTowardHistory,
+            blocks: List.of(_blocks),
           )
-        : existing.copyWith(number: _number, name: _name, lineup: pool, countsTowardHistory: _countsTowardHistory);
+        : existing.copyWith(
+            number: _number,
+            name: _name,
+            lineup: pool,
+            countsTowardHistory: _countsTowardHistory,
+            blocks: List.of(_blocks),
+          );
     await provider.save(channel);
     navigator.pop();
   }
@@ -450,7 +488,7 @@ class _ChannelEditorScreenState extends State<ChannelEditorScreen> {
   @override
   Widget build(BuildContext context) {
     final servers = context.read<VirtualChannelsProvider>().servers();
-    final blocks = widget.channel?.blocks ?? const [];
+    final is24Hour = MediaQuery.alwaysUse24HourFormatOf(context);
     return Scaffold(
       appBar: AppBar(title: Text(_isNew ? 'New channel' : 'Edit channel')),
       body: ListView(
@@ -505,7 +543,7 @@ class _ChannelEditorScreenState extends State<ChannelEditorScreen> {
             ),
             SettingRow(
               title: 'Longest runtime',
-              value: _maxMinutes == null ? 'Any' : _minutesLabel(_maxMinutes!),
+              value: _maxMinutes == null ? 'Any' : durationLabel(_maxMinutes!),
               onSelect: _chooseMaxMinutes,
             ),
             SettingRow(
@@ -534,7 +572,24 @@ class _ChannelEditorScreenState extends State<ChannelEditorScreen> {
             value: _countsTowardHistory ? 'On' : 'Off',
             onSelect: () => setState(() => _countsTowardHistory = !_countsTowardHistory),
           ),
-          if (blocks.isNotEmpty) SectionLabel('${blocks.length} scheduled block(s) kept as they are'),
+          const SectionLabel('Scheduled blocks · the lineup pauses while one airs'),
+          for (final (index, block) in _blocks.indexed)
+            SettingRow(
+              title: block.title,
+              value: recurrenceLabel(block.recurrence, is24Hour: is24Hour) +
+                  switch (block) {
+                    TimeSlotBlock(:final lengthMinutes) => ' · ${durationLabel(lengthMinutes)}',
+                    MarathonBlock() => ' · marathon',
+                  },
+              icon: block is MarathonBlock ? Symbols.movie_rounded : Symbols.schedule_rounded,
+              onSelect: () => _editBlock(index),
+            ),
+          SettingRow(title: 'Add a time slot', icon: Symbols.add_rounded, onSelect: () => _editBlock(null)),
+          SettingRow(
+            title: 'Add a marathon',
+            icon: Symbols.add_rounded,
+            onSelect: () => _editBlock(null, marathon: true),
+          ),
           if (_preview != null)
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
@@ -554,12 +609,6 @@ class _ChannelEditorScreenState extends State<ChannelEditorScreen> {
 }
 
 String _ratingLabel(double rating) => rating == rating.roundToDouble() ? '${rating.toInt()}' : '$rating';
-
-String _minutesLabel(int minutes) {
-  final h = minutes ~/ 60;
-  final m = minutes % 60;
-  return h == 0 ? '$m min' : (m == 0 ? '$h h' : '$h h $m min');
-}
 
 String _decadeLabel(int decade) => decade >= 2000 ? '${decade}s' : "'${(decade % 100).toString().padLeft(2, '0')}s";
 

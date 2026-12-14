@@ -77,6 +77,52 @@ class LineupResolver {
     return sliceRange(ordered, block.fromIndex, block.toIndex);
   }
 
+  /// Every collection (in movie and show libraries) and video playlist on the
+  /// connected servers, by title, for marathon pickers. A server that fails is
+  /// logged and skipped.
+  Future<List<({CollectionSource source, String server})>> allCollections() async {
+    final result = <({CollectionSource source, String server})>[];
+    for (final MapEntry(key: serverId, value: client) in _clients().entries) {
+      final server = client.serverName ?? serverId;
+      try {
+        final seen = <String>{};
+        for (final library in await client.fetchLibraries()) {
+          if (library.hidden || (library.kind != MediaKind.movie && library.kind != MediaKind.show)) continue;
+          final collections = await drainPages(
+            (start, size) => client.fetchCollectionsPage(library.id, start: start, size: size),
+            pageSize: pageSize,
+          );
+          for (final collection in collections) {
+            if (!seen.add(collection.id)) continue;
+            final title = collection.title?.trim();
+            result.add((
+              source: CollectionSource(
+                serverId: serverId,
+                itemId: collection.id,
+                title: title == null || title.isEmpty ? 'Collection' : title,
+              ),
+              server: server,
+            ));
+          }
+        }
+        final playlists = await drainPages(
+          (start, size) => client.fetchPlaylistsPage(start: start, size: size),
+          pageSize: pageSize,
+        );
+        for (final playlist in playlists) {
+          result.add((
+            source: CollectionSource(serverId: serverId, itemId: playlist.id, title: playlist.title, isPlaylist: true),
+            server: server,
+          ));
+        }
+      } catch (e, st) {
+        appLogger.w('Virtual channels: could not list collections on $serverId', error: e, stackTrace: st);
+      }
+    }
+    result.sort((a, b) => a.source.title.toLowerCase().compareTo(b.source.title.toLowerCase()));
+    return result;
+  }
+
   /// The playable items of a collection or playlist, in the server's order.
   Future<List<MediaItem>> resolveCollection(CollectionSource source) async {
     final client = _clients()[source.serverId];

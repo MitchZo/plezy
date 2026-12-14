@@ -89,6 +89,16 @@ class VirtualChannelsProvider extends ChangeNotifier {
   /// air: a local server's copy, otherwise the best picture.
   Future<MediaItem> preferredCopy(List<MediaItem> copies) => _resolver.preferredCopy(copies);
 
+  /// Every collection and video playlist on the connected servers, by title.
+  Future<List<({CollectionSource source, String server})>> allCollections() => _resolver.allCollections();
+
+  /// The movies a marathon from [source] would choose from, in [order]:
+  /// release date, or the collection's own order.
+  Future<List<MediaItem>> marathonMovies(CollectionSource source, MarathonOrder order) async {
+    final items = await _resolver.resolveCollection(source);
+    return order == MarathonOrder.releaseDate ? sortByRelease(items) : items;
+  }
+
   /// Every episode of [show], specials included, ignoring its episode filter.
   Future<List<MediaItem>> allEpisodes(ShowSource show) => _resolver.allEpisodes(show);
 
