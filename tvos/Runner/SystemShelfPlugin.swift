@@ -295,14 +295,29 @@ import TVServices
       }
     }
 
-    private static func query(_ account: String) -> [String: Any] {
-      [
+    private static func query(_ account: String, useAccessGroup: Bool) -> [String: Any] {
+      var attributes: [String: Any] = [
         kSecClass as String: kSecClassGenericPassword,
         kSecAttrService as String: service,
-        kSecAttrAccessGroup as String: SystemShelfPlugin.appGroupIdentifier,
         kSecAttrAccount as String: account,
         kSecAttrSynchronizable as String: kSecAttrSynchronizableAny,
       ]
+      if useAccessGroup {
+        attributes[kSecAttrAccessGroup as String] = SystemShelfPlugin.appGroupIdentifier
+      }
+      return attributes
+    }
+
+    /// Runs `operation` against the shared app-group access group, then
+    /// retries in the app's own default access group when this build is not
+    /// entitled to the shared one. A build re-signed under another team (e.g.
+    /// sideloaded with a personal Apple ID) gets `errSecMissingEntitlement` for
+    /// every call naming the original group, which would otherwise make each
+    /// identity mutation fail its durability check. This item is only read by
+    /// the app itself, so the default group is a safe home for it.
+    private static func withAccessGroupFallback(_ operation: (_ useAccessGroup: Bool) -> OSStatus) -> OSStatus {
+      let status = operation(true)
+      return status == errSecMissingEntitlement ? operation(false) : status
     }
 
     private static func failure(_ status: OSStatus) -> FlutterError {
@@ -310,11 +325,14 @@ import TVServices
     }
 
     private static func read(_ account: String) -> Any? {
-      var request = query(account)
-      request[kSecReturnData as String] = true
-      request[kSecMatchLimit as String] = kSecMatchLimitOne
       var item: CFTypeRef?
-      let status = SecItemCopyMatching(request as CFDictionary, &item)
+      let status = withAccessGroupFallback { useAccessGroup in
+        var request = query(account, useAccessGroup: useAccessGroup)
+        request[kSecReturnData as String] = true
+        request[kSecMatchLimit as String] = kSecMatchLimitOne
+        item = nil
+        return SecItemCopyMatching(request as CFDictionary, &item)
+      }
       if status == errSecItemNotFound { return nil }
       guard status == errSecSuccess, let data = item as? Data, let value = String(data: data, encoding: .utf8) else {
         return failure(status)
@@ -324,19 +342,27 @@ import TVServices
 
     private static func write(_ account: String, _ value: String) -> Any? {
       let data = Data(value.utf8)
-      var status = SecItemUpdate(query(account) as CFDictionary, [kSecValueData as String: data] as CFDictionary)
-      if status == errSecItemNotFound {
-        var attributes = query(account)
-        attributes[kSecAttrSynchronizable as String] = kCFBooleanTrue
-        attributes[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlock
-        attributes[kSecValueData as String] = data
-        status = SecItemAdd(attributes as CFDictionary, nil)
+      let status = withAccessGroupFallback { useAccessGroup in
+        var result = SecItemUpdate(
+          query(account, useAccessGroup: useAccessGroup) as CFDictionary,
+          [kSecValueData as String: data] as CFDictionary
+        )
+        if result == errSecItemNotFound {
+          var attributes = query(account, useAccessGroup: useAccessGroup)
+          attributes[kSecAttrSynchronizable as String] = kCFBooleanTrue
+          attributes[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlock
+          attributes[kSecValueData as String] = data
+          result = SecItemAdd(attributes as CFDictionary, nil)
+        }
+        return result
       }
       return status == errSecSuccess ? nil : failure(status)
     }
 
     private static func delete(_ account: String) -> Any? {
-      let status = SecItemDelete(query(account) as CFDictionary)
+      let status = withAccessGroupFallback { useAccessGroup in
+        SecItemDelete(query(account, useAccessGroup: useAccessGroup) as CFDictionary)
+      }
       return status == errSecSuccess || status == errSecItemNotFound ? nil : failure(status)
     }
   }
