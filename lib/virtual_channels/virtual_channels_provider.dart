@@ -244,7 +244,7 @@ class VirtualChannelsProvider extends ChangeNotifier {
         if (run != null && generation == _readyGeneration) _ready[channel.id] = (run: run, at: _now());
         return run;
       } finally {
-        if (identical(_working[channel.id], future)) _working.remove(channel.id);
+        _working.removeWhere((id, working) => id == channel.id && identical(working, future));
       }
     }();
     _working[channel.id] = future;
