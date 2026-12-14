@@ -28,8 +28,8 @@ class ChannelRun {
     required this.channel,
     required this.playout,
     required this.run,
-    required Map<String, MediaItem> items,
-  }) : _items = items;
+    required this._items,
+  });
 
   final VirtualChannel channel;
   final ChannelPlayout playout;
@@ -56,15 +56,13 @@ class ChannelRun {
 /// restarts and never repeat an item early.
 class VirtualChannelService {
   VirtualChannelService({
-    required LineupResolver resolver,
-    required VirtualChannelStore store,
+    required this._resolver,
+    required this._store,
     this.lineupTtl = const Duration(hours: 6),
     this.horizon = const Duration(hours: 24),
     this.utc = false,
-    DateTime Function() now = DateTime.now,
-  }) : _resolver = resolver,
-       _store = store,
-       _now = now;
+    this._now = DateTime.now,
+  });
 
   final LineupResolver _resolver;
   final VirtualChannelStore _store;
@@ -165,7 +163,8 @@ class VirtualChannelService {
       _cache[key] = result;
       return result.items;
     } finally {
-      _inFlight.remove(key);
+      // Already awaited above; removing it only ends the de-duplication.
+      _inFlight.remove(key)?.ignore();
     }
   }
 }

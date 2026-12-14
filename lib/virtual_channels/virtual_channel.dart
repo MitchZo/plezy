@@ -366,7 +366,7 @@ class ContentPool {
       sources: [
         if (raw is List)
           for (final s in raw)
-            if (PoolSource.fromJson(_map(s)) case final source?) source,
+            ?PoolSource.fromJson(_map(s)),
       ],
       order: PoolOrder.fromId(json['order'] as String?),
     );
@@ -590,7 +590,7 @@ class VirtualChannel {
       blocks: [
         if (rawBlocks is List)
           for (final b in rawBlocks)
-            if (ChannelBlock.fromJson(_map(b)) case final block?) block,
+            ?ChannelBlock.fromJson(_map(b)),
       ],
     );
   }
@@ -629,7 +629,7 @@ int? _int(Object? v) => v is int ? v : (v is num ? v.toInt() : null);
 List<int> _intList(Object? v) => [
   if (v is List)
     for (final e in v)
-      if (_int(e) case final i?) i,
+      ?_int(e),
 ];
 
 List<String> _stringList(Object? v) => v is List ? v.whereType<String>().toList() : const [];

@@ -23,11 +23,7 @@ ScheduleEntry scheduleEntryFor(MediaItem item) =>
 
 /// Resolves pools and marathons against whichever servers are online.
 class LineupResolver {
-  LineupResolver({
-    required Map<String, MediaServerClient> Function() clients,
-    this.pageSize = 200,
-    this.maxShowsPerRule = 300,
-  }) : _clients = clients;
+  LineupResolver({required this._clients, this.pageSize = 200, this.maxShowsPerRule = 300});
 
   final Map<String, MediaServerClient> Function() _clients;
 
