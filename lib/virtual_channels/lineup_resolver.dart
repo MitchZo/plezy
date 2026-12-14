@@ -37,20 +37,37 @@ class LineupResolver {
   /// Every playable item of [pool], ordered for its [ContentPool.order].
   ///
   /// Each source yields one or more groups: a show's episodes in season and
-  /// episode order, a rule's movies by title, a collection in server order.
+  /// episode order, a rule's movies by title, a picked movie, a collection in
+  /// server order. Sources are resolved a few at a time, keeping their order.
   /// [PoolOrder.alternateShows] interleaves the groups; the other orders
-  /// concatenate them (a shuffled pool is reordered by the playout).
+  /// concatenate them (a shuffled pool is reordered by the playout). A movie
+  /// that both a rule and a pick bring in airs once.
   Future<List<MediaItem>> resolvePool(ContentPool pool) async {
-    final groups = <List<MediaItem>>[];
-    for (final source in pool.sources) {
-      groups.addAll(await _groupsFor(source));
-    }
+    final groups = <List<MediaItem>>[
+      for (final sourceGroups in await _mapInBatches(pool.sources, _groupsFor)) ...sourceGroups,
+    ];
     final ordered = pool.order == PoolOrder.alternateShows ? interleave(groups) : [for (final g in groups) ...g];
     final seen = <String>{};
     return [
       for (final item in ordered)
-        if (isSchedulable(item) && seen.add(item.globalKey)) item,
+        if (isSchedulable(item) &&
+            seen.add(item.kind == MediaKind.movie ? 'movie|${_copyKey(item)}' : item.globalKey))
+          item,
     ];
+  }
+
+  /// One picked movie, from the server it was picked on; nothing when that
+  /// server is offline or no longer has it.
+  Future<List<MediaItem>> resolveMovie(MovieSource source) async {
+    final client = _clients()[source.serverId];
+    if (client == null) return const [];
+    try {
+      final item = await client.fetchItem(source.movieId);
+      return item == null || !isSchedulable(item) ? const [] : [item];
+    } catch (e, st) {
+      appLogger.w('Virtual channels: could not load ${source.title}', error: e, stackTrace: st);
+      return const [];
+    }
   }
 
   /// The movies of a marathon, ordered and cut to its range.
@@ -78,6 +95,18 @@ class LineupResolver {
     }
   }
 
+  /// Every playable episode of one show, specials included, in season and
+  /// episode order, ignoring its episode filter: what a show's settings
+  /// screen lists. Throws when the server cannot be reached.
+  Future<List<MediaItem>> allEpisodes(ShowSource source) async {
+    final client = _clients()[source.serverId];
+    if (client == null) throw StateError('The server with ${source.title} is offline');
+    return episodesInOrder(
+      await client.fetchPlayableDescendants(source.showId),
+      const EpisodeFilter(includeSpecials: true),
+    );
+  }
+
   /// The allowed episodes of one show, in season and episode order.
   Future<List<MediaItem>> resolveShow(ShowSource source) async {
     final client = _clients()[source.serverId];
@@ -98,18 +127,47 @@ class LineupResolver {
   ///
   /// A movie on several servers airs from one copy: a local server's first,
   /// otherwise the best picture.
-  Future<List<MediaItem>> resolveMovies(MovieRule rule) async {
+  Future<List<MediaItem>> resolveMovies(MovieRule rule, {bool mergeServers = true}) async {
     final copies = _CopyPicker();
+    final all = <MediaItem>[];
     await _forEachLibrary(rule.serverIds, MediaKind.movie, (client, library) async {
       final filters = await _serverFilters(client, library, MediaKind.movie, genres: rule.genres);
       if (filters == null) return;
       if (rule.unwatchedOnly) filters.add(const LibraryFilter(field: MediaFilterField.unwatched, values: ['1']));
       final local = isLocalServer(client);
       for (final item in await _drainLibrary(client, library, MediaKind.movie, filters)) {
-        if (isSchedulable(item) && rule.matches(item)) copies.offer(item, local: local);
+        if (!isSchedulable(item) || !rule.matches(item)) continue;
+        if (mergeServers) {
+          copies.offer(item, local: local);
+        } else {
+          all.add(item);
+        }
       }
     });
-    return copies.result..sort((a, b) => _sortTitle(a).compareTo(_sortTitle(b)));
+    return (mergeServers ? copies.result : all)..sort((a, b) => _sortTitle(a).compareTo(_sortTitle(b)));
+  }
+
+  /// Every movie on the connected servers, by title, for movie pickers. A
+  /// movie on several servers is listed once per server; [sameTitleKey] groups
+  /// the copies and [preferredMovieCopy] chooses between them.
+  Future<List<MediaItem>> allMovies() => resolveMovies(const MovieRule(), mergeServers: false);
+
+  /// Which of [copies] of one movie to air: a local server's copy first, then
+  /// the best picture; the first copy on a tie.
+  MediaItem preferredMovieCopy(List<MediaItem> copies) {
+    final clients = _clients();
+    bool local(MediaItem item) {
+      final client = clients[item.serverId];
+      return client != null && isLocalServer(client);
+    }
+
+    var best = copies.first;
+    for (final candidate in copies.skip(1)) {
+      if (isPreferredCopy(candidate, candidateLocal: local(candidate), current: best, currentLocal: local(best))) {
+        best = candidate;
+      }
+    }
+    return best;
   }
 
   /// Every show on the connected servers, by title, for show pickers. A show
@@ -172,6 +230,8 @@ class LineupResolver {
     switch (source) {
       case MovieRuleSource(:final rule):
         return [await resolveMovies(rule)];
+      case final MovieSource movie:
+        return [await resolveMovie(movie)];
       case final ShowSource show:
         return [await resolveShow(show)];
       case ShowRuleSource(:final rule, :final episodes):
@@ -189,6 +249,16 @@ class LineupResolver {
       case CollectionPoolSource(:final collection):
         return [await resolveCollection(collection)];
     }
+  }
+
+  /// [convert] applied to each of [items], [batchSize] at a time, results in
+  /// order.
+  static Future<List<R>> _mapInBatches<T, R>(List<T> items, Future<R> Function(T) convert, {int batchSize = 6}) async {
+    final results = <R>[];
+    for (var i = 0; i < items.length; i += batchSize) {
+      results.addAll(await Future.wait(items.skip(i).take(batchSize).map(convert)));
+    }
+    return results;
   }
 
   Future<void> _forEachLibrary(
@@ -342,13 +412,17 @@ String sameTitleKey(MediaItem item) {
   return '$title|${item.year ?? ''}';
 }
 
+/// [sameTitleKey], or the item's own key when it has no title to match on.
+String _copyKey(MediaItem item) =>
+    (item.title?.trim().isNotEmpty ?? false) ? sameTitleKey(item) : 'item|${item.globalKey}';
+
 /// Keeps one copy of each title: a local server's first, then the better
 /// picture; otherwise the first one offered.
 class _CopyPicker {
   final _best = <String, ({MediaItem item, bool local})>{};
 
   void offer(MediaItem item, {required bool local}) {
-    final key = sameTitleKey(item);
+    final key = _copyKey(item);
     final current = _best[key];
     if (current == null ||
         isPreferredCopy(item, candidateLocal: local, current: current.item, currentLocal: current.local)) {

@@ -183,6 +183,18 @@ class EpisodeFilter {
   /// Whether season 0 ("Specials") may air.
   final bool includeSpecials;
 
+  /// Whether every episode may air.
+  bool get isEmpty =>
+      seasonFrom == null &&
+      seasonTo == null &&
+      excludedSeasons.isEmpty &&
+      excludedEpisodeIds.isEmpty &&
+      !includeSpecials;
+
+  /// Whether [season] is inside the season range (specials are always).
+  bool inRange(int season) =>
+      season == 0 || ((seasonFrom == null || season >= seasonFrom!) && (seasonTo == null || season <= seasonTo!));
+
   bool allows(MediaItem episode) {
     final season = episode.parentIndex;
     if (season == 0 && !includeSpecials) return false;
@@ -253,6 +265,11 @@ sealed class PoolSource {
 
   static PoolSource? fromJson(Map<String, Object?> json) => switch (json['type']) {
     'movies' => MovieRuleSource(MovieRule.fromJson(_map(json['rule']))),
+    'movie' => MovieSource(
+      serverId: json['serverId'] as String? ?? '',
+      movieId: json['movieId'] as String? ?? '',
+      title: json['title'] as String? ?? '',
+    ),
     'show' => ShowSource(
       serverId: json['serverId'] as String? ?? '',
       showId: json['showId'] as String? ?? '',
@@ -266,6 +283,18 @@ sealed class PoolSource {
     'collection' => CollectionPoolSource(CollectionSource.fromJson(_map(json['collection']))),
     _ => null,
   };
+}
+
+/// One movie, picked by hand.
+class MovieSource extends PoolSource {
+  const MovieSource({required this.serverId, required this.movieId, required this.title});
+
+  final String serverId;
+  final String movieId;
+  final String title;
+
+  @override
+  Map<String, Object?> toJson() => {'type': 'movie', 'serverId': serverId, 'movieId': movieId, 'title': title};
 }
 
 /// Movies matching a [MovieRule].
@@ -291,6 +320,10 @@ class ShowSource extends PoolSource {
   final String showId;
   final String title;
   final EpisodeFilter episodes;
+
+  /// This show with [episodes] in place of its episode filter.
+  ShowSource withEpisodes(EpisodeFilter episodes) =>
+      ShowSource(serverId: serverId, showId: showId, title: title, episodes: episodes);
 
   @override
   Map<String, Object?> toJson() => {

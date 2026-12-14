@@ -6,7 +6,6 @@ import 'package:material_symbols_icons/symbols.dart';
 import 'package:provider/provider.dart';
 import 'package:uuid/uuid.dart';
 
-import '../../focus/focusable_wrapper.dart';
 import '../../media/media_item.dart';
 import '../../theme/mono_tokens.dart';
 import '../../utils/app_logger.dart';
@@ -15,6 +14,8 @@ import '../../utils/snackbar_helper.dart';
 import '../virtual_channel.dart';
 import '../virtual_channel_store.dart';
 import '../virtual_channels_provider.dart';
+import 'editor_widgets.dart';
+import 'show_details_screen.dart';
 import 'show_picker_screen.dart';
 
 /// Genres offered for movie channels. Plex, Jellyfin and Emby use these names.
@@ -42,6 +43,15 @@ const movieGenres = [
 /// First years of the decades offered for movie channels.
 const movieDecades = [1940, 1950, 1960, 1970, 1980, 1990, 2000, 2010, 2020];
 
+/// Minimum ratings offered for movie channels, on the servers' 0–10 scale.
+const movieMinRatings = [5.0, 6.0, 6.5, 7.0, 7.5, 8.0];
+
+/// Longest runtimes offered for movie channels, in minutes.
+const movieMaxMinutes = [90, 105, 120, 150, 180];
+
+/// Content ratings offered to leave out of movie channels.
+const movieContentRatings = ['G', 'PG', 'PG-13', 'R', 'NC-17', 'NR', 'Unrated'];
+
 enum _ContentKind { shows, movies }
 
 /// Creates or edits a virtual channel: what it plays, in what order, and
@@ -62,11 +72,35 @@ class _ChannelEditorScreenState extends State<ChannelEditorScreen> {
   late int _number;
   _ContentKind _kind = _ContentKind.shows;
   final List<ShowSource> _shows = [];
+
+  /// Movies picked by hand for a movie channel.
+  final List<MovieSource> _movies = [];
   final Set<String> _genres = {};
-  int? _decade;
+
+  /// Release-year bounds; a decade when [_yearFrom] is a multiple of ten and
+  /// [_yearTo] nine years on.
+  int? _yearFrom;
+  int? _yearTo;
+  double? _minRating;
+  int? _maxMinutes;
+  bool _unwatchedOnly = false;
+  final Set<String> _excludedRatings = {};
 
   /// Servers a movie channel draws from; empty for every server.
   final Set<String> _serverIds = {};
+
+  /// Whether the channel being edited already plays movies by genre/decade.
+  bool _hasMovieRule = false;
+
+  /// Whether a filter that chooses movies is set: genre, years or minimum
+  /// rating. The others (runtime, unwatched, left-out ratings, servers) only
+  /// narrow what those choose.
+  bool get _hasMovieFilters => _genres.isNotEmpty || _yearFrom != null || _yearTo != null || _minRating != null;
+
+  /// Whether a movie channel also plays the movies its filters match. Without
+  /// a choosing filter, a channel of picked movies plays just those; with no
+  /// picks either, every movie (narrowed by the other filters).
+  bool get _playsMatchingMovies => _hasMovieFilters || _movies.isEmpty;
   PoolOrder _order = PoolOrder.shuffle;
   bool _countsTowardHistory = false;
 
@@ -93,10 +127,19 @@ class _ChannelEditorScreenState extends State<ChannelEditorScreen> {
         switch (source) {
           case final ShowSource show:
             _shows.add(show);
-          case MovieRuleSource(:final rule) when _shows.isEmpty:
+          case final MovieSource movie:
             _kind = _ContentKind.movies;
+            _movies.add(movie);
+          case MovieRuleSource(:final rule) when _shows.isEmpty && !_hasMovieRule:
+            _kind = _ContentKind.movies;
+            _hasMovieRule = true;
             _genres.addAll(rule.genres);
-            _decade = rule.yearFrom;
+            _yearFrom = rule.yearFrom;
+            _yearTo = rule.yearTo;
+            _minRating = rule.minRating;
+            _maxMinutes = rule.maxDurationMinutes;
+            _unwatchedOnly = rule.unwatchedOnly;
+            _excludedRatings.addAll(rule.excludedContentRatings);
             _serverIds.addAll(rule.serverIds);
           default:
             _otherSources.add(source);
@@ -115,12 +158,17 @@ class _ChannelEditorScreenState extends State<ChannelEditorScreen> {
   ContentPool _pool() {
     final sources = <PoolSource>[
       if (_kind == _ContentKind.shows) ..._shows,
-      if (_kind == _ContentKind.movies)
+      if (_kind == _ContentKind.movies) ..._movies,
+      if (_kind == _ContentKind.movies && _playsMatchingMovies)
         MovieRuleSource(
           MovieRule(
             genres: _genres.toList(),
-            yearFrom: _decade,
-            yearTo: _decade == null ? null : _decade! + 9,
+            yearFrom: _yearFrom,
+            yearTo: _yearTo,
+            minRating: _minRating,
+            maxDurationMinutes: _maxMinutes,
+            unwatchedOnly: _unwatchedOnly,
+            excludedContentRatings: _excludedRatings.toList(),
             serverIds: _serverIds.toList(),
           ),
         ),
@@ -180,14 +228,50 @@ class _ChannelEditorScreenState extends State<ChannelEditorScreen> {
     if (number != null) setState(() => _number = number);
   }
 
-  Future<void> _addShow() async {
-    final show = await Navigator.of(
+  Future<void> _addShows() async {
+    final picked = await Navigator.of(
       context,
-    ).push<MediaItem>(MaterialPageRoute(builder: (_) => const ShowPickerScreen()));
-    final serverId = show?.serverId;
-    if (show == null || serverId == null) return;
-    if (_shows.any((s) => s.serverId == serverId && s.showId == show.id)) return;
-    _update(() => _shows.add(ShowSource(serverId: serverId, showId: show.id, title: show.displayTitle)));
+    ).push<List<MediaItem>>(MaterialPageRoute(builder: (_) => const ShowPickerScreen()));
+    if (picked == null) return;
+    _update(() {
+      for (final show in picked) {
+        final serverId = show.serverId;
+        if (serverId == null || _shows.any((s) => s.serverId == serverId && s.showId == show.id)) continue;
+        _shows.add(ShowSource(serverId: serverId, showId: show.id, title: show.displayTitle));
+      }
+    });
+  }
+
+  /// Open the settings of the show at [index]: its seasons and episodes, or
+  /// removing it.
+  Future<void> _editShow(int index) async {
+    final result = await Navigator.of(
+      context,
+    ).push<ShowDetailsResult>(MaterialPageRoute(builder: (_) => ShowDetailsScreen(show: _shows[index])));
+    if (result == null || !mounted) return;
+    _update(() {
+      final show = result.show;
+      if (show == null) {
+        _shows.removeAt(index);
+      } else {
+        _shows[index] = show;
+      }
+    });
+  }
+
+  Future<void> _addMovies() async {
+    final picked = await Navigator.of(
+      context,
+    ).push<List<MediaItem>>(MaterialPageRoute(builder: (_) => const ShowPickerScreen(movies: true)));
+    if (picked == null) return;
+    _update(() {
+      for (final movie in picked) {
+        final serverId = movie.serverId;
+        if (serverId == null || _movies.any((m) => m.serverId == serverId && m.movieId == movie.id)) continue;
+        final year = movie.year == null ? '' : ' (${movie.year})';
+        _movies.add(MovieSource(serverId: serverId, movieId: movie.id, title: '${movie.displayTitle}$year'));
+      }
+    });
   }
 
   Future<void> _chooseServers(List<({String id, String name})> servers) async {
@@ -224,14 +308,79 @@ class _ChannelEditorScreenState extends State<ChannelEditorScreen> {
     }
   }
 
+  /// The decade [_yearFrom] to [_yearTo] spans, if they are exactly one.
+  int? get _decade =>
+      _yearFrom != null && _yearFrom! % 10 == 0 && _yearTo == _yearFrom! + 9 ? _yearFrom : null;
+
+  String get _yearsLabel {
+    if (_yearFrom == null && _yearTo == null) return 'Any';
+    final decade = _decade;
+    if (decade != null) return _decadeLabel(decade);
+    if (_yearTo == null) return '$_yearFrom and later';
+    if (_yearFrom == null) return 'Up to $_yearTo';
+    return '$_yearFrom–$_yearTo';
+  }
+
   Future<void> _chooseDecade() async {
+    final custom = _decade == null && (_yearFrom != null || _yearTo != null);
     final chosen = await showChoiceDialog<int>(
       context,
       title: 'Decade',
-      options: [(0, 'Any'), for (final d in movieDecades) (d, _decadeLabel(d))],
-      selected: {_decade ?? 0},
+      options: [
+        (0, 'Any'),
+        if (custom) (-1, _yearsLabel),
+        for (final d in movieDecades) (d, _decadeLabel(d)),
+      ],
+      selected: {_decade ?? (custom ? -1 : 0)},
     );
-    if (chosen != null && chosen.isNotEmpty) _update(() => _decade = chosen.first == 0 ? null : chosen.first);
+    if (chosen == null || chosen.isEmpty || chosen.first == -1) return;
+    final decade = chosen.first;
+    _update(() {
+      _yearFrom = decade == 0 ? null : decade;
+      _yearTo = decade == 0 ? null : decade + 9;
+    });
+  }
+
+  Future<void> _chooseMinRating() async {
+    final chosen = await showChoiceDialog<double>(
+      context,
+      title: 'Minimum rating',
+      options: [(0, 'Any'), for (final r in movieMinRatings) (r, '${_ratingLabel(r)} or higher')],
+      selected: {_minRating ?? 0},
+    );
+    if (chosen != null && chosen.isNotEmpty) _update(() => _minRating = chosen.first == 0 ? null : chosen.first);
+  }
+
+  Future<void> _chooseMaxMinutes() async {
+    final chosen = await showChoiceDialog<int>(
+      context,
+      title: 'Longest runtime',
+      options: [(0, 'Any'), for (final m in movieMaxMinutes) (m, _minutesLabel(m))],
+      selected: {_maxMinutes ?? 0},
+    );
+    if (chosen != null && chosen.isNotEmpty) _update(() => _maxMinutes = chosen.first == 0 ? null : chosen.first);
+  }
+
+  Future<void> _chooseExcludedRatings() async {
+    final known = {for (final r in movieContentRatings) r.toLowerCase()};
+    final chosen = await showChoiceDialog<String>(
+      context,
+      title: 'Leave out ratings',
+      options: [
+        for (final r in movieContentRatings) (r, r),
+        for (final r in _excludedRatings)
+          if (!known.contains(r.toLowerCase())) (r, r),
+      ],
+      selected: _excludedRatings,
+      multiple: true,
+    );
+    if (chosen != null) {
+      _update(() {
+        _excludedRatings
+          ..clear()
+          ..addAll(chosen);
+      });
+    }
   }
 
   Future<void> _chooseOrder() async {
@@ -307,9 +456,9 @@ class _ChannelEditorScreenState extends State<ChannelEditorScreen> {
       body: ListView(
         padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
         children: [
-          _SettingRow(title: 'Name', value: _name.isEmpty ? 'Not set' : _name, onSelect: _editName, autofocus: true),
-          _SettingRow(title: 'Channel number', value: '$_number', onSelect: _editNumber),
-          _SettingRow(
+          SettingRow(title: 'Name', value: _name.isEmpty ? 'Not set' : _name, onSelect: _editName, autofocus: true),
+          SettingRow(title: 'Channel number', value: '$_number', onSelect: _editNumber),
+          SettingRow(
             title: 'Plays',
             value: _kind == _ContentKind.shows ? 'TV shows' : 'Movies',
             onSelect: () => _update(
@@ -317,43 +466,75 @@ class _ChannelEditorScreenState extends State<ChannelEditorScreen> {
             ),
           ),
           if (_kind == _ContentKind.shows) ...[
-            const _SectionLabel('Shows'),
-            for (final show in _shows)
-              _SettingRow(
+            const SectionLabel('Shows'),
+            for (final (index, show) in _shows.indexed)
+              SettingRow(
                 title: show.title,
+                value: episodeFilterSummary(show.episodes),
+                icon: Symbols.tune_rounded,
+                onSelect: () => _editShow(index),
+              ),
+            SettingRow(title: 'Add shows', icon: Symbols.add_rounded, onSelect: _addShows),
+          ] else ...[
+            const SectionLabel('Picked movies'),
+            for (final movie in _movies)
+              SettingRow(
+                title: movie.title,
                 value: 'Remove',
                 icon: Symbols.close_rounded,
-                onSelect: () => _update(() => _shows.remove(show)),
+                onSelect: () => _update(() => _movies.remove(movie)),
               ),
-            _SettingRow(title: 'Add a show', icon: Symbols.add_rounded, onSelect: _addShow),
-          ] else ...[
-            _SettingRow(
+            SettingRow(title: 'Add movies', icon: Symbols.add_rounded, onSelect: _addMovies),
+            SectionLabel(
+              _movies.isEmpty
+                  ? 'Movies matching'
+                  : _hasMovieFilters
+                  ? 'Also plays movies matching'
+                  : 'Set a genre, decade or rating to also play movies matching it',
+            ),
+            SettingRow(
               title: 'Genres',
               value: _genres.isEmpty ? 'Any' : (_genres.toList()..sort()).join(', '),
               onSelect: _chooseGenres,
             ),
-            _SettingRow(
-              title: 'Decade',
-              value: _decade == null ? 'Any' : _decadeLabel(_decade!),
-              onSelect: _chooseDecade,
+            SettingRow(title: 'Decade', value: _yearsLabel, onSelect: _chooseDecade),
+            SettingRow(
+              title: 'Minimum rating',
+              value: _minRating == null ? 'Any' : '${_ratingLabel(_minRating!)}+',
+              onSelect: _chooseMinRating,
+            ),
+            SettingRow(
+              title: 'Longest runtime',
+              value: _maxMinutes == null ? 'Any' : _minutesLabel(_maxMinutes!),
+              onSelect: _chooseMaxMinutes,
+            ),
+            SettingRow(
+              title: 'Leave out ratings',
+              value: _excludedRatings.isEmpty ? 'None' : (_excludedRatings.toList()..sort()).join(', '),
+              onSelect: _chooseExcludedRatings,
+            ),
+            SettingRow(
+              title: 'Only unwatched',
+              value: _unwatchedOnly ? 'On' : 'Off',
+              onSelect: () => _update(() => _unwatchedOnly = !_unwatchedOnly),
             ),
             if (servers.length > 1 || _serverIds.isNotEmpty)
-              _SettingRow(
+              SettingRow(
                 title: 'Servers',
                 value: _serversLabel(servers),
                 onSelect: () => _chooseServers(servers),
               ),
           ],
           if (_otherSources.isNotEmpty)
-            _SectionLabel('Also plays ${_otherSources.length} rule-based source(s) not editable here yet'),
-          const _SectionLabel('Playback'),
-          _SettingRow(title: 'Order', value: _orderLabel(_order), onSelect: _chooseOrder),
-          _SettingRow(
+            SectionLabel('Also plays ${_otherSources.length} rule-based source(s) not editable here yet'),
+          const SectionLabel('Playback'),
+          SettingRow(title: 'Order', value: _orderLabel(_order), onSelect: _chooseOrder),
+          SettingRow(
             title: 'Count toward watch history',
             value: _countsTowardHistory ? 'On' : 'Off',
             onSelect: () => setState(() => _countsTowardHistory = !_countsTowardHistory),
           ),
-          if (blocks.isNotEmpty) _SectionLabel('${blocks.length} scheduled block(s) kept as they are'),
+          if (blocks.isNotEmpty) SectionLabel('${blocks.length} scheduled block(s) kept as they are'),
           if (_preview != null)
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
@@ -363,13 +544,21 @@ class _ChannelEditorScreenState extends State<ChannelEditorScreen> {
               ),
             ),
           const SizedBox(height: 8),
-          _SettingRow(title: 'Save channel', icon: Symbols.check_rounded, onSelect: _save, emphasized: true),
+          SettingRow(title: 'Save channel', icon: Symbols.check_rounded, onSelect: _save, emphasized: true),
           if (!_isNew)
-            _SettingRow(title: 'Delete channel', icon: Symbols.delete_rounded, onSelect: _delete, destructive: true),
+            SettingRow(title: 'Delete channel', icon: Symbols.delete_rounded, onSelect: _delete, destructive: true),
         ],
       ),
     );
   }
+}
+
+String _ratingLabel(double rating) => rating == rating.roundToDouble() ? '${rating.toInt()}' : '$rating';
+
+String _minutesLabel(int minutes) {
+  final h = minutes ~/ 60;
+  final m = minutes % 60;
+  return h == 0 ? '$m min' : (m == 0 ? '$h h' : '$h h $m min');
 }
 
 String _decadeLabel(int decade) => decade >= 2000 ? '${decade}s' : "'${(decade % 100).toString().padLeft(2, '0')}s";
@@ -379,151 +568,3 @@ String _orderLabel(PoolOrder order) => switch (order) {
   PoolOrder.inOrder => 'In order',
   PoolOrder.alternateShows => 'Shows take turns',
 };
-
-class _SectionLabel extends StatelessWidget {
-  const _SectionLabel(this.text);
-
-  final String text;
-
-  @override
-  Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.fromLTRB(16, 20, 16, 6),
-    child: Text(text, style: Theme.of(context).textTheme.labelLarge?.copyWith(color: tokens(context).textMuted)),
-  );
-}
-
-/// One focusable editor row: a title, an optional current value, and an
-/// action on select.
-class _SettingRow extends StatelessWidget {
-  const _SettingRow({
-    required this.title,
-    required this.onSelect,
-    this.value,
-    this.icon,
-    this.autofocus = false,
-    this.emphasized = false,
-    this.destructive = false,
-  });
-
-  final String title;
-  final String? value;
-  final IconData? icon;
-  final VoidCallback onSelect;
-  final bool autofocus;
-  final bool emphasized;
-  final bool destructive;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final color = destructive ? theme.colorScheme.error : null;
-    return FocusableWrapper(
-      autofocus: autofocus,
-      autoScroll: true,
-      useBackgroundFocus: true,
-      disableScale: true,
-      onSelect: onSelect,
-      semanticLabel: value == null ? title : '$title, $value',
-      child: InkWell(
-        canRequestFocus: false,
-        onTap: onSelect,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-          child: Row(
-            children: [
-              if (icon != null) ...[Icon(icon, color: color), const SizedBox(width: 12)],
-              Expanded(
-                child: Text(
-                  title,
-                  style: theme.textTheme.bodyLarge?.copyWith(
-                    color: color,
-                    fontWeight: emphasized ? .w700 : .w500,
-                  ),
-                ),
-              ),
-              if (value != null)
-                Flexible(
-                  child: Text(
-                    value!,
-                    textAlign: .end,
-                    maxLines: 1,
-                    overflow: .ellipsis,
-                    style: theme.textTheme.bodyLarge?.copyWith(color: tokens(context).textMuted),
-                  ),
-                ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-/// A list of options in a dialog. Returns the chosen values (one, unless
-/// [multiple]), or null when dismissed. With [multiple], a Done row confirms.
-Future<Set<T>?> showChoiceDialog<T>(
-  BuildContext context, {
-  required String title,
-  required List<(T, String)> options,
-  required Set<T> selected,
-  bool multiple = false,
-}) {
-  return showScopedDialog<Set<T>>(
-    context: context,
-    builder: (dialogContext) => _ChoiceDialog<T>(title: title, options: options, initial: selected, multiple: multiple),
-  );
-}
-
-class _ChoiceDialog<T> extends StatefulWidget {
-  const _ChoiceDialog({required this.title, required this.options, required this.initial, required this.multiple});
-
-  final String title;
-  final List<(T, String)> options;
-  final Set<T> initial;
-  final bool multiple;
-
-  @override
-  State<_ChoiceDialog<T>> createState() => _ChoiceDialogState<T>();
-}
-
-class _ChoiceDialogState<T> extends State<_ChoiceDialog<T>> {
-  late final Set<T> _selected = {...widget.initial};
-
-  void _toggle(T value) {
-    if (!widget.multiple) {
-      Navigator.of(context).pop({value});
-      return;
-    }
-    setState(() => _selected.contains(value) ? _selected.remove(value) : _selected.add(value));
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return AlertDialog(
-      title: Text(widget.title),
-      content: SizedBox(
-        width: 420,
-        child: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: .min,
-            children: [
-              for (final (index, (value, label)) in widget.options.indexed)
-                _SettingRow(
-                  title: label,
-                  icon: _selected.contains(value) ? Symbols.check_rounded : null,
-                  autofocus: index == 0,
-                  onSelect: () => _toggle(value),
-                ),
-              if (widget.multiple)
-                _SettingRow(
-                  title: 'Done',
-                  emphasized: true,
-                  onSelect: () => Navigator.of(context).pop(_selected),
-                ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}

@@ -89,6 +89,16 @@ class VirtualChannelsProvider extends ChangeNotifier {
   /// air: a local server's copy, otherwise the best picture.
   Future<MediaItem> preferredCopy(List<MediaItem> copies) => _resolver.preferredCopy(copies);
 
+  /// Every episode of [show], specials included, ignoring its episode filter.
+  Future<List<MediaItem>> allEpisodes(ShowSource show) => _resolver.allEpisodes(show);
+
+  /// Every movie on the connected servers, once per server, by title.
+  Future<List<MediaItem>> allMovies() => _resolver.allMovies();
+
+  /// Which of [copies] of one movie a channel should air: a local server's
+  /// copy, otherwise the best picture.
+  MediaItem preferredMovieCopy(List<MediaItem> copies) => _resolver.preferredMovieCopy(copies);
+
   /// The playable items [pool] would air, for the editor's preview.
   Future<List<MediaItem>> preview(ContentPool pool) => _resolver.resolvePool(pool);
 

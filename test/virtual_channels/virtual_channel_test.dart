@@ -150,6 +150,7 @@ void main() {
               episodes: EpisodeFilter(includeSpecials: true),
             ),
             MovieRuleSource(MovieRule(genres: ['Family'], maxDurationMinutes: 100)),
+            MovieSource(serverId: 'srv', movieId: '42', title: 'Alien (1979)'),
             CollectionPoolSource(CollectionSource(serverId: 'srv', itemId: '3', title: 'Shorts', isPlaylist: true)),
           ],
         ),
@@ -176,7 +177,8 @@ void main() {
 
       final copy = VirtualChannel.fromJson(channel.toJson());
       expect(copy.toJson(), channel.toJson());
-      expect(copy.lineup.sources, hasLength(4));
+      expect(copy.lineup.sources, hasLength(5));
+      expect(copy.lineup.sources[3], isA<MovieSource>());
       expect(copy.blocks.first, isA<TimeSlotBlock>());
       expect((copy.blocks.last as MarathonBlock).recurrence.date, DateTime(2027, 1, 3));
     });

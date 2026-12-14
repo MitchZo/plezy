@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:material_symbols_icons/symbols.dart';
 import 'package:provider/provider.dart';
 
 import '../../focus/focusable_text_field.dart';
@@ -10,17 +11,21 @@ import '../../theme/mono_tokens.dart';
 import '../../utils/app_logger.dart';
 import '../lineup_resolver.dart';
 import '../virtual_channels_provider.dart';
-import 'channel_editor_screen.dart' show showChoiceDialog;
+import 'editor_widgets.dart';
 
-/// Lists every show on the connected servers once, with a title filter and,
-/// when there is more than one server, a server filter, and returns the copy
-/// of the selected show to air.
+/// Lists every show (or, with [movies], every movie) on the connected servers
+/// once, with a title filter and, when there is more than one server, a
+/// server filter. Selecting titles marks them; the Add row returns the copy
+/// of each to air.
 ///
 /// With every server listed, the copy is chosen for the viewer: a local
 /// server's, otherwise the best picture. With one server chosen in the
 /// filter, its copy is used.
 class ShowPickerScreen extends StatefulWidget {
-  const ShowPickerScreen({super.key});
+  const ShowPickerScreen({super.key, this.movies = false});
+
+  /// Pick movies instead of shows.
+  final bool movies;
 
   @override
   State<ShowPickerScreen> createState() => _ShowPickerScreenState();
@@ -29,15 +34,20 @@ class ShowPickerScreen extends StatefulWidget {
 class _ShowPickerScreenState extends State<ShowPickerScreen> {
   final _filter = TextEditingController();
 
-  /// Each show's copies, one per server, in title order.
-  List<List<MediaItem>>? _shows;
+  /// Each title's copies, one per server, in title order.
+  List<List<MediaItem>>? _titles;
   String? _error;
 
-  /// The server to list shows from, or null for every server.
+  /// The server to list titles from, or null for every server.
   String? _serverId;
 
-  /// True while the copies of the chosen show are compared.
+  /// Marked titles, by [sameTitleKey] of their first copy, in marking order.
+  final Map<String, List<MediaItem>> _marked = {};
+
+  /// True while the copies of the marked titles are compared.
   bool _choosing = false;
+
+  String get _noun => widget.movies ? 'movie' : 'show';
 
   @override
   void initState() {
@@ -53,25 +63,26 @@ class _ShowPickerScreenState extends State<ShowPickerScreen> {
   }
 
   Future<void> _load() async {
+    final provider = context.read<VirtualChannelsProvider>();
     try {
-      final shows = await context.read<VirtualChannelsProvider>().allShows();
+      final items = widget.movies ? await provider.allMovies() : await provider.allShows();
       final groups = <String, List<MediaItem>>{};
-      for (final show in shows) {
-        groups.putIfAbsent(sameTitleKey(show), () => []).add(show);
+      for (final item in items) {
+        groups.putIfAbsent(sameTitleKey(item), () => []).add(item);
       }
-      if (mounted) setState(() => _shows = groups.values.toList());
+      if (mounted) setState(() => _titles = groups.values.toList());
     } catch (e, st) {
-      appLogger.w('Virtual channels: could not list shows', error: e, stackTrace: st);
-      if (mounted) setState(() => _error = 'Could not load your shows.');
+      appLogger.w('Virtual channels: could not list ${_noun}s', error: e, stackTrace: st);
+      if (mounted) setState(() => _error = 'Could not load your ${_noun}s.');
     }
   }
 
-  /// The servers the loaded shows come from: id to name, by name.
+  /// The servers the loaded titles come from: id to name, by name.
   Map<String, String> _servers() {
     final names = <String, String>{
-      for (final copies in _shows ?? const <List<MediaItem>>[])
-        for (final show in copies)
-          if (show.serverId != null) show.serverId!: show.serverName ?? show.serverId!,
+      for (final copies in _titles ?? const <List<MediaItem>>[])
+        for (final item in copies)
+          if (item.serverId != null) item.serverId!: item.serverName ?? item.serverId!,
     };
     final ids = names.keys.toList()..sort((a, b) => names[a]!.toLowerCase().compareTo(names[b]!.toLowerCase()));
     return {for (final id in ids) id: names[id]!};
@@ -88,22 +99,33 @@ class _ShowPickerScreenState extends State<ShowPickerScreen> {
     setState(() => _serverId = chosen.first.isEmpty ? null : chosen.first);
   }
 
-  Future<void> _select(List<MediaItem> copies, String? serverId) async {
-    if (_choosing) return;
+  void _toggle(List<MediaItem> copies) {
+    final key = sameTitleKey(copies.first);
+    setState(() {
+      if (_marked.remove(key) == null) _marked[key] = copies;
+    });
+  }
+
+  /// Return the copy to air of every marked title.
+  Future<void> _add(String? serverId) async {
+    if (_choosing || _marked.isEmpty) return;
     final navigator = Navigator.of(context);
-    if (serverId != null) {
-      navigator.pop(copies.firstWhere((show) => show.serverId == serverId));
-      return;
-    }
-    if (copies.length == 1) {
-      navigator.pop(copies.single);
-      return;
-    }
-    setState(() => _choosing = true);
     final provider = context.read<VirtualChannelsProvider>();
-    final MediaItem chosen;
+    setState(() => _choosing = true);
+    final chosen = <MediaItem>[];
     try {
-      chosen = await provider.preferredCopy(copies);
+      for (final copies in _marked.values) {
+        final onServer = serverId == null ? null : copies.where((item) => item.serverId == serverId).firstOrNull;
+        if (onServer != null) {
+          chosen.add(onServer);
+        } else if (copies.length == 1) {
+          chosen.add(copies.single);
+        } else if (widget.movies) {
+          chosen.add(provider.preferredMovieCopy(copies));
+        } else {
+          chosen.add(await provider.preferredCopy(copies));
+        }
+      }
     } finally {
       if (mounted) setState(() => _choosing = false);
     }
@@ -112,23 +134,24 @@ class _ShowPickerScreenState extends State<ShowPickerScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final shows = _shows;
+    final titles = _titles;
     final query = _filter.text.trim().toLowerCase();
     final servers = _servers();
     final serverId = servers.containsKey(_serverId) ? _serverId : null;
-    final visible = shows == null
+    final visible = titles == null
         ? const <List<MediaItem>>[]
         : [
-            for (final copies in shows)
-              if ((serverId == null || copies.any((show) => show.serverId == serverId)) &&
+            for (final copies in titles)
+              if ((serverId == null || copies.any((item) => item.serverId == serverId)) &&
                   (query.isEmpty || copies.first.displayTitle.toLowerCase().contains(query)))
                 copies,
           ];
     final theme = Theme.of(context);
     final muted = tokens(context).textMuted;
+    final count = _marked.length;
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Add a show')),
+      appBar: AppBar(title: Text(widget.movies ? 'Add movies' : 'Add shows')),
       body: Column(
         children: [
           Padding(
@@ -139,66 +162,58 @@ class _ShowPickerScreenState extends State<ShowPickerScreen> {
             ),
           ),
           if (servers.length > 1)
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 24),
-              child: FocusableWrapper(
-                useBackgroundFocus: true,
-                disableScale: true,
-                onSelect: () => _chooseServer(servers),
-                semanticLabel: 'Server: ${serverId == null ? 'All servers' : servers[serverId]}',
-                child: InkWell(
-                  canRequestFocus: false,
-                  onTap: () => _chooseServer(servers),
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-                    child: Row(
-                      children: [
-                        Expanded(child: Text('Server', style: theme.textTheme.bodyLarge)),
-                        Text(
-                          serverId == null ? 'All servers' : servers[serverId]!,
-                          style: theme.textTheme.bodyMedium?.copyWith(color: muted),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
+            _PickerRow(
+              title: 'Server',
+              value: serverId == null ? 'All servers' : servers[serverId]!,
+              onSelect: () => _chooseServer(servers),
+            ),
+          if (count > 0)
+            _PickerRow(
+              title: count == 1 ? 'Add 1 $_noun' : 'Add $count ${_noun}s',
+              icon: Symbols.check_rounded,
+              emphasized: true,
+              onSelect: () => _add(serverId),
             ),
           if (_choosing) const LinearProgressIndicator(),
           Expanded(
-            child: switch ((shows, _error)) {
+            child: switch ((titles, _error)) {
               (_, final String error) => Center(child: Text(error)),
               (null, _) => const Center(child: CircularProgressIndicator()),
-              _ when visible.isEmpty => const Center(child: Text('No matching shows')),
+              _ when visible.isEmpty => Center(child: Text('No matching ${_noun}s')),
               _ => ListView.builder(
                 padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 8),
                 itemCount: visible.length,
                 itemBuilder: (context, index) {
                   final copies = visible[index];
-                  final show = copies.first;
+                  final item = copies.first;
+                  final marked = _marked.containsKey(sameTitleKey(item));
                   final detail = [
-                    if (show.year != null) '${show.year}',
+                    if (item.year != null) '${item.year}',
                     if (serverId == null && copies.length > 1)
                       '${copies.length} servers'
-                    else if (serverId == null && servers.length > 1 && show.serverName != null)
-                      show.serverName!,
+                    else if (serverId == null && servers.length > 1 && item.serverName != null)
+                      item.serverName!,
                   ].join(' · ');
                   return FocusableWrapper(
                     autoScroll: true,
                     useBackgroundFocus: true,
                     disableScale: true,
-                    onSelect: () => _select(copies, serverId),
-                    semanticLabel: show.displayTitle,
+                    onSelect: () => _toggle(copies),
+                    semanticLabel: '${item.displayTitle}${marked ? ', selected' : ''}',
                     child: InkWell(
                       canRequestFocus: false,
-                      onTap: () => _select(copies, serverId),
+                      onTap: () => _toggle(copies),
                       child: Padding(
                         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
                         child: Row(
                           children: [
+                            SizedBox(
+                              width: 32,
+                              child: marked ? Icon(Symbols.check_rounded, color: theme.colorScheme.primary) : null,
+                            ),
                             Expanded(
                               child: Text(
-                                show.displayTitle,
+                                item.displayTitle,
                                 style: theme.textTheme.bodyLarge,
                                 maxLines: 1,
                                 overflow: .ellipsis,
@@ -216,6 +231,47 @@ class _ShowPickerScreenState extends State<ShowPickerScreen> {
             },
           ),
         ],
+      ),
+    );
+  }
+}
+
+/// A focusable row above the list: the server filter or the Add action.
+class _PickerRow extends StatelessWidget {
+  const _PickerRow({required this.title, required this.onSelect, this.value, this.icon, this.emphasized = false});
+
+  final String title;
+  final String? value;
+  final IconData? icon;
+  final bool emphasized;
+  final VoidCallback onSelect;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final color = emphasized ? theme.colorScheme.primary : null;
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 24),
+      child: FocusableWrapper(
+        useBackgroundFocus: true,
+        disableScale: true,
+        onSelect: onSelect,
+        semanticLabel: value == null ? title : '$title: $value',
+        child: InkWell(
+          canRequestFocus: false,
+          onTap: onSelect,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+            child: Row(
+              children: [
+                if (icon != null) ...[Icon(icon, color: color), const SizedBox(width: 12)],
+                Expanded(child: Text(title, style: theme.textTheme.bodyLarge?.copyWith(color: color))),
+                if (value != null)
+                  Text(value!, style: theme.textTheme.bodyMedium?.copyWith(color: tokens(context).textMuted)),
+              ],
+            ),
+          ),
+        ),
       ),
     );
   }
