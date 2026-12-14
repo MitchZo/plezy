@@ -4,6 +4,7 @@ library;
 
 import 'package:intl/intl.dart';
 
+import '../i18n/app_locale_utils.dart';
 import '../i18n/strings.g.dart';
 import '../utils/formatters.dart';
 import 'virtual_channel.dart';

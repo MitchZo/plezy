@@ -667,11 +667,7 @@ class _ChannelEditorScreenState extends State<ChannelEditorScreen> {
           for (final (index, block) in _blocks.indexed)
             SettingRow(
               title: block.title,
-              value: recurrenceLabel(block.recurrence, is24Hour: is24Hour) +
-                  switch (block) {
-                    TimeSlotBlock(:final lengthMinutes) => ' · ${durationLabel(lengthMinutes)}',
-                    MarathonBlock() => ' · ${t.virtualChannels.marathonTag}',
-                  },
+              value: _blockLabel(block, is24Hour: is24Hour),
               icon: block is MarathonBlock ? Symbols.movie_rounded : Symbols.schedule_rounded,
               onSelect: () => _editBlock(index),
             ),
@@ -707,6 +703,15 @@ class _ChannelEditorScreenState extends State<ChannelEditorScreen> {
       ),
     );
   }
+}
+
+/// When [block] airs and what it is, for its row: "Sat · 6:00 AM · 4 h".
+String _blockLabel(ChannelBlock block, {required bool is24Hour}) {
+  final kind = switch (block) {
+    TimeSlotBlock(:final lengthMinutes) => durationLabel(lengthMinutes),
+    MarathonBlock() => t.virtualChannels.marathonTag,
+  };
+  return '${recurrenceLabel(block.recurrence, is24Hour: is24Hour)} · $kind';
 }
 
 String _ratingLabel(double rating) => rating == rating.roundToDouble() ? '${rating.toInt()}' : '$rating';

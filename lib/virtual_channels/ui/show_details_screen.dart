@@ -193,7 +193,7 @@ class _ShowDetailsScreenState extends State<ShowDetailsScreen> {
   }
 
   int _airingCount(Map<int, List<MediaItem>> seasons) =>
-      seasons.values.fold(0, (sum, episodes) => sum + episodes.where(_filter.allows).length);
+      seasons.values.fold<int>(0, (sum, episodes) => sum + episodes.where(_filter.allows).length);
 
   @override
   Widget build(BuildContext context) {
@@ -224,7 +224,7 @@ class _ShowDetailsScreenState extends State<ShowDetailsScreen> {
               child: Text(
                 t.virtualChannels.episodesAir(
                   n: _airingCount(seasons),
-                  total: seasons.values.fold(0, (sum, e) => sum + e.length),
+                  total: seasons.values.fold<int>(0, (sum, e) => sum + e.length),
                 ),
                 style: Theme.of(context).textTheme.bodyLarge?.copyWith(color: muted),
               ),
