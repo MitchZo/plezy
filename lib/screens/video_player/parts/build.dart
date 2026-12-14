@@ -326,7 +326,7 @@ extension _VideoPlayerBuildMethods on VideoPlayerScreenState {
                         onAudioTrackChanged: _onAudioTrackChanged,
                         onSubtitleTrackChanged: _onSubtitleTrackChanged,
                         onSecondarySubtitleTrackChanged: _onSecondarySubtitleTrackChanged,
-                        onSeekRequested: _seekPlayback,
+                        onSeekRequested: widget.channel != null ? _ignoreViewerSeek : _seekPlayback,
                         onRateRequested: _setPlaybackRate,
                         onPlayPauseRequested: _handleControlsTransport,
                         onBack: _handleBackButton,
@@ -342,8 +342,13 @@ extension _VideoPlayerBuildMethods on VideoPlayerScreenState {
                         // ignore: no-empty-block - state update triggers rebuild to reflect shader change
                         onShaderChanged: () => _setPlayerState(() {}),
                         thumbnailDataBuilder: _scrubPreviewSource?.isAvailable == true ? _getThumbnailData : null,
-                        isLive: widget.isLive,
-                        liveChannelName: _live.channelName,
+                        // A virtual channel uses the live layout: channel name
+                        // and LIVE badge, no timeline, skips or speed control.
+                        isLive: widget.isLive || widget.channel != null,
+                        liveChannelName: switch (widget.channel) {
+                          final channel? => '${channel.channelNumber} · ${channel.channelName}',
+                          null => _live.channelName,
+                        },
                         captureBuffer: _live.captureBuffer,
                         isAtLiveEdge: _live.atLiveEdge,
                         liveEpochForPosition: widget.isLive ? _liveEpochForPosition : null,

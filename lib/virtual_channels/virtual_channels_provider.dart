@@ -1,0 +1,159 @@
+/// App-wide state for virtual channels: the active profile's channels, and
+/// tuning to them.
+library;
+
+import 'package:flutter/foundation.dart';
+
+import '../media/media_item.dart';
+import '../media/media_server_client.dart';
+import 'channel_playback_controller.dart';
+import 'channel_schedule.dart';
+import 'lineup_resolver.dart';
+import 'virtual_channel.dart';
+import 'virtual_channel_service.dart';
+import 'virtual_channel_store.dart';
+
+/// Owns the active profile's channel list and tunes to channels.
+class VirtualChannelsProvider extends ChangeNotifier {
+  VirtualChannelsProvider({
+    required Map<String, MediaServerClient> Function() clients,
+    VirtualChannelStore? store,
+    VirtualChannelService? service,
+    this._now = DateTime.now,
+    this.joinUpcomingWithin = const Duration(minutes: 30),
+  }) : _store = store ?? VirtualChannelStore() {
+    _service = service ?? VirtualChannelService(resolver: LineupResolver(clients: clients), store: _store, now: _now);
+  }
+
+  final VirtualChannelStore _store;
+  late final VirtualChannelService _service;
+  final DateTime Function() _now;
+
+  /// When a channel is off air, a program starting within this long plays
+  /// right away instead.
+  final Duration joinUpcomingWithin;
+
+  String? _profileId;
+  List<VirtualChannel> _channels = const [];
+
+  List<VirtualChannel> get channels => _channels;
+
+  bool get hasChannels => _channels.isNotEmpty;
+
+  /// Switch to [profileId]'s channels. Called when the active profile changes.
+  Future<void> setActiveProfileId(String? profileId) async {
+    if (profileId == _profileId) return;
+    _profileId = profileId;
+    _channels = const [];
+    notifyListeners();
+    if (profileId == null) return;
+    final loaded = await _store.load(profileId);
+    if (_profileId != profileId) return;
+    _channels = loaded;
+    notifyListeners();
+  }
+
+  /// Add or update [channel] for the active profile.
+  Future<void> save(VirtualChannel channel) async {
+    final profileId = _profileId;
+    if (profileId == null) return;
+    _channels = await _store.upsert(profileId, channel);
+    notifyListeners();
+  }
+
+  /// Delete a channel of the active profile.
+  Future<void> remove(String channelId) async {
+    final profileId = _profileId;
+    if (profileId == null) return;
+    _channels = await _store.remove(profileId, channelId);
+    notifyListeners();
+  }
+
+  /// Forget cached lineups, e.g. after a library changed.
+  void clearCache() => _service.clearCache();
+
+  /// [channel]'s schedule from its saved state through at least [until].
+  Future<ChannelRun?> schedule(VirtualChannel channel, {DateTime? until}) async {
+    final profileId = _profileId;
+    if (profileId == null) return null;
+    return _service.run(profileId, channel, until: until);
+  }
+
+  /// What to open when tuning to [channel] now, or null when nothing airs
+  /// now or soon.
+  Future<ChannelTuneTarget?> tune(VirtualChannel channel) async {
+    final run = await schedule(channel);
+    if (run == null) return null;
+    final now = _now();
+    final onAir = run.run.programAt(now);
+    if (onAir != null) return _target(run, onAir, onAir.offsetAt(now));
+    return _upcoming(run, now);
+  }
+
+  /// See [ChannelPlaybackController.afterProgram].
+  Future<ChannelTuneTarget?> _afterProgram(VirtualChannel channel, MediaItem finished) async {
+    final run = await schedule(channel);
+    if (run == null) return null;
+    final now = _now();
+    final onAir = run.run.programAt(now);
+    if (onAir == null) return _upcoming(run, now);
+    if (run.itemFor(onAir)?.globalKey != finished.globalKey) return _target(run, onAir, onAir.offsetAt(now));
+    // The finished item is still scheduled (it ended early): start the next
+    // program from the top.
+    for (final program in run.run.programs) {
+      if (!program.start.isBefore(onAir.end)) return _target(run, program, program.entryOffset);
+    }
+    return null;
+  }
+
+  /// See [ChannelPlaybackController.adjacent].
+  Future<ChannelTuneTarget?> _adjacent(VirtualChannel from, int delta) async {
+    final channels = _channels;
+    final index = channels.indexWhere((c) => c.id == from.id);
+    if (index < 0 || channels.length < 2 || delta == 0) return null;
+    for (var step = 1; step < channels.length; step++) {
+      final candidate = channels[(index + delta * step) % channels.length];
+      final target = await tune(candidate);
+      if (target != null) return target;
+    }
+    return null;
+  }
+
+  ChannelTuneTarget? _upcoming(ChannelRun run, DateTime now) {
+    for (final program in run.run.programs) {
+      if (program.start.isAfter(now)) {
+        if (program.start.difference(now) > joinUpcomingWithin) return null;
+        return _target(run, program, program.entryOffset);
+      }
+    }
+    return null;
+  }
+
+  ChannelTuneTarget? _target(ChannelRun run, ScheduledProgram program, Duration offset) {
+    final item = run.itemFor(program);
+    if (item == null) return null;
+    return ChannelTuneTarget(controller: _ChannelController(this, run.channel), item: item, offset: offset);
+  }
+}
+
+class _ChannelController implements ChannelPlaybackController {
+  _ChannelController(this._provider, this._channel);
+
+  final VirtualChannelsProvider _provider;
+  final VirtualChannel _channel;
+
+  @override
+  String get channelName => _channel.name;
+
+  @override
+  int get channelNumber => _channel.number;
+
+  @override
+  bool get countsTowardHistory => _channel.countsTowardHistory;
+
+  @override
+  Future<ChannelTuneTarget?> afterProgram(MediaItem finished) => _provider._afterProgram(_channel, finished);
+
+  @override
+  Future<ChannelTuneTarget?> adjacent(int delta) => _provider._adjacent(_channel, delta);
+}

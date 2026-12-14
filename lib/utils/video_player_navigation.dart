@@ -30,6 +30,7 @@ import '../services/playback_launch_observer.dart';
 import '../services/playback_coordinator.dart';
 import '../services/playback_source_chooser.dart';
 import '../services/music/music_playback_service.dart';
+import '../virtual_channels/channel_playback_controller.dart';
 import 'app_logger.dart';
 import 'dialogs.dart';
 import 'global_key_utils.dart';
@@ -309,6 +310,7 @@ Future<bool?> navigateToVideoPlayer(
   bool explicitStartPolicy = false,
   PlaybackLaunchObserver? launchObserver,
   List<MediaItem> alternateCopies = const [],
+  ChannelPlaybackController? channel,
 }) async {
   if (!isOffline && watchTogetherLease == null) {
     final watchTogether = context.read<WatchTogetherProvider?>();
@@ -399,7 +401,9 @@ Future<bool?> navigateToVideoPlayer(
       if (PlatformDetector.supportsExternalPlayers()) {
         final settingsService = SettingsService.instanceOrNull ?? await SettingsService.getInstance();
         if (!launchCurrent()) return null;
-        if (settingsService.read(SettingsService.useExternalPlayer)) {
+        // A virtual channel needs the built-in player: it starts mid-item and
+        // moves on to the next program by itself.
+        if (channel == null && settingsService.read(SettingsService.useExternalPlayer)) {
           if (launchObserver != null &&
               (initialPosition != null || strictMediaSelection || explicitStartPolicy || playbackLease != null)) {
             launchObserver.mark('blocked', blocker: 'externalPlayerOptionsUnsupported');
@@ -488,6 +492,7 @@ Future<bool?> navigateToVideoPlayer(
         isLaunchCurrent: isLaunchCurrent,
         launchObserver: launchObserver,
         alternateCopies: alternateCopies,
+        channel: channel,
       ),
     );
 

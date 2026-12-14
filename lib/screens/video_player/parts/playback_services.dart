@@ -421,7 +421,9 @@ extension _VideoPlayerPlaybackServiceMethods on VideoPlayerScreenState {
       if (!widget.isLive) {
         unawaited(DiscordRPCService.instance.startPlayback(metadata, mediaClient));
       }
-      unawaited(TrackerCoordinator.instance.startPlayback(metadata, mediaClient, isLive: widget.isLive));
+      if (_reportsWatchHistory) {
+        unawaited(TrackerCoordinator.instance.startPlayback(metadata, mediaClient, isLive: widget.isLive));
+      }
     }
   }
 
@@ -453,6 +455,8 @@ extension _VideoPlayerPlaybackServiceMethods on VideoPlayerScreenState {
   }) {
     final currentPlayer = player;
     if (_shuttingDown || _hasFatalPlaybackError) return;
+    // A virtual channel only reports progress when it counts toward history.
+    if (!_reportsWatchHistory) return;
 
     if (currentPlayer == null) return;
 
@@ -662,7 +666,8 @@ extension _VideoPlayerPlaybackServiceMethods on VideoPlayerScreenState {
       },
       onPause: () {
         final currentPlayer = player;
-        if (currentPlayer == null) return;
+        // A virtual channel cannot be paused by the viewer.
+        if (currentPlayer == null || widget.channel != null) return;
         if (_frameRate.suppressesMediaPause) {
           appLogger.d('Media control: Pause event suppressed (frame rate switch in progress)');
           return;
@@ -675,6 +680,7 @@ extension _VideoPlayerPlaybackServiceMethods on VideoPlayerScreenState {
         final currentPlayer = player;
         if (currentPlayer == null) return;
         if (currentPlayer.state.isActive) {
+          if (widget.channel != null) return;
           unawaited(_pauseWithPlaybackIntent(currentPlayer));
           _announceTransportCommand(willPlay: false);
         } else {
@@ -689,7 +695,7 @@ extension _VideoPlayerPlaybackServiceMethods on VideoPlayerScreenState {
         // A live stream has no absolute position to seek to: the session
         // never advertises SEEK_TO for one, and a stray event must not
         // resolve into a VOD seek against a moving live edge.
-        if (widget.isLive) return;
+        if (widget.isLive || widget.channel != null) return;
         final currentPlayer = player;
         if (currentPlayer != null) {
           unawaited(_seekPlayback(clampSeekPosition(currentPlayer, position)));
@@ -708,7 +714,7 @@ extension _VideoPlayerPlaybackServiceMethods on VideoPlayerScreenState {
       onSetSpeed: (speed) {
         // Rate changes do not apply to a live stream; the session leaves the
         // command un-advertised, and a stray event stays inert.
-        if (widget.isLive) return;
+        if (widget.isLive || widget.channel != null) return;
         unawaited(_setPlaybackRate(speed));
       },
     );

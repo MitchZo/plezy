@@ -94,6 +94,7 @@ import '../utils/provider_extensions.dart';
 import '../utils/snackbar_helper.dart';
 import '../utils/stream_buffer_sizing.dart';
 import '../utils/video_player_navigation.dart';
+import '../virtual_channels/channel_playback_controller.dart';
 import '../utils/android_exit_diagnostics.dart';
 import 'video_player/completion_latch.dart';
 import 'video_player/episode_session_state.dart';
@@ -148,6 +149,7 @@ part 'video_player/parts/playback_start.dart';
 part 'video_player/parts/seeking.dart';
 part 'video_player/parts/build.dart';
 part 'video_player/parts/watch_together.dart';
+part 'video_player/parts/virtual_channel.dart';
 
 final WakelockController _wakelockController = WakelockController();
 
@@ -479,6 +481,11 @@ class VideoPlayerScreen extends StatefulWidget {
 
   final List<MediaItem> alternateCopies;
 
+  /// Present when this screen plays a virtual channel: finished programs move
+  /// on to what the channel airs next, next/previous change channel, and
+  /// watch history is only reported when the channel asks for it.
+  final ChannelPlaybackController? channel;
+
   bool get isLive => live != null;
 
   const VideoPlayerScreen({
@@ -500,6 +507,7 @@ class VideoPlayerScreen extends StatefulWidget {
     this.isLaunchCurrent,
     this.launchObserver,
     this.alternateCopies = const [],
+    this.channel,
   });
 
   @override
@@ -709,6 +717,10 @@ class VideoPlayerScreenState extends State<VideoPlayerScreen>
   // and channel switches are mutually exclusive.
   final PlaybackTransitionGate _transitionGate = PlaybackTransitionGate();
   bool _playbackIntentShouldPlay = true;
+
+  /// When a virtual channel was last paused (by the system, never the
+  /// viewer), so resuming can catch up with the broadcast.
+  DateTime? _channelPausedAt;
 
   int _pendingSubtitleCycleCount = 0;
   bool _subtitleCycleDrainActive = false;
@@ -951,7 +963,7 @@ class VideoPlayerScreenState extends State<VideoPlayerScreen>
     isPlaylistActive: () => context.read<PlaybackStateProvider>().isPlaylistActive,
     canControlPlayback: () => _canControlPlayback(),
     canNavigateMediaItems: () => _canNavigateMediaItems(),
-    rewindOnResumeSeconds: () => _rewindOnResume,
+    rewindOnResumeSeconds: () => widget.channel != null ? 0 : _rewindOnResume,
     seek: (position) => _seekPlayback(position),
     play: _playWithPlaybackIntent,
     wasPlayingBeforeInactive: () => _wasPlayingBeforeInactive,
@@ -1160,6 +1172,9 @@ class VideoPlayerScreenState extends State<VideoPlayerScreen>
       return Future<void>.value();
     }
     _playbackIntentShouldPlay = true;
+    if (widget.channel != null && _channelPausedAt != null) {
+      return _catchUpVirtualChannel(currentPlayer);
+    }
     if (widget.isLive && _live.retryFailed) {
       return _retryLiveStreamForPlayIntent();
     }
@@ -1174,11 +1189,17 @@ class VideoPlayerScreenState extends State<VideoPlayerScreen>
 
   Future<void> _pauseWithPlaybackIntent(Player currentPlayer) {
     _playbackIntentShouldPlay = false;
+    if (widget.channel != null && currentPlayer.state.playing) _channelPausedAt ??= DateTime.now();
     return currentPlayer.pause();
   }
 
   Future<void> _playOrPauseWithPlaybackIntent(Player currentPlayer) {
     if (_shuttingDown) return Future<void>.value();
+    // Like broadcast TV, a virtual channel cannot be paused by the viewer:
+    // the toggle only ever resumes one the system paused.
+    if (widget.channel != null) {
+      return currentPlayer.state.playing ? Future<void>.value() : _playWithPlaybackIntent(currentPlayer);
+    }
     if (!automotivePlaybackAllowedNow()) {
       appLogger.d('Play/pause requested while Android Automotive app is not resumed; keeping playback paused');
       return _pauseWithPlaybackIntent(currentPlayer);
@@ -2162,11 +2183,15 @@ class VideoPlayerScreenState extends State<VideoPlayerScreen>
       // after `_ensurePlayQueue`. Both stay fire-and-forget so HTTP latency
       // is off the critical path; the user can't hit next/previous buttons
       // until after first frame anyway.
-      unawaited(
-        _ensurePlayQueue().whenComplete(() {
-          if (_ownsPlayerInitializationAttempt(generation, currentPlayer)) _loadAdjacentEpisodes();
-        }),
-      );
+      // A virtual channel decides what follows itself: no play queue and no
+      // next-episode lookup.
+      if (widget.channel == null) {
+        unawaited(
+          _ensurePlayQueue().whenComplete(() {
+            if (_ownsPlayerInitializationAttempt(generation, currentPlayer)) _loadAdjacentEpisodes();
+          }),
+        );
+      }
       initPhase = 'initializing playback services';
       await _initializeServices();
       if (!_ownsPlayerInitializationAttempt(generation, currentPlayer)) return;
@@ -2654,7 +2679,8 @@ class VideoPlayerScreenState extends State<VideoPlayerScreen>
       }
       await switch (command) {
         TransportCommand.play => _playWithPlaybackIntent(currentPlayer),
-        TransportCommand.pause => _pauseWithPlaybackIntent(currentPlayer),
+        TransportCommand.pause =>
+          widget.channel != null ? Future<void>.value() : _pauseWithPlaybackIntent(currentPlayer),
         TransportCommand.toggle => _playOrPauseWithPlaybackIntent(currentPlayer),
       };
       _announceTransportCommand(willPlay: _playbackIntentShouldPlay);
@@ -2672,7 +2698,8 @@ class VideoPlayerScreenState extends State<VideoPlayerScreen>
     try {
       await switch (command) {
         TransportCommand.play => _playWithPlaybackIntent(currentPlayer),
-        TransportCommand.pause => _pauseWithPlaybackIntent(currentPlayer),
+        TransportCommand.pause =>
+          widget.channel != null ? Future<void>.value() : _pauseWithPlaybackIntent(currentPlayer),
         TransportCommand.toggle => _playOrPauseWithPlaybackIntent(currentPlayer),
       };
       _announceTransportCommand(willPlay: _playbackIntentShouldPlay);

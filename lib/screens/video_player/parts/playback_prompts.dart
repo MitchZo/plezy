@@ -66,6 +66,15 @@ extension _VideoPlayerPlaybackPromptMethods on VideoPlayerScreenState {
       return;
     }
 
+    // A virtual channel moves straight on to what it airs next.
+    if (widget.channel != null) {
+      if (_episode.completionLatch.triggered) return;
+      _logVideoCompleted('action=channelNext');
+      _episode.completionLatch.latch();
+      unawaited(_tuneVirtualChannel(0));
+      return;
+    }
+
     var navigationAction = completionNavigationAction(
       hasNext: _episode.next != null,
       adjacentStatus: _episode.nextStatus,

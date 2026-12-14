@@ -58,6 +58,7 @@ import 'services/account_preferences_repository.dart';
 import 'providers/multi_server_provider.dart';
 import 'providers/theme_provider.dart';
 import 'providers/download_provider.dart';
+import 'virtual_channels/virtual_channels_provider.dart';
 import 'providers/offline_mode_provider.dart';
 import 'providers/offline_watch_provider.dart';
 import 'providers/shader_provider.dart';
@@ -1711,6 +1712,15 @@ class _MainAppState extends State<MainApp> with WidgetsBindingObserver {
           update: (context, activeProfile, previous) {
             final provider = previous!;
             provider.setActiveProfileId(activeProfile.activeId);
+            return provider;
+          },
+        ),
+        // Virtual channels belong to the active profile.
+        ChangeNotifierProxyProvider<ActiveProfileProvider, VirtualChannelsProvider>(
+          create: (context) => VirtualChannelsProvider(clients: () => _serverManager.visibleOnlineClients),
+          update: (context, activeProfile, previous) {
+            final provider = previous!;
+            unawaited(provider.setActiveProfileId(activeProfile.activeId));
             return provider;
           },
         ),
