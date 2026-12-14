@@ -1,0 +1,662 @@
+/// The playout engine for virtual channels: decides what airs when.
+///
+/// A channel's schedule is generated forward in time from a small saved
+/// [PlayoutState]: where the schedule has got to, which items each rotation
+/// still has to air this cycle, and which block (if any) is on air. The same
+/// state and lineups always produce the same programs, so the guide and what
+/// actually plays agree.
+///
+/// Guarantees:
+/// - **No repeats within a cycle.** Every item of a pool airs once before any
+///   item of that pool airs again, even when items are added or removed
+///   mid-cycle (new items join the current cycle; removed ones are skipped).
+/// - **Time slots continue where they stopped.** Each slot has its own
+///   rotation, so a weekly cartoon slot picks up next week with the next
+///   episode, and its last episode always plays to the end.
+/// - **Nothing is cut or skipped by a block.** The lineup pauses while a
+///   block airs and resumes with its next item. Before a block, the lineup
+///   only starts items that end by the block's start (give or take
+///   [ChannelPlayout.lateStartGrace], which delays the block instead). A
+///   shuffled pool airs a not-yet-aired item that fits; if none fits, the
+///   channel is off air until the block begins.
+/// - **Nothing airs while the device is off.** After [ChannelPlayout.maxIdle]
+///   without the schedule being consulted, the channel restarts at the
+///   current time with its rotations intact.
+library;
+
+import 'virtual_channel.dart';
+
+/// One playable item.
+class ScheduleEntry {
+  const ScheduleEntry({required this.key, required this.duration, this.title});
+
+  /// Stable identity, e.g. the item's global key (`serverId:itemId`).
+  final String key;
+  final Duration duration;
+  final String? title;
+
+  @override
+  String toString() => 'ScheduleEntry($key, $duration)';
+}
+
+/// An ordered set of entries plus how they rotate.
+class Lineup {
+  Lineup(List<ScheduleEntry> entries, {this.order = PoolOrder.shuffle})
+    : entries = List.unmodifiable(_dedupe(entries.where((e) => e.duration > Duration.zero)));
+
+  final List<ScheduleEntry> entries;
+  final PoolOrder order;
+
+  late final Map<String, ScheduleEntry> byKey = {for (final e in entries) e.key: e};
+
+  bool get isEmpty => entries.isEmpty;
+
+  static List<ScheduleEntry> _dedupe(Iterable<ScheduleEntry> entries) {
+    final seen = <String>{};
+    return [
+      for (final e in entries)
+        if (seen.add(e.key)) e,
+    ];
+  }
+}
+
+/// Which part of the channel a program comes from.
+enum ProgramSource { lineup, marathon, timeSlot }
+
+/// One airing of an entry.
+class ScheduledProgram {
+  const ScheduledProgram({
+    required this.entry,
+    required this.start,
+    required this.end,
+    required this.source,
+    this.entryOffset = Duration.zero,
+    this.blockId,
+  });
+
+  final ScheduleEntry entry;
+  final DateTime start;
+  final DateTime end;
+
+  /// How far into the item playback is at [start]: non-zero only when the
+  /// channel was joined partway through a marathon movie.
+  final Duration entryOffset;
+
+  final ProgramSource source;
+
+  /// The block's id, for marathon and time-slot programs.
+  final String? blockId;
+
+  /// Position inside the item at [time].
+  Duration offsetAt(DateTime time) => entryOffset + time.difference(start);
+
+  bool airsAt(DateTime time) => !time.isBefore(start) && time.isBefore(end);
+
+  @override
+  String toString() => 'ScheduledProgram(${entry.key}, $start → $end, +$entryOffset, $source)';
+}
+
+/// A block with its resolved content.
+class PlayoutBlock {
+  /// A marathon: [entries] play in order, start to finish.
+  PlayoutBlock.marathon({required this.id, required this.recurrence, required List<ScheduleEntry> entries})
+    : entries = List.unmodifiable(entries.where((e) => e.duration > Duration.zero)),
+      lineup = null,
+      slotLength = null;
+
+  /// A time slot: [lineup] fills a window of [slotLength].
+  PlayoutBlock.timeSlot({
+    required this.id,
+    required this.recurrence,
+    required Lineup this.lineup,
+    required Duration this.slotLength,
+  }) : entries = const [];
+
+  final String id;
+  final Recurrence recurrence;
+
+  /// Marathon content; empty for a time slot.
+  final List<ScheduleEntry> entries;
+
+  /// Time-slot content; null for a marathon.
+  final Lineup? lineup;
+
+  /// Time-slot window; null for a marathon.
+  final Duration? slotLength;
+
+  bool get isMarathon => lineup == null;
+
+  bool get isEmpty => isMarathon ? entries.isEmpty : lineup!.isEmpty || slotLength! <= Duration.zero;
+
+  /// How long an airing is expected to last (a slot's last episode may run
+  /// a little longer).
+  Duration get expectedLength =>
+      isMarathon ? entries.fold(Duration.zero, (sum, e) => sum + e.duration) : slotLength!;
+}
+
+/// Progress of one pool through its current cycle.
+class RotationState {
+  RotationState({this.cycle = 0, this.lastKey, List<String>? remaining, Set<String>? aired})
+    : remaining = remaining ?? [],
+      aired = aired ?? {};
+
+  /// Completed cycles so far.
+  int cycle;
+
+  /// The item taken most recently.
+  String? lastKey;
+
+  /// Shuffle order still to air this cycle (unused for ordered pools).
+  List<String> remaining;
+
+  /// Items already aired this cycle.
+  Set<String> aired;
+
+  RotationState copy() =>
+      RotationState(cycle: cycle, lastKey: lastKey, remaining: [...remaining], aired: {...aired});
+
+  Map<String, Object?> toJson() => {
+    'cycle': cycle,
+    if (lastKey != null) 'lastKey': lastKey,
+    if (remaining.isNotEmpty) 'remaining': remaining,
+    if (aired.isNotEmpty) 'aired': aired.toList(),
+  };
+
+  factory RotationState.fromJson(Map<String, Object?> json) => RotationState(
+    cycle: (json['cycle'] as num?)?.toInt() ?? 0,
+    lastKey: json['lastKey'] as String?,
+    remaining: _strings(json['remaining']),
+    aired: _strings(json['aired']).toSet(),
+  );
+}
+
+/// The block currently on air.
+class ActiveBlock {
+  ActiveBlock({
+    required this.blockId,
+    required this.scheduledStart,
+    this.nextIndex = 0,
+    this.joinOffset = Duration.zero,
+  });
+
+  final String blockId;
+
+  /// When the airing was scheduled to begin (it may have started later).
+  final DateTime scheduledStart;
+
+  /// Next marathon entry to play.
+  int nextIndex;
+
+  /// How far into [nextIndex] to start, when joining a marathon late.
+  Duration joinOffset;
+
+  ActiveBlock copy() =>
+      ActiveBlock(blockId: blockId, scheduledStart: scheduledStart, nextIndex: nextIndex, joinOffset: joinOffset);
+
+  Map<String, Object?> toJson() => {
+    'blockId': blockId,
+    'scheduledStart': scheduledStart.toUtc().millisecondsSinceEpoch,
+    'nextIndex': nextIndex,
+    if (joinOffset > Duration.zero) 'joinOffsetMs': joinOffset.inMilliseconds,
+  };
+
+  static ActiveBlock? fromJson(Object? raw) {
+    if (raw is! Map) return null;
+    final start = raw['scheduledStart'];
+    if (raw['blockId'] is! String || start is! int) return null;
+    return ActiveBlock(
+      blockId: raw['blockId'] as String,
+      scheduledStart: DateTime.fromMillisecondsSinceEpoch(start, isUtc: true),
+      nextIndex: (raw['nextIndex'] as num?)?.toInt() ?? 0,
+      joinOffset: Duration(milliseconds: (raw['joinOffsetMs'] as num?)?.toInt() ?? 0),
+    );
+  }
+}
+
+/// Everything needed to continue a channel's schedule.
+class PlayoutState {
+  PlayoutState({
+    required this.cursor,
+    this.lastBlockStart,
+    this.active,
+    Map<String, RotationState>? rotations,
+  }) : rotations = rotations ?? {};
+
+  /// The time up to which the schedule has been generated.
+  DateTime cursor;
+
+  /// Scheduled start of the latest block airing begun (or passed over), so
+  /// each airing is considered exactly once.
+  DateTime? lastBlockStart;
+
+  ActiveBlock? active;
+
+  /// Rotation per pool: `lineup`, or a time slot's block id.
+  Map<String, RotationState> rotations;
+
+  PlayoutState copy() => PlayoutState(
+    cursor: cursor,
+    lastBlockStart: lastBlockStart,
+    active: active?.copy(),
+    rotations: {for (final e in rotations.entries) e.key: e.value.copy()},
+  );
+
+  /// The same rotations, restarted at [time] with nothing on air.
+  PlayoutState restartedAt(DateTime time) =>
+      copy()
+        ..cursor = time
+        ..lastBlockStart = null
+        ..active = null;
+
+  Map<String, Object?> toJson() => {
+    'cursor': cursor.toUtc().millisecondsSinceEpoch,
+    if (lastBlockStart != null) 'lastBlockStart': lastBlockStart!.toUtc().millisecondsSinceEpoch,
+    if (active != null) 'active': active!.toJson(),
+    'rotations': {for (final e in rotations.entries) e.key: e.value.toJson()},
+  };
+
+  static PlayoutState? fromJson(Object? raw) {
+    if (raw is! Map) return null;
+    final cursor = raw['cursor'];
+    if (cursor is! int) return null;
+    final lastBlock = raw['lastBlockStart'];
+    final rawRotations = raw['rotations'];
+    return PlayoutState(
+      cursor: DateTime.fromMillisecondsSinceEpoch(cursor, isUtc: true),
+      lastBlockStart: lastBlock is int ? DateTime.fromMillisecondsSinceEpoch(lastBlock, isUtc: true) : null,
+      active: ActiveBlock.fromJson(raw['active']),
+      rotations: {
+        if (rawRotations is Map)
+          for (final e in rawRotations.entries)
+            if (e.key is String && e.value is Map)
+              e.key as String: RotationState.fromJson((e.value as Map).cast<String, Object?>()),
+      },
+    );
+  }
+}
+
+/// The result of running a playout up to a moment.
+class PlayoutRun {
+  const PlayoutRun({required this.programs, required this.committed});
+
+  /// Programs from the committed point onward, in order.
+  final List<ScheduledProgram> programs;
+
+  /// The state to save: just before the program airing at the time asked
+  /// about, so the next run regenerates the same schedule from there.
+  final PlayoutState committed;
+
+  ScheduledProgram? programAt(DateTime time) {
+    for (final program in programs) {
+      if (program.airsAt(time)) return program;
+    }
+    return null;
+  }
+
+  /// Programs overlapping `[from, to)`.
+  List<ScheduledProgram> between(DateTime from, DateTime to) => [
+    for (final p in programs)
+      if (p.end.isAfter(from) && p.start.isBefore(to)) p,
+  ];
+}
+
+/// One channel's playout rules: its lineup and blocks.
+class ChannelPlayout {
+  ChannelPlayout({
+    required this.channelId,
+    required this.lineup,
+    List<PlayoutBlock> blocks = const [],
+    this.lateStartGrace = const Duration(minutes: 10),
+    this.maxIdle = const Duration(hours: 12),
+    this.utc = false,
+  }) : blocks = {
+         for (final b in blocks)
+           if (!b.isEmpty) b.id: b,
+       };
+
+  /// Pool id of the channel's own lineup in [PlayoutState.rotations].
+  static const lineupPoolId = 'lineup';
+
+  final String channelId;
+  final Lineup lineup;
+  final Map<String, PlayoutBlock> blocks;
+
+  /// A lineup item may run this far into a block's start; the block then
+  /// starts late instead of cutting the item.
+  final Duration lateStartGrace;
+
+  /// After this long without a run, the channel restarts at the current time.
+  final Duration maxIdle;
+
+  /// Interpret block times in UTC instead of local time (for tests).
+  final bool utc;
+
+  late final Duration _longestBlock = blocks.values.fold(
+    Duration.zero,
+    (longest, b) => b.expectedLength > longest ? b.expectedLength : longest,
+  );
+
+  /// Generate from [saved] (or a fresh start at [now]) through at least
+  /// [until] (default [now] plus [horizon]).
+  PlayoutRun run(
+    PlayoutState? saved,
+    DateTime now, {
+    Duration horizon = const Duration(hours: 24),
+    DateTime? until,
+  }) {
+    var state = saved ?? PlayoutState(cursor: now);
+    final idle = now.difference(state.cursor);
+    if (idle > maxIdle || idle < const Duration(minutes: -1)) state = state.restartedAt(now);
+    final end = until != null && until.isAfter(now.add(horizon)) ? until : now.add(horizon);
+
+    final steps = generate(state, end);
+    var committed = state;
+    for (final (program, before) in steps) {
+      if (program.start.isAfter(now)) break;
+      committed = before;
+    }
+    final committedPrograms = [
+      for (final (program, _) in steps)
+        if (!program.start.isBefore(committed.cursor)) program,
+    ];
+    return PlayoutRun(programs: committedPrograms, committed: committed);
+  }
+
+  /// Every program from [from] until the schedule passes [until], each with
+  /// the state just before it.
+  List<(ScheduledProgram, PlayoutState)> generate(PlayoutState from, DateTime until) {
+    final s = from.copy();
+    final out = <(ScheduledProgram, PlayoutState)>[];
+    PlayoutState? since;
+    for (var guard = 0; s.cursor.isBefore(until) && guard < 50000; guard++) {
+      since ??= s.copy();
+      final (program, stop) = _step(s);
+      if (stop) break;
+      if (program != null) {
+        out.add((program, since));
+        since = null;
+      }
+    }
+    return out;
+  }
+
+  /// The next [count] scheduled starts of [blockId] at or after [from].
+  List<DateTime> nextAirings(String blockId, DateTime from, {int count = 3}) {
+    final block = blocks[blockId];
+    if (block == null) return const [];
+    final result = <DateTime>[];
+    var windowStart = from;
+    final limit = from.add(const Duration(days: 400));
+    while (result.length < count && windowStart.isBefore(limit)) {
+      final windowEnd = windowStart.add(const Duration(days: 8));
+      for (final start in _startsBetween(block.recurrence, windowStart, windowEnd)) {
+        if (result.length < count && (result.isEmpty || start.isAfter(result.last))) result.add(start);
+      }
+      windowStart = windowEnd;
+    }
+    return result;
+  }
+
+  /// Advance [s] by one step. Returns the program aired, if any, and whether
+  /// nothing can ever air again.
+  (ScheduledProgram?, bool) _step(PlayoutState s) {
+    final active = s.active;
+    if (active != null) return (_stepBlock(s, active), false);
+
+    final next = _nextOccurrence(s);
+    if (next != null && !next.$2.isAfter(s.cursor)) {
+      _beginBlock(s, next.$1, next.$2);
+      return (null, false);
+    }
+
+    // Before a block, only an item that ends in time may start.
+    final fitWithin = next == null ? null : next.$2.difference(s.cursor) + lateStartGrace;
+    final entry = _take(s, lineupPoolId, lineup, fitWithin: fitWithin);
+    if (entry == null) {
+      // Nothing (that fits) to play: off air until the next block, if any.
+      if (next == null) return (null, true);
+      s.cursor = next.$2;
+      return (null, false);
+    }
+
+    final start = s.cursor;
+    s.cursor = start.add(entry.duration);
+    return (ScheduledProgram(entry: entry, start: start, end: s.cursor, source: ProgramSource.lineup), false);
+  }
+
+  ScheduledProgram? _stepBlock(PlayoutState s, ActiveBlock active) {
+    final block = blocks[active.blockId];
+    if (block == null) {
+      s.active = null;
+      return null;
+    }
+    if (block.isMarathon) {
+      if (active.nextIndex >= block.entries.length) {
+        s.active = null;
+        return null;
+      }
+      final entry = block.entries[active.nextIndex];
+      final into = active.joinOffset;
+      active
+        ..nextIndex += 1
+        ..joinOffset = Duration.zero;
+      final start = s.cursor;
+      s.cursor = start.add(entry.duration - into);
+      return ScheduledProgram(
+        entry: entry,
+        start: start,
+        end: s.cursor,
+        entryOffset: into,
+        source: ProgramSource.marathon,
+        blockId: block.id,
+      );
+    }
+    final slotEnd = active.scheduledStart.add(block.slotLength!);
+    final entry = s.cursor.isBefore(slotEnd) ? _take(s, block.id, block.lineup!) : null;
+    if (entry == null) {
+      s.active = null;
+      return null;
+    }
+    final start = s.cursor;
+    s.cursor = start.add(entry.duration);
+    return ScheduledProgram(
+      entry: entry,
+      start: start,
+      end: s.cursor,
+      source: ProgramSource.timeSlot,
+      blockId: block.id,
+    );
+  }
+
+  void _beginBlock(PlayoutState s, PlayoutBlock block, DateTime scheduledStart) {
+    s.lastBlockStart = scheduledStart;
+    // Already over (e.g. the channel restarted after it ended): skip it.
+    if (!scheduledStart.add(block.expectedLength).isAfter(s.cursor)) return;
+    final active = ActiveBlock(blockId: block.id, scheduledStart: scheduledStart);
+    // A start up to the grace late is a delayed start (the previous item ran
+    // over), so the marathon plays from the top. Later than that, the channel
+    // was restarted mid-marathon: join the movie on air, partway in.
+    if (block.isMarathon && s.cursor.difference(scheduledStart) > lateStartGrace) {
+      var elapsed = s.cursor.difference(scheduledStart);
+      while (active.nextIndex < block.entries.length && elapsed >= block.entries[active.nextIndex].duration) {
+        elapsed -= block.entries[active.nextIndex].duration;
+        active.nextIndex += 1;
+      }
+      active.joinOffset = elapsed;
+    }
+    s.active = active;
+  }
+
+  /// The first block airing after [PlayoutState.lastBlockStart] (or, when
+  /// there is none, one still running at the cursor or starting later).
+  (PlayoutBlock, DateTime)? _nextOccurrence(PlayoutState s) {
+    if (blocks.isEmpty) return null;
+    final last = s.lastBlockStart;
+    var windowStart = last != null ? last.add(const Duration(milliseconds: 1)) : s.cursor.subtract(_longestBlock);
+    final limit = s.cursor.add(const Duration(days: 400));
+    while (windowStart.isBefore(limit)) {
+      final windowEnd = windowStart.add(const Duration(days: 8));
+      (PlayoutBlock, DateTime)? best;
+      for (final block in blocks.values) {
+        final starts = _startsBetween(block.recurrence, windowStart, windowEnd);
+        if (starts.isNotEmpty && (best == null || starts.first.isBefore(best.$2))) best = (block, starts.first);
+      }
+      if (best != null) return best;
+      windowStart = windowEnd;
+    }
+    return null;
+  }
+
+  /// The next item of [pool] for rotation [poolId], never repeating an item
+  /// before the whole pool has aired. With [fitWithin], only an item at most
+  /// that long is taken: a shuffled pool takes the first one in its order
+  /// that fits, an ordered pool only its next item; null when none fits.
+  ScheduleEntry? _take(PlayoutState s, String poolId, Lineup pool, {Duration? fitWithin}) {
+    if (pool.isEmpty) return null;
+    final rotation = s.rotations.putIfAbsent(poolId, RotationState.new);
+    final key = pool.order == PoolOrder.shuffle
+        ? _takeShuffled(rotation, poolId, pool, fitWithin)
+        : _takeOrdered(rotation, pool, fitWithin);
+    if (key == null) return null;
+    rotation
+      ..aired.add(key)
+      ..lastKey = key;
+    return pool.byKey[key];
+  }
+
+  String? _takeShuffled(RotationState rotation, String poolId, Lineup pool, Duration? fitWithin) {
+    _prepareShuffle(rotation, poolId, pool);
+    for (var i = 0; i < rotation.remaining.length; i++) {
+      final key = rotation.remaining[i];
+      final entry = pool.byKey[key];
+      if (entry == null || rotation.aired.contains(key)) continue;
+      if (fitWithin != null && entry.duration > fitWithin) continue;
+      rotation.remaining.removeAt(i);
+      return key;
+    }
+    return null;
+  }
+
+  /// Make sure [RotationState.remaining] holds at least one item that can
+  /// air: drop stale keys, add items new to the pool, or start a new cycle.
+  void _prepareShuffle(RotationState rotation, String poolId, Lineup pool) {
+    rotation.remaining.removeWhere((key) => !pool.byKey.containsKey(key) || rotation.aired.contains(key));
+    if (rotation.remaining.isNotEmpty) return;
+    // Items added since this cycle's order was drawn join the cycle.
+    final fresh = [
+      for (final e in pool.entries)
+        if (!rotation.aired.contains(e.key)) e.key,
+    ];
+    if (fresh.isNotEmpty) {
+      rotation.remaining = _shuffle(fresh, '$channelId#$poolId#${rotation.cycle}#${rotation.aired.length}');
+      return;
+    }
+    // Everything has aired: start a new cycle.
+    rotation
+      ..cycle += 1
+      ..aired.clear();
+    final order = _shuffle([for (final e in pool.entries) e.key], '$channelId#$poolId#${rotation.cycle}');
+    if (order.length >= 2 && order.first == rotation.lastKey) {
+      order[0] = order[1];
+      order[1] = rotation.lastKey!;
+    }
+    rotation.remaining = order;
+  }
+
+  String? _takeOrdered(RotationState rotation, Lineup pool, Duration? fitWithin) {
+    final keys = pool.entries;
+    String? next;
+    final lastIndex = rotation.lastKey == null ? -1 : keys.indexWhere((e) => e.key == rotation.lastKey);
+    for (var i = lastIndex + 1; i < keys.length && next == null; i++) {
+      if (!rotation.aired.contains(keys[i].key)) next = keys[i].key;
+    }
+    for (var i = 0; i <= lastIndex && i < keys.length && next == null; i++) {
+      if (!rotation.aired.contains(keys[i].key)) next = keys[i].key;
+    }
+    if (next == null) {
+      // Everything has aired: start a new cycle from the top.
+      rotation
+        ..cycle += 1
+        ..aired.clear()
+        ..remaining = [];
+      next = keys.first.key;
+    }
+    if (fitWithin != null && pool.byKey[next]!.duration > fitWithin) return null;
+    return next;
+  }
+
+  List<String> _shuffle(List<String> keys, String seed) {
+    final list = [...keys];
+    final random = _Mulberry32(_fnv1a(seed));
+    for (var i = list.length - 1; i > 0; i--) {
+      final j = random.nextInt(i + 1);
+      final tmp = list[i];
+      list[i] = list[j];
+      list[j] = tmp;
+    }
+    return list;
+  }
+
+  /// Wall-clock starts of [recurrence] in `[from, to)`, in order.
+  List<DateTime> _startsBetween(Recurrence recurrence, DateTime from, DateTime to) {
+    DateTime at(int y, int m, int d) =>
+        utc ? DateTime.utc(y, m, d, 0, recurrence.startMinute) : DateTime(y, m, d, 0, recurrence.startMinute);
+    DateTime day(int y, int m, int d) => utc ? DateTime.utc(y, m, d) : DateTime(y, m, d);
+
+    final result = <DateTime>[];
+    final date = recurrence.date;
+    if (date != null) {
+      final start = at(date.year, date.month, date.day);
+      if (!start.isBefore(from) && start.isBefore(to)) result.add(start);
+      return result;
+    }
+    if (recurrence.weekdays.isEmpty) return result;
+    final local = utc ? from.toUtc() : from.toLocal();
+    // Start a day early so a start earlier in the day than `from` is still
+    // considered on the boundary day.
+    for (var d = day(local.year, local.month, local.day - 1); ; d = day(d.year, d.month, d.day + 1)) {
+      final start = at(d.year, d.month, d.day);
+      if (!start.isBefore(to)) break;
+      if (recurrence.weekdays.contains(d.weekday) && !start.isBefore(from)) result.add(start);
+    }
+    return result;
+  }
+}
+
+List<String> _strings(Object? v) => v is List ? v.whereType<String>().toList() : [];
+
+/// 32-bit FNV-1a hash, used to seed shuffles so every platform agrees.
+int _fnv1a(String input) {
+  var hash = 0x811c9dc5;
+  for (final unit in input.codeUnits) {
+    hash ^= unit;
+    hash = (hash * 0x01000193) & 0xFFFFFFFF;
+  }
+  return hash;
+}
+
+/// Small deterministic PRNG (Mulberry32). `dart:math`'s `Random(seed)` is not
+/// guaranteed to produce the same sequence on every platform.
+class _Mulberry32 {
+  _Mulberry32(int seed) : _state = seed & 0xFFFFFFFF;
+
+  int _state;
+
+  int _next() {
+    _state = (_state + 0x6D2B79F5) & 0xFFFFFFFF;
+    var t = _state;
+    t = _imul(t ^ (t >>> 15), t | 1);
+    t ^= (t + _imul(t ^ (t >>> 7), t | 61)) & 0xFFFFFFFF;
+    return (t ^ (t >>> 14)) & 0xFFFFFFFF;
+  }
+
+  int nextInt(int max) => _next() % max;
+
+  static int _imul(int a, int b) {
+    final aHi = (a >>> 16) & 0xFFFF;
+    final aLo = a & 0xFFFF;
+    final bHi = (b >>> 16) & 0xFFFF;
+    final bLo = b & 0xFFFF;
+    return ((aLo * bLo) + ((((aHi * bLo) + (aLo * bHi)) << 16) & 0xFFFFFFFF)) & 0xFFFFFFFF;
+  }
+}

@@ -1,0 +1,304 @@
+/// Turns channel pools and marathons into concrete, ordered lists of items,
+/// using the connected servers.
+library;
+
+import '../media/library_query.dart';
+import '../media/media_filter.dart';
+import '../media/media_item.dart';
+import '../media/media_kind.dart';
+import '../media/media_library.dart';
+import '../media/media_server_client.dart';
+import '../services/plex_client.dart';
+import '../utils/app_logger.dart';
+import 'channel_schedule.dart';
+import 'virtual_channel.dart';
+
+/// Whether [item] can air on a channel: a video with a known length.
+bool isSchedulable(MediaItem item) => item.kind.isVideo && (item.durationMs ?? 0) > 0;
+
+/// The schedule entry for [item]. Its key is the item's global key, so a
+/// program maps back to the item to play.
+ScheduleEntry scheduleEntryFor(MediaItem item) =>
+    ScheduleEntry(key: item.globalKey, duration: Duration(milliseconds: item.durationMs ?? 0), title: item.title);
+
+/// Resolves pools and marathons against whichever servers are online.
+class LineupResolver {
+  LineupResolver({
+    required Map<String, MediaServerClient> Function() clients,
+    this.pageSize = 200,
+    this.maxShowsPerRule = 300,
+  }) : _clients = clients;
+
+  final Map<String, MediaServerClient> Function() _clients;
+
+  /// Items requested per page while walking a library.
+  final int pageSize;
+
+  /// Upper bound on shows a [ShowRule] pulls in, to keep resolution fast.
+  final int maxShowsPerRule;
+
+  /// Every playable item of [pool], ordered for its [ContentPool.order].
+  ///
+  /// Each source yields one or more groups: a show's episodes in season and
+  /// episode order, a rule's movies by title, a collection in server order.
+  /// [PoolOrder.alternateShows] interleaves the groups; the other orders
+  /// concatenate them (a shuffled pool is reordered by the playout).
+  Future<List<MediaItem>> resolvePool(ContentPool pool) async {
+    final groups = <List<MediaItem>>[];
+    for (final source in pool.sources) {
+      groups.addAll(await _groupsFor(source));
+    }
+    final ordered = pool.order == PoolOrder.alternateShows ? interleave(groups) : [for (final g in groups) ...g];
+    final seen = <String>{};
+    return [
+      for (final item in ordered)
+        if (isSchedulable(item) && seen.add(item.globalKey)) item,
+    ];
+  }
+
+  /// The movies of a marathon, ordered and cut to its range.
+  Future<List<MediaItem>> resolveMarathon(MarathonBlock block) async {
+    final items = await resolveCollection(block.source);
+    final ordered = block.order == MarathonOrder.releaseDate ? sortByRelease(items) : items;
+    return sliceRange(ordered, block.fromIndex, block.toIndex);
+  }
+
+  /// The playable items of a collection or playlist, in the server's order.
+  Future<List<MediaItem>> resolveCollection(CollectionSource source) async {
+    final client = _clients()[source.serverId];
+    if (client == null) return const [];
+    try {
+      final items = source.isPlaylist
+          ? await drainPages(
+              (start, size) => client.fetchPlaylistPage(source.itemId, start: start, size: size),
+              pageSize: pageSize,
+            )
+          : await client.fetchChildren(source.itemId);
+      return items.where(isSchedulable).toList();
+    } catch (e, st) {
+      appLogger.w('Virtual channels: could not load ${source.title}', error: e, stackTrace: st);
+      return const [];
+    }
+  }
+
+  /// The allowed episodes of one show, in season and episode order.
+  Future<List<MediaItem>> resolveShow(ShowSource source) async {
+    final client = _clients()[source.serverId];
+    if (client == null) return const [];
+    try {
+      return episodesInOrder(await client.fetchPlayableDescendants(source.showId), source.episodes);
+    } catch (e, st) {
+      appLogger.w('Virtual channels: could not load episodes of ${source.title}', error: e, stackTrace: st);
+      return const [];
+    }
+  }
+
+  /// Every movie matching [rule], without duplicates across servers, by
+  /// title. Genre is filtered by the server; the other conditions here,
+  /// because the backends differ in which comparisons they support. A server
+  /// that fails is logged and skipped so one offline server never empties a
+  /// channel.
+  Future<List<MediaItem>> resolveMovies(MovieRule rule) async {
+    final seen = <String>{};
+    final result = <MediaItem>[];
+    await _forEachLibrary(rule.serverIds, MediaKind.movie, (client, library) async {
+      final filters = await _serverFilters(client, library, MediaKind.movie, genres: rule.genres);
+      if (filters == null) return;
+      if (rule.unwatchedOnly) filters.add(const LibraryFilter(field: MediaFilterField.unwatched, values: ['1']));
+      for (final item in await _drainLibrary(client, library, MediaKind.movie, filters)) {
+        if (isSchedulable(item) && rule.matches(item) && seen.add(_dedupeKey(item))) result.add(item);
+      }
+    });
+    result.sort((a, b) => _sortTitle(a).compareTo(_sortTitle(b)));
+    return result;
+  }
+
+  /// Every show matching [rule], without duplicates across servers, by title.
+  Future<List<MediaItem>> resolveShows(ShowRule rule) async {
+    final seen = <String>{};
+    final result = <MediaItem>[];
+    await _forEachLibrary(rule.serverIds, MediaKind.show, (client, library) async {
+      final filters = await _serverFilters(client, library, MediaKind.show, genres: rule.genres, tags: rule.tags);
+      if (filters == null) return;
+      for (final show in await _drainLibrary(client, library, MediaKind.show, filters)) {
+        if (rule.matches(show) && seen.add(_dedupeKey(show))) result.add(show);
+      }
+    });
+    result.sort((a, b) => _sortTitle(a).compareTo(_sortTitle(b)));
+    if (result.length > maxShowsPerRule) {
+      appLogger.w('Virtual channels: show rule matched ${result.length} shows; using the first $maxShowsPerRule');
+      return result.sublist(0, maxShowsPerRule);
+    }
+    return result;
+  }
+
+  Future<List<List<MediaItem>>> _groupsFor(PoolSource source) async {
+    switch (source) {
+      case MovieRuleSource(:final rule):
+        return [await resolveMovies(rule)];
+      case final ShowSource show:
+        return [await resolveShow(show)];
+      case ShowRuleSource(:final rule, :final episodes):
+        final groups = <List<MediaItem>>[];
+        for (final show in await resolveShows(rule)) {
+          final serverId = show.serverId;
+          if (serverId == null) continue;
+          groups.add(
+            await resolveShow(
+              ShowSource(serverId: serverId, showId: show.id, title: show.title ?? '', episodes: episodes),
+            ),
+          );
+        }
+        return groups;
+      case CollectionPoolSource(:final collection):
+        return [await resolveCollection(collection)];
+    }
+  }
+
+  Future<void> _forEachLibrary(
+    List<String> serverIds,
+    MediaKind kind,
+    Future<void> Function(MediaServerClient client, MediaLibrary library) visit,
+  ) async {
+    final clients = _clients();
+    final ids = serverIds.isEmpty ? clients.keys.toList() : serverIds.where(clients.containsKey).toList();
+    for (final serverId in ids) {
+      final client = clients[serverId]!;
+      try {
+        for (final library in await client.fetchLibraries()) {
+          if (library.kind == kind && !library.hidden) await visit(client, library);
+        }
+      } catch (e, st) {
+        appLogger.w('Virtual channels: skipping server $serverId', error: e, stackTrace: st);
+      }
+    }
+  }
+
+  Future<List<MediaItem>> _drainLibrary(
+    MediaServerClient client,
+    MediaLibrary library,
+    MediaKind kind,
+    List<LibraryFilter> filters,
+  ) {
+    final query = LibraryQuery(
+      kind: kind,
+      filters: filters,
+      sort: const LibrarySort(field: 'title', direction: LibrarySortDirection.ascending),
+    );
+    return drainPages(
+      (start, size) => client.fetchLibraryPagedContent(
+        library.id,
+        query: query.copyWith(offset: start, limit: size),
+        libraryKind: kind,
+      ),
+      pageSize: pageSize,
+    );
+  }
+
+  /// Server-side filter clauses for [genres] and [tags] in [library]. Returns
+  /// null when the library has none of the wanted values (nothing in it can
+  /// match). A field the library cannot filter on is left to the rule's own
+  /// client-side check.
+  Future<List<LibraryFilter>?> _serverFilters(
+    MediaServerClient client,
+    MediaLibrary library,
+    MediaKind kind, {
+    List<String> genres = const [],
+    List<String> tags = const [],
+  }) async {
+    final filters = <LibraryFilter>[];
+    if (genres.isEmpty && tags.isEmpty) return filters;
+    final available = await client.fetchLibraryFiltersWithValues(library.id, libraryKind: kind);
+    for (final (names, fields) in [
+      (genres, const [MediaFilterField.genre]),
+      // Plex calls tags "labels".
+      (tags, const ['label', MediaFilterField.tag]),
+    ]) {
+      if (names.isEmpty) continue;
+      MediaFilter? filter;
+      for (final candidate in available.filters) {
+        if (fields.contains(candidate.filter)) {
+          filter = candidate;
+          break;
+        }
+      }
+      if (filter == null) continue;
+      var values = available.cachedValues[filter.filter];
+      if (values == null && client is PlexClient) values = await client.getFilterValues(filter.key);
+      if (values == null) continue;
+      final wanted = names.map((n) => n.toLowerCase()).toSet();
+      final ids = [
+        for (final value in values)
+          if (wanted.contains(value.title.toLowerCase())) libraryFilterValueId(value.key, filter.filter),
+      ];
+      if (ids.isEmpty) return null;
+      filters.add(LibraryFilter(field: filter.filter, values: ids));
+    }
+    return filters;
+  }
+}
+
+/// [episodes] allowed by [filter], in season then episode order.
+List<MediaItem> episodesInOrder(List<MediaItem> episodes, EpisodeFilter filter) {
+  final allowed = [
+    for (final e in episodes)
+      if (e.kind == MediaKind.episode && isSchedulable(e) && filter.allows(e)) e,
+  ];
+  final indexed = [for (var i = 0; i < allowed.length; i++) (i, allowed[i])];
+  indexed.sort((a, b) {
+    final bySeason = (a.$2.parentIndex ?? 0).compareTo(b.$2.parentIndex ?? 0);
+    if (bySeason != 0) return bySeason;
+    final byEpisode = (a.$2.index ?? 0).compareTo(b.$2.index ?? 0);
+    return byEpisode != 0 ? byEpisode : a.$1.compareTo(b.$1);
+  });
+  return [for (final pair in indexed) pair.$2];
+}
+
+/// Round-robin merge: the first item of each group, then the second of each,
+/// and so on; groups that run out drop away.
+List<T> interleave<T>(List<List<T>> groups) {
+  final result = <T>[];
+  final longest = groups.fold(0, (max, g) => g.length > max ? g.length : max);
+  for (var i = 0; i < longest; i++) {
+    for (final group in groups) {
+      if (i < group.length) result.add(group[i]);
+    }
+  }
+  return result;
+}
+
+/// [items] sorted oldest release first. Items without a date keep their
+/// relative order after the dated ones.
+List<MediaItem> sortByRelease(List<MediaItem> items) {
+  final indexed = [for (var i = 0; i < items.length; i++) (i, items[i])];
+  String releaseKey(MediaItem item) {
+    final date = item.originallyAvailableAt;
+    if (date != null && date.isNotEmpty) return date;
+    final year = item.year;
+    return year == null ? '~' : '${year.toString().padLeft(4, '0')}-99-99';
+  }
+
+  indexed.sort((a, b) {
+    final byDate = releaseKey(a.$2).compareTo(releaseKey(b.$2));
+    return byDate != 0 ? byDate : a.$1.compareTo(b.$1);
+  });
+  return [for (final pair in indexed) pair.$2];
+}
+
+/// Items [from] through [to] (1-based, inclusive; null [to] = the end).
+List<T> sliceRange<T>(List<T> items, int from, int? to) {
+  final start = (from < 1 ? 1 : from) - 1;
+  final end = to == null || to > items.length ? items.length : to;
+  if (start >= end) return const [];
+  return items.sublist(start, end);
+}
+
+String _sortTitle(MediaItem item) => (item.titleSort ?? item.title ?? '').toLowerCase();
+
+/// Identifies the same title on two servers: its guid when the server gives
+/// one, otherwise title plus year.
+String _dedupeKey(MediaItem item) {
+  final guid = item.guid;
+  if (guid != null && guid.isNotEmpty && !guid.startsWith('local://')) return guid;
+  return '${(item.title ?? '').toLowerCase()}|${item.year ?? ''}';
+}

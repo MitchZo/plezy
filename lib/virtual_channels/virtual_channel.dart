@@ -1,0 +1,637 @@
+/// Data model for virtual channels: user-built "TV channels" that play items
+/// from the user's own libraries on a schedule.
+///
+/// Everything here is plain Dart with hand-written JSON so the feature needs
+/// no code generation and stays easy to merge with upstream Plezy.
+library;
+
+import '../media/media_item.dart';
+
+// ---------------------------------------------------------------------------
+// Rules
+// ---------------------------------------------------------------------------
+
+/// Selects movies by their metadata. Every set field must match (AND);
+/// values inside [genres] are alternatives (OR).
+class MovieRule {
+  const MovieRule({
+    this.genres = const [],
+    this.yearFrom,
+    this.yearTo,
+    this.minRating,
+    this.maxDurationMinutes,
+    this.unwatchedOnly = false,
+    this.excludedContentRatings = const [],
+    this.serverIds = const [],
+  });
+
+  /// Genre names, matched case-insensitively. Empty = any genre.
+  final List<String> genres;
+
+  /// Inclusive release-year bounds.
+  final int? yearFrom;
+  final int? yearTo;
+
+  /// Minimum rating on the server's 0–10 scale.
+  final double? minRating;
+
+  /// Longest runtime allowed, in minutes.
+  final int? maxDurationMinutes;
+
+  final bool unwatchedOnly;
+
+  /// Content ratings to leave out (e.g. `NC-17`), matched case-insensitively.
+  final List<String> excludedContentRatings;
+
+  /// Servers to draw from. Empty = every connected server.
+  final List<String> serverIds;
+
+  /// Whether [item] satisfies every client-side condition of this rule.
+  ///
+  /// Genre is checked only when the item carries genres: list responses do
+  /// not always include them, and the resolver already asks the server to
+  /// filter by genre.
+  bool matches(MediaItem item) {
+    if (!_inYearRange(item.year, yearFrom, yearTo)) return false;
+    if (minRating != null) {
+      final rating = item.rating;
+      if (rating == null || rating < minRating!) return false;
+    }
+    if (maxDurationMinutes != null) {
+      final ms = item.durationMs;
+      if (ms == null || ms > maxDurationMinutes! * 60000) return false;
+    }
+    if (unwatchedOnly && (item.viewCount ?? 0) > 0) return false;
+    if (_hasExcludedRating(item, excludedContentRatings)) return false;
+    return _matchesAnyName(item.genres, genres);
+  }
+
+  Map<String, Object?> toJson() => {
+    if (genres.isNotEmpty) 'genres': genres,
+    if (yearFrom != null) 'yearFrom': yearFrom,
+    if (yearTo != null) 'yearTo': yearTo,
+    if (minRating != null) 'minRating': minRating,
+    if (maxDurationMinutes != null) 'maxDurationMinutes': maxDurationMinutes,
+    if (unwatchedOnly) 'unwatchedOnly': true,
+    if (excludedContentRatings.isNotEmpty) 'excludedContentRatings': excludedContentRatings,
+    if (serverIds.isNotEmpty) 'serverIds': serverIds,
+  };
+
+  factory MovieRule.fromJson(Map<String, Object?> json) => MovieRule(
+    genres: _stringList(json['genres']),
+    yearFrom: _int(json['yearFrom']),
+    yearTo: _int(json['yearTo']),
+    minRating: (json['minRating'] as num?)?.toDouble(),
+    maxDurationMinutes: _int(json['maxDurationMinutes']),
+    unwatchedOnly: json['unwatchedOnly'] == true,
+    excludedContentRatings: _stringList(json['excludedContentRatings']),
+    serverIds: _stringList(json['serverIds']),
+  );
+}
+
+/// Selects whole shows by their metadata ("a type of show"), e.g. every show
+/// in the Animation genre, or every show with the label `Saturday cartoons`.
+class ShowRule {
+  const ShowRule({
+    this.genres = const [],
+    this.tags = const [],
+    this.excludedTags = const [],
+    this.yearFrom,
+    this.yearTo,
+    this.excludedContentRatings = const [],
+    this.excludedShowIds = const [],
+    this.serverIds = const [],
+  });
+
+  /// Genre names (OR). Empty = any genre.
+  final List<String> genres;
+
+  /// Plex labels / Jellyfin tags (OR). Empty = any.
+  final List<String> tags;
+
+  /// Shows carrying any of these labels or tags are left out.
+  final List<String> excludedTags;
+
+  /// Inclusive bounds on the show's first-aired year.
+  final int? yearFrom;
+  final int? yearTo;
+
+  final List<String> excludedContentRatings;
+
+  /// Global keys (`serverId:showId`) of shows to leave out.
+  final List<String> excludedShowIds;
+
+  /// Servers to draw from. Empty = every connected server.
+  final List<String> serverIds;
+
+  /// Whether the show [show] passes the client-side conditions.
+  bool matches(MediaItem show) {
+    if (!_inYearRange(show.year, yearFrom, yearTo)) return false;
+    if (_hasExcludedRating(show, excludedContentRatings)) return false;
+    if (excludedShowIds.contains(show.globalKey)) return false;
+    final showTags = show.labels;
+    if (excludedTags.isNotEmpty && showTags != null) {
+      final excluded = excludedTags.map((t) => t.toLowerCase()).toSet();
+      if (showTags.any((t) => excluded.contains(t.toLowerCase()))) return false;
+    }
+    return _matchesAnyName(show.genres, genres) && _matchesAnyName(showTags, tags);
+  }
+
+  Map<String, Object?> toJson() => {
+    if (genres.isNotEmpty) 'genres': genres,
+    if (tags.isNotEmpty) 'tags': tags,
+    if (excludedTags.isNotEmpty) 'excludedTags': excludedTags,
+    if (yearFrom != null) 'yearFrom': yearFrom,
+    if (yearTo != null) 'yearTo': yearTo,
+    if (excludedContentRatings.isNotEmpty) 'excludedContentRatings': excludedContentRatings,
+    if (excludedShowIds.isNotEmpty) 'excludedShowIds': excludedShowIds,
+    if (serverIds.isNotEmpty) 'serverIds': serverIds,
+  };
+
+  factory ShowRule.fromJson(Map<String, Object?> json) => ShowRule(
+    genres: _stringList(json['genres']),
+    tags: _stringList(json['tags']),
+    excludedTags: _stringList(json['excludedTags']),
+    yearFrom: _int(json['yearFrom']),
+    yearTo: _int(json['yearTo']),
+    excludedContentRatings: _stringList(json['excludedContentRatings']),
+    excludedShowIds: _stringList(json['excludedShowIds']),
+    serverIds: _stringList(json['serverIds']),
+  );
+}
+
+/// Which episodes of a show may air. Applies to one [ShowSource], or to every
+/// show a [ShowRuleSource] finds.
+class EpisodeFilter {
+  const EpisodeFilter({
+    this.seasonFrom,
+    this.seasonTo,
+    this.excludedSeasons = const [],
+    this.excludedEpisodeIds = const [],
+    this.includeSpecials = false,
+  });
+
+  /// Inclusive season bounds. Null = no bound.
+  final int? seasonFrom;
+  final int? seasonTo;
+
+  final List<int> excludedSeasons;
+
+  /// Backend ids of single episodes to leave out.
+  final List<String> excludedEpisodeIds;
+
+  /// Whether season 0 ("Specials") may air.
+  final bool includeSpecials;
+
+  bool allows(MediaItem episode) {
+    final season = episode.parentIndex;
+    if (season == 0 && !includeSpecials) return false;
+    if (season != null) {
+      if (seasonFrom != null && season < seasonFrom!) return false;
+      if (seasonTo != null && season > seasonTo!) return false;
+      if (excludedSeasons.contains(season)) return false;
+    }
+    return !excludedEpisodeIds.contains(episode.id);
+  }
+
+  Map<String, Object?> toJson() => {
+    if (seasonFrom != null) 'seasonFrom': seasonFrom,
+    if (seasonTo != null) 'seasonTo': seasonTo,
+    if (excludedSeasons.isNotEmpty) 'excludedSeasons': excludedSeasons,
+    if (excludedEpisodeIds.isNotEmpty) 'excludedEpisodeIds': excludedEpisodeIds,
+    if (includeSpecials) 'includeSpecials': true,
+  };
+
+  factory EpisodeFilter.fromJson(Map<String, Object?> json) => EpisodeFilter(
+    seasonFrom: _int(json['seasonFrom']),
+    seasonTo: _int(json['seasonTo']),
+    excludedSeasons: _intList(json['excludedSeasons']),
+    excludedEpisodeIds: _stringList(json['excludedEpisodeIds']),
+    includeSpecials: json['includeSpecials'] == true,
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Sources and pools
+// ---------------------------------------------------------------------------
+
+/// One collection or playlist on one server.
+class CollectionSource {
+  const CollectionSource({required this.serverId, required this.itemId, required this.title, this.isPlaylist = false});
+
+  final String serverId;
+
+  /// The collection's or playlist's backend id.
+  final String itemId;
+
+  /// Shown in the UI.
+  final String title;
+
+  /// True for a playlist, false for a collection.
+  final bool isPlaylist;
+
+  Map<String, Object?> toJson() => {
+    'serverId': serverId,
+    'itemId': itemId,
+    'title': title,
+    if (isPlaylist) 'isPlaylist': true,
+  };
+
+  factory CollectionSource.fromJson(Map<String, Object?> json) => CollectionSource(
+    serverId: json['serverId'] as String? ?? '',
+    itemId: json['itemId'] as String? ?? '',
+    title: json['title'] as String? ?? '',
+    isPlaylist: json['isPlaylist'] == true,
+  );
+}
+
+/// Something a lineup draws items from. A [ContentPool] mixes any number.
+sealed class PoolSource {
+  const PoolSource();
+
+  Map<String, Object?> toJson();
+
+  static PoolSource? fromJson(Map<String, Object?> json) => switch (json['type']) {
+    'movies' => MovieRuleSource(MovieRule.fromJson(_map(json['rule']))),
+    'show' => ShowSource(
+      serverId: json['serverId'] as String? ?? '',
+      showId: json['showId'] as String? ?? '',
+      title: json['title'] as String? ?? '',
+      episodes: EpisodeFilter.fromJson(_map(json['episodes'])),
+    ),
+    'showRule' => ShowRuleSource(
+      ShowRule.fromJson(_map(json['rule'])),
+      episodes: EpisodeFilter.fromJson(_map(json['episodes'])),
+    ),
+    'collection' => CollectionPoolSource(CollectionSource.fromJson(_map(json['collection']))),
+    _ => null,
+  };
+}
+
+/// Movies matching a [MovieRule].
+class MovieRuleSource extends PoolSource {
+  const MovieRuleSource(this.rule);
+
+  final MovieRule rule;
+
+  @override
+  Map<String, Object?> toJson() => {'type': 'movies', 'rule': rule.toJson()};
+}
+
+/// The episodes of one show.
+class ShowSource extends PoolSource {
+  const ShowSource({
+    required this.serverId,
+    required this.showId,
+    required this.title,
+    this.episodes = const EpisodeFilter(),
+  });
+
+  final String serverId;
+  final String showId;
+  final String title;
+  final EpisodeFilter episodes;
+
+  @override
+  Map<String, Object?> toJson() => {
+    'type': 'show',
+    'serverId': serverId,
+    'showId': showId,
+    'title': title,
+    'episodes': episodes.toJson(),
+  };
+}
+
+/// The episodes of every show matching a [ShowRule].
+class ShowRuleSource extends PoolSource {
+  const ShowRuleSource(this.rule, {this.episodes = const EpisodeFilter()});
+
+  final ShowRule rule;
+  final EpisodeFilter episodes;
+
+  @override
+  Map<String, Object?> toJson() => {'type': 'showRule', 'rule': rule.toJson(), 'episodes': episodes.toJson()};
+}
+
+/// The items of a collection or playlist.
+class CollectionPoolSource extends PoolSource {
+  const CollectionPoolSource(this.collection);
+
+  final CollectionSource collection;
+
+  @override
+  Map<String, Object?> toJson() => {'type': 'collection', 'collection': collection.toJson()};
+}
+
+/// How a pool's items follow one another. Whatever the order, every item
+/// airs once before any item airs again.
+enum PoolOrder {
+  /// A new random order every cycle.
+  shuffle('shuffle'),
+
+  /// Each show's episodes in season and episode order, one show after
+  /// another (sources in the order listed); movies and collection items in
+  /// source order. A single show loops from its first allowed episode.
+  inOrder('inOrder'),
+
+  /// Like [inOrder], but the shows take turns: one episode of each show, then
+  /// the next episode of each, and so on.
+  alternateShows('alternateShows');
+
+  const PoolOrder(this.id);
+
+  /// Persisted form; never rename.
+  final String id;
+
+  static PoolOrder fromId(String? id) => values.firstWhere((v) => v.id == id, orElse: () => shuffle);
+}
+
+/// What a lineup or a time slot draws from.
+class ContentPool {
+  const ContentPool({this.sources = const [], this.order = PoolOrder.shuffle});
+
+  final List<PoolSource> sources;
+  final PoolOrder order;
+
+  bool get isEmpty => sources.isEmpty;
+
+  Map<String, Object?> toJson() => {
+    'sources': [for (final s in sources) s.toJson()],
+    'order': order.id,
+  };
+
+  factory ContentPool.fromJson(Map<String, Object?> json) {
+    final raw = json['sources'];
+    return ContentPool(
+      sources: [
+        if (raw is List)
+          for (final s in raw)
+            if (PoolSource.fromJson(_map(s)) case final source?) source,
+      ],
+      order: PoolOrder.fromId(json['order'] as String?),
+    );
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Blocks
+// ---------------------------------------------------------------------------
+
+/// When a block airs: on chosen weekdays, or once on a date.
+class Recurrence {
+  const Recurrence.weekly({required this.weekdays, required this.startMinute}) : date = null;
+
+  const Recurrence.once({required DateTime this.date, required this.startMinute}) : weekdays = const [];
+
+  const Recurrence._(this.weekdays, this.date, this.startMinute);
+
+  /// [DateTime.monday] … [DateTime.sunday]. Empty for a one-off block.
+  final List<int> weekdays;
+
+  /// The calendar day of a one-off block; only year, month and day are used.
+  final DateTime? date;
+
+  /// Minutes after local midnight, 0–1439.
+  final int startMinute;
+
+  bool get isOnce => date != null;
+
+  Map<String, Object?> toJson() => {
+    if (date != null) 'date': '${date!.year.toString().padLeft(4, '0')}-${_two(date!.month)}-${_two(date!.day)}',
+    if (date == null) 'weekdays': weekdays,
+    'startMinute': startMinute,
+  };
+
+  factory Recurrence.fromJson(Map<String, Object?> json) {
+    final rawDate = json['date'] as String?;
+    final parsed = rawDate == null ? null : DateTime.tryParse(rawDate);
+    final rawDays = json['weekdays'];
+    return Recurrence._(
+      [
+        if (rawDays is List)
+          for (final d in rawDays)
+            if (_int(d) case final day? when day >= DateTime.monday && day <= DateTime.sunday) day,
+      ],
+      parsed == null ? null : DateTime(parsed.year, parsed.month, parsed.day),
+      _clampMinute(_int(json['startMinute']) ?? 0),
+    );
+  }
+}
+
+/// Order of the movies inside a marathon.
+enum MarathonOrder {
+  /// Oldest release first (falls back to year, then the server's order).
+  releaseDate('releaseDate'),
+
+  /// The order the server returns the collection's children.
+  collection('collection');
+
+  const MarathonOrder(this.id);
+
+  final String id;
+
+  static MarathonOrder fromId(String? id) => values.firstWhere((v) => v.id == id, orElse: () => releaseDate);
+}
+
+/// Something that interrupts a channel's normal lineup at set times.
+sealed class ChannelBlock {
+  const ChannelBlock({required this.id, required this.title, required this.recurrence});
+
+  final String id;
+  final String title;
+  final Recurrence recurrence;
+
+  Map<String, Object?> toJson();
+
+  static ChannelBlock? fromJson(Map<String, Object?> json) => switch (json['type']) {
+    'marathon' => MarathonBlock(
+      id: json['id'] as String? ?? '',
+      title: json['title'] as String? ?? '',
+      recurrence: Recurrence.fromJson(_map(json['recurrence'])),
+      source: CollectionSource.fromJson(_map(json['source'])),
+      order: MarathonOrder.fromId(json['order'] as String?),
+      fromIndex: _int(json['fromIndex']) ?? 1,
+      toIndex: _int(json['toIndex']),
+    ),
+    'timeSlot' => TimeSlotBlock(
+      id: json['id'] as String? ?? '',
+      title: json['title'] as String? ?? '',
+      recurrence: Recurrence.fromJson(_map(json['recurrence'])),
+      pool: ContentPool.fromJson(_map(json['pool'])),
+      lengthMinutes: _int(json['lengthMinutes']) ?? 60,
+    ),
+    _ => null,
+  };
+}
+
+/// A collection played start to finish, in order, every time it airs.
+class MarathonBlock extends ChannelBlock {
+  const MarathonBlock({
+    required super.id,
+    required super.title,
+    required super.recurrence,
+    required this.source,
+    this.order = MarathonOrder.releaseDate,
+    this.fromIndex = 1,
+    this.toIndex,
+  });
+
+  final CollectionSource source;
+  final MarathonOrder order;
+
+  /// First movie, 1-based, after ordering.
+  final int fromIndex;
+
+  /// Last movie, 1-based and inclusive. Null = through the end.
+  final int? toIndex;
+
+  @override
+  Map<String, Object?> toJson() => {
+    'type': 'marathon',
+    'id': id,
+    'title': title,
+    'recurrence': recurrence.toJson(),
+    'source': source.toJson(),
+    'order': order.id,
+    'fromIndex': fromIndex,
+    if (toIndex != null) 'toIndex': toIndex,
+  };
+}
+
+/// A fixed window filled from a pool, e.g. Saturday-morning cartoons from
+/// 6:00 to 10:00. Each airing continues the pool's rotation where the last
+/// one stopped, and the last episode plays to its end even past the window.
+class TimeSlotBlock extends ChannelBlock {
+  const TimeSlotBlock({
+    required super.id,
+    required super.title,
+    required super.recurrence,
+    required this.pool,
+    required this.lengthMinutes,
+  });
+
+  final ContentPool pool;
+
+  /// Length of the window, in minutes.
+  final int lengthMinutes;
+
+  Duration get length => Duration(minutes: lengthMinutes);
+
+  @override
+  Map<String, Object?> toJson() => {
+    'type': 'timeSlot',
+    'id': id,
+    'title': title,
+    'recurrence': recurrence.toJson(),
+    'pool': pool.toJson(),
+    'lengthMinutes': lengthMinutes,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Channel
+// ---------------------------------------------------------------------------
+
+/// A user-built channel.
+class VirtualChannel {
+  const VirtualChannel({
+    required this.id,
+    required this.number,
+    required this.name,
+    required this.lineup,
+    this.countsTowardHistory = false,
+    this.blocks = const [],
+  });
+
+  final String id;
+  final int number;
+  final String name;
+
+  /// What plays when no block is airing.
+  final ContentPool lineup;
+
+  /// Whether watching this channel reports progress and scrobbles.
+  final bool countsTowardHistory;
+
+  final List<ChannelBlock> blocks;
+
+  VirtualChannel copyWith({
+    int? number,
+    String? name,
+    ContentPool? lineup,
+    bool? countsTowardHistory,
+    List<ChannelBlock>? blocks,
+  }) => VirtualChannel(
+    id: id,
+    number: number ?? this.number,
+    name: name ?? this.name,
+    lineup: lineup ?? this.lineup,
+    countsTowardHistory: countsTowardHistory ?? this.countsTowardHistory,
+    blocks: blocks ?? this.blocks,
+  );
+
+  Map<String, Object?> toJson() => {
+    'id': id,
+    'number': number,
+    'name': name,
+    'lineup': lineup.toJson(),
+    if (countsTowardHistory) 'countsTowardHistory': true,
+    if (blocks.isNotEmpty) 'blocks': [for (final b in blocks) b.toJson()],
+  };
+
+  factory VirtualChannel.fromJson(Map<String, Object?> json) {
+    final rawBlocks = json['blocks'];
+    return VirtualChannel(
+      id: json['id'] as String? ?? '',
+      number: _int(json['number']) ?? 0,
+      name: json['name'] as String? ?? '',
+      lineup: ContentPool.fromJson(_map(json['lineup'])),
+      countsTowardHistory: json['countsTowardHistory'] == true,
+      blocks: [
+        if (rawBlocks is List)
+          for (final b in rawBlocks)
+            if (ChannelBlock.fromJson(_map(b)) case final block?) block,
+      ],
+    );
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Helpers
+// ---------------------------------------------------------------------------
+
+bool _inYearRange(int? year, int? from, int? to) {
+  if (from != null && (year == null || year < from)) return false;
+  if (to != null && (year == null || year > to)) return false;
+  return true;
+}
+
+bool _hasExcludedRating(MediaItem item, List<String> excluded) {
+  if (excluded.isEmpty) return false;
+  final rating = item.contentRating?.toLowerCase();
+  return rating != null && excluded.any((r) => r.toLowerCase() == rating);
+}
+
+/// True when [wanted] is empty, when the item does not list [have] (the
+/// server already filtered), or when they share a name.
+bool _matchesAnyName(List<String>? have, List<String> wanted) {
+  if (wanted.isEmpty || have == null || have.isEmpty) return true;
+  final set = wanted.map((w) => w.toLowerCase()).toSet();
+  return have.any((h) => set.contains(h.toLowerCase()));
+}
+
+String _two(int v) => v.toString().padLeft(2, '0');
+
+int _clampMinute(int v) => v < 0 ? 0 : (v > 1439 ? 1439 : v);
+
+int? _int(Object? v) => v is int ? v : (v is num ? v.toInt() : null);
+
+List<int> _intList(Object? v) => [
+  if (v is List)
+    for (final e in v)
+      if (_int(e) case final i?) i,
+];
+
+List<String> _stringList(Object? v) => v is List ? v.whereType<String>().toList() : const [];
+
+Map<String, Object?> _map(Object? v) => v is Map ? v.cast<String, Object?>() : const {};
