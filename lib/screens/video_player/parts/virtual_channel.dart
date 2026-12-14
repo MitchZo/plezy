@@ -2,8 +2,8 @@ part of '../../video_player_screen.dart';
 
 extension _VideoPlayerVirtualChannelMethods on VideoPlayerScreenState {
   /// Whether this playback reports progress and scrobbles. A virtual channel
-  /// only does when it counts toward watch history; everything else always
-  /// does.
+  /// never does (its credits prompt marks programs watched on request);
+  /// everything else always does.
   bool get _reportsWatchHistory => widget.channel?.countsTowardHistory ?? true;
 
   /// Seek handler for a virtual channel's controls: the viewer cannot seek a
@@ -76,4 +76,10 @@ extension _VideoPlayerVirtualChannelMethods on VideoPlayerScreenState {
       if (mounted) _clearEpisodeLoadingFlags();
     }
   }
+
+  /// Move focus into the credits prompt when it is showing.
+  bool _focusChannelCreditsPrompt() => _channelCreditsKey.currentState?.takeFocus() ?? false;
+
+  /// The server the program on air comes from, or null when it is offline.
+  MediaServerClient? _channelItemClient() => _getOnlineMediaServerClient(context);
 }

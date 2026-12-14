@@ -201,4 +201,46 @@ void main() {
       expect(channel.blocks, isEmpty);
     });
   });
+
+  group('channel kind', () {
+    VirtualChannel channelWith(List<PoolSource> sources, {ChannelKind? kind}) =>
+        VirtualChannel(id: 'c', number: 101, name: 'C', lineup: ContentPool(sources: sources), kind: kind);
+
+    test('is saved and loaded', () {
+      final channel = channelWith(const [], kind: ChannelKind.pickedMovies);
+      expect(VirtualChannel.fromJson(channel.toJson()).kind, ChannelKind.pickedMovies);
+    });
+
+    test('an older channel gets the kind its lineup fits', () {
+      const show = ShowSource(serverId: 's', showId: '1', title: 'Cheers');
+      expect(channelWith(const [show]).effectiveKind, ChannelKind.oneShow);
+      expect(
+        channelWith(const [show, ShowSource(serverId: 's', showId: '2', title: 'Frasier')]).effectiveKind,
+        ChannelKind.shows,
+      );
+      expect(
+        channelWith(const [MovieRuleSource(MovieRule(genres: ['Action']))]).effectiveKind,
+        ChannelKind.movieFilters,
+      );
+      expect(
+        channelWith(const [MovieSource(serverId: 's', movieId: '9', title: 'Alien')]).effectiveKind,
+        ChannelKind.pickedMovies,
+      );
+      expect(
+        channelWith(const [CollectionPoolSource(CollectionSource(serverId: 's', itemId: 'x', title: 'Oscars'))])
+            .effectiveKind,
+        ChannelKind.pickedMovies,
+      );
+    });
+
+    test('a saved kind wins over the lineup', () {
+      const show = ShowSource(serverId: 's', showId: '1', title: 'Cheers');
+      expect(channelWith(const [show], kind: ChannelKind.shows).effectiveKind, ChannelKind.shows);
+    });
+  });
+
+  test('release-date order is saved and loaded', () {
+    const pool = ContentPool(order: PoolOrder.releaseDate);
+    expect(ContentPool.fromJson(pool.toJson()).order, PoolOrder.releaseDate);
+  });
 }

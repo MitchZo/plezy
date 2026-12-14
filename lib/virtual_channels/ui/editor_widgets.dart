@@ -6,9 +6,37 @@ import 'package:flutter/material.dart';
 import 'package:material_symbols_icons/symbols.dart';
 
 import '../../focus/focusable_wrapper.dart';
+import '../../focus/key_event_utils.dart';
 import '../../i18n/strings.g.dart';
 import '../../theme/mono_tokens.dart';
 import '../../utils/dialogs.dart';
+
+/// A page of the channel screens: a title bar over [body], with the remote's
+/// Back button (and Escape) closing the page like every other Plezy screen.
+/// [onBack], when given, runs instead of closing, e.g. to ask about unsaved
+/// changes.
+class EditorPage extends StatelessWidget {
+  const EditorPage({super.key, required this.title, required this.body, this.onBack});
+
+  final String title;
+  final Widget body;
+  final VoidCallback? onBack;
+
+  @override
+  Widget build(BuildContext context) {
+    return Focus(
+      canRequestFocus: false,
+      onKeyEvent: (_, event) {
+        final back = onBack;
+        return back == null ? handleBackKeyNavigation(context, event) : handleBackKeyAction(event, back);
+      },
+      child: Scaffold(
+        appBar: AppBar(title: Text(title)),
+        body: body,
+      ),
+    );
+  }
+}
 
 /// A muted heading over a group of rows.
 class SectionLabel extends StatelessWidget {
@@ -31,6 +59,7 @@ class SettingRow extends StatelessWidget {
     required this.title,
     required this.onSelect,
     this.value,
+    this.subtitle,
     this.icon,
     this.autofocus = false,
     this.emphasized = false,
@@ -39,6 +68,9 @@ class SettingRow extends StatelessWidget {
 
   final String title;
   final String? value;
+
+  /// A muted line under [title] that explains the choice.
+  final String? subtitle;
   final IconData? icon;
   final VoidCallback onSelect;
   final bool autofocus;
@@ -55,7 +87,7 @@ class SettingRow extends StatelessWidget {
       useBackgroundFocus: true,
       disableScale: true,
       onSelect: onSelect,
-      semanticLabel: value == null ? title : '$title, $value',
+      semanticLabel: [title, ?subtitle, ?value].join(', '),
       child: InkWell(
         canRequestFocus: false,
         onTap: onSelect,
@@ -65,12 +97,25 @@ class SettingRow extends StatelessWidget {
             children: [
               if (icon != null) ...[Icon(icon, color: color), const SizedBox(width: 12)],
               Expanded(
-                child: Text(
-                  title,
-                  style: theme.textTheme.bodyLarge?.copyWith(
-                    color: color,
-                    fontWeight: emphasized ? .w700 : .w500,
-                  ),
+                child: Column(
+                  crossAxisAlignment: .start,
+                  children: [
+                    Text(
+                      title,
+                      style: theme.textTheme.bodyLarge?.copyWith(
+                        color: color,
+                        fontWeight: emphasized ? .w700 : .w500,
+                      ),
+                    ),
+                    if (subtitle != null)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 2),
+                        child: Text(
+                          subtitle!,
+                          style: theme.textTheme.bodyMedium?.copyWith(color: tokens(context).textMuted),
+                        ),
+                      ),
+                  ],
                 ),
               ),
               if (value != null)
@@ -153,6 +198,77 @@ class _ChoiceDialogState<T> extends State<_ChoiceDialog<T>> {
                   onSelect: () => Navigator.of(context).pop(_selected),
                 ),
             ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// A large choice card, e.g. one kind of channel: an icon, a title and a
+/// line explaining it. [selected] draws it filled.
+class ChoiceTile extends StatelessWidget {
+  const ChoiceTile({
+    super.key,
+    required this.icon,
+    required this.title,
+    required this.subtitle,
+    required this.onSelect,
+    this.selected = false,
+    this.autofocus = false,
+  });
+
+  final IconData icon;
+  final String title;
+  final String subtitle;
+  final VoidCallback onSelect;
+  final bool selected;
+  final bool autofocus;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final foreground = selected ? scheme.onPrimary : null;
+    return FocusableWrapper(
+      autofocus: autofocus,
+      autoScroll: true,
+      onSelect: onSelect,
+      semanticLabel: '$title, $subtitle',
+      child: Material(
+        color: selected ? scheme.primary : scheme.surfaceContainerHigh,
+        borderRadius: const BorderRadius.all(Radius.circular(14)),
+        clipBehavior: .antiAlias,
+        child: InkWell(
+          canRequestFocus: false,
+          onTap: onSelect,
+          child: Padding(
+            padding: const EdgeInsets.all(20),
+            child: Row(
+              crossAxisAlignment: .start,
+              children: [
+                Icon(icon, size: 30, color: foreground),
+                const SizedBox(width: 16),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: .start,
+                    children: [
+                      Text(
+                        title,
+                        style: theme.textTheme.titleMedium?.copyWith(fontWeight: .w600, color: foreground),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        subtitle,
+                        style: theme.textTheme.bodyMedium?.copyWith(
+                          color: selected ? foreground?.withValues(alpha: 0.75) : tokens(context).textMuted,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
           ),
         ),
       ),

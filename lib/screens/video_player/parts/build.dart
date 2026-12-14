@@ -346,6 +346,7 @@ extension _VideoPlayerBuildMethods on VideoPlayerScreenState {
                         // and LIVE badge, no timeline, skips or speed control.
                         isLive: widget.isLive || widget.channel != null,
                         isBroadcast: widget.channel != null,
+                        onBroadcastDown: widget.channel != null ? _focusChannelCreditsPrompt : null,
                         liveChannelName: switch (widget.channel) {
                           final channel? => '${channel.channelNumber} · ${channel.channelName}',
                           null => _live.channelName,
@@ -377,6 +378,14 @@ extension _VideoPlayerBuildMethods on VideoPlayerScreenState {
                 onCancel: _cancelAutoPlay,
                 onPlayNext: _playNext,
               ),
+              // A channel's "Seen it?" card during the credits.
+              if (widget.channel != null && player != null)
+                ChannelCreditsPrompt(
+                  key: _channelCreditsKey,
+                  player: player!,
+                  item: _currentMetadata,
+                  client: _channelItemClient(),
+                ),
               // "Still watching?" overlay (hidden in PiP mode)
               VideoPlayerStillWatchingOverlay(
                 visible: _showStillWatchingPrompt,

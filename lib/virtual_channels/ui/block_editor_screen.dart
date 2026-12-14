@@ -466,8 +466,8 @@ class _BlockEditorScreenState extends State<BlockEditorScreen> {
           : '$next · ${t.virtualChannels.untilAbout(time: formatClockTime(end, is24Hour: is24Hour))}';
     }
 
-    return Scaffold(
-      appBar: AppBar(title: Text(_screenTitle)),
+    return EditorPage(
+      title: _screenTitle,
       body: ListView(
         padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
         children: [
@@ -603,6 +603,7 @@ String _orderLabel(PoolOrder order) => switch (order) {
   PoolOrder.shuffle => t.virtualChannels.orderShuffle,
   PoolOrder.inOrder => t.virtualChannels.orderInOrder,
   PoolOrder.alternateShows => t.virtualChannels.orderAlternate,
+  PoolOrder.releaseDate => t.virtualChannels.releaseDate,
 };
 
 String _dateLabel(DateTime day) => DateFormat.yMMMEd(LocaleSettings.currentLocale.intlLocaleName).format(day);

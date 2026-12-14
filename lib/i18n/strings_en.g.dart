@@ -665,6 +665,228 @@ class Translations$virtualChannels$en {
 
 	/// en: '${h} h ${m} min'
 	String durationHoursMinutes({required Object h, required Object m}) => '${h} h ${m} min';
+
+	/// en: 'What kind of channel?'
+	String get kindTitle => 'What kind of channel?';
+
+	/// en: 'Kind of channel'
+	String get kindSection => 'Kind of channel';
+
+	/// en: 'Change'
+	String get change => 'Change';
+
+	/// en: 'One show on a loop'
+	String get kindOneShow => 'One show on a loop';
+
+	/// en: 'A Simpsons channel: seasons 1 to 8, over and over'
+	String get kindOneShowHint => 'A Simpsons channel: seasons 1 to 8, over and over';
+
+	/// en: 'Shows'
+	String get kindShows => 'Shows';
+
+	/// en: 'Shows you pick, or every show with a genre or tag: sitcoms, cartoons'
+	String get kindShowsHint => 'Shows you pick, or every show with a genre or tag: sitcoms, cartoons';
+
+	/// en: 'Movies by genre or decade'
+	String get kindMovieFilters => 'Movies by genre or decade';
+
+	/// en: 'An \'80s action channel; new matches join on their own'
+	String get kindMovieFiltersHint => 'An \'80s action channel; new matches join on their own';
+
+	/// en: 'Picked movies or a collection'
+	String get kindPickedMovies => 'Picked movies or a collection';
+
+	/// en: 'Exactly the movies you choose: Oscar nominees, a franchise'
+	String get kindPickedMoviesHint => 'Exactly the movies you choose: Oscar nominees, a franchise';
+
+	/// en: 'Seasonal'
+	String get kindSeasonal => 'Seasonal';
+
+	/// en: 'Movies and holiday episodes that follow the calendar: Halloween in the fall, Christmas in winter'
+	String get kindSeasonalHint => 'Movies and holiday episodes that follow the calendar: Halloween in the fall, Christmas in winter';
+
+	/// en: 'What plays'
+	String get sectionWhatPlays => 'What plays';
+
+	/// en: 'How it plays'
+	String get sectionHowItPlays => 'How it plays';
+
+	/// en: 'Special programming (optional)'
+	String get sectionSpecial => 'Special programming (optional)';
+
+	/// en: 'Name and number'
+	String get sectionNameNumber => 'Name and number';
+
+	/// en: 'Choose a kind of channel first'
+	String get chooseKindFirst => 'Choose a kind of channel first';
+
+	/// en: 'Show'
+	String get show => 'Show';
+
+	/// en: 'Choose a show'
+	String get chooseShow => 'Choose a show';
+
+	/// en: 'Seasons and episodes'
+	String get seasonsAndEpisodes => 'Seasons and episodes';
+
+	/// en: 'Shows you pick'
+	String get showsYouPick => 'Shows you pick';
+
+	/// en: 'Every show with a genre or tag · new matches join on their own'
+	String get showsByRuleHint => 'Every show with a genre or tag · new matches join on their own';
+
+	/// en: 'Movies that are'
+	String get moviesThatAre => 'Movies that are';
+
+	/// en: 'Narrow it down (optional)'
+	String get narrowItDown => 'Narrow it down (optional)';
+
+	/// en: 'Also play particular movies (optional)'
+	String get alsoPlayParticular => 'Also play particular movies (optional)';
+
+	/// en: 'Only what you list here plays'
+	String get onlyListedPlays => 'Only what you list here plays';
+
+	/// en: 'Add a collection'
+	String get addCollectionShort => 'Add a collection';
+
+	/// en: 'Watching a channel never marks anything watched. During the credits you can mark it watched and rate it.'
+	String get noHistoryNote => 'Watching a channel never marks anything watched. During the credits you can mark it watched and rate it.';
+
+	/// en: 'Everything airs once before any repeats'
+	String get orderShuffleHint => 'Everything airs once before any repeats';
+
+	/// en: 'Each show season by season, one show after another'
+	String get orderInOrderShowsHint => 'Each show season by season, one show after another';
+
+	/// en: 'From the first episode to the last, then it starts over'
+	String get orderInOrderOneShowHint => 'From the first episode to the last, then it starts over';
+
+	/// en: 'In the order listed, then it starts over'
+	String get orderInOrderMoviesHint => 'In the order listed, then it starts over';
+
+	/// en: 'The next episode of each show in rotation, like a weeknight lineup'
+	String get orderAlternateHint => 'The next episode of each show in rotation, like a weeknight lineup';
+
+	/// en: 'Oldest first, then it starts over'
+	String get orderReleaseHint => 'Oldest first, then it starts over';
+
+	/// en: 'Blocks at set times; the lineup pauses while one airs'
+	String get specialHint => 'Blocks at set times; the lineup pauses while one airs';
+
+	/// en: 'Named from what plays until you change it'
+	String get nameAutoHint => 'Named from what plays until you change it';
+
+	/// en: 'This channel'
+	String get thisChannel => 'This channel';
+
+	/// en: 'Pick what kind of channel you want. This panel then describes what it will play and what would be on if you tuned in now.'
+	String get pickKindPanel => 'Pick what kind of channel you want. This panel then describes what it will play and what would be on if you tuned in now.';
+
+	/// en: 'If you tuned in now'
+	String get ifTunedInNow => 'If you tuned in now';
+
+	/// en: 'Now · ${minutes} min left'
+	String nowLeft({required Object minutes}) => 'Now · ${minutes} min left';
+
+	/// en: 'Save changes'
+	String get saveChanges => 'Save changes';
+
+	/// en: 'Save changes to ${name}?'
+	String unsavedTitle({required Object name}) => 'Save changes to ${name}?';
+
+	/// en: 'Save'
+	String get save => 'Save';
+
+	/// en: 'Discard changes'
+	String get discardChanges => 'Discard changes';
+
+	/// en: 'Keep editing'
+	String get keepEditing => 'Keep editing';
+
+	/// en: 'Plays ${parts}, ${order}.'
+	String summaryPlays({required Object parts, required Object order}) => 'Plays ${parts}, ${order}.';
+
+	/// en: 'shuffled so everything airs once before any repeats'
+	String get phraseShuffle => 'shuffled so everything airs once before any repeats';
+
+	/// en: 'in order, starting over at the end'
+	String get phraseInOrder => 'in order, starting over at the end';
+
+	/// en: 'with the shows taking turns'
+	String get phraseAlternate => 'with the shows taking turns';
+
+	/// en: 'oldest first, starting over at the end'
+	String get phraseRelease => 'oldest first, starting over at the end';
+
+	/// en: '(one) {Plus ${n} scheduled block.} (other) {Plus ${n} scheduled blocks.}'
+	String summaryBlocks({required num n}) => (_root.$meta.cardinalResolver ?? PluralResolvers.cardinal('en'))(n,
+		one: 'Plus ${n} scheduled block.',
+		other: 'Plus ${n} scheduled blocks.',
+	);
+
+	/// en: '(one) {${n} show you picked} (other) {${n} shows you picked}'
+	String pickedShowsCount({required num n}) => (_root.$meta.cardinalResolver ?? PluralResolvers.cardinal('en'))(n,
+		one: '${n} show you picked',
+		other: '${n} shows you picked',
+	);
+
+	/// en: '(one) {${n} movie you picked} (other) {${n} movies you picked}'
+	String pickedMoviesCount({required num n}) => (_root.$meta.cardinalResolver ?? PluralResolvers.cardinal('en'))(n,
+		one: '${n} movie you picked',
+		other: '${n} movies you picked',
+	);
+
+	/// en: '(one) {${n} collection} (other) {${n} collections}'
+	String collectionsCount({required num n}) => (_root.$meta.cardinalResolver ?? PluralResolvers.cardinal('en'))(n,
+		one: '${n} collection',
+		other: '${n} collections',
+	);
+
+	/// en: 'every show that is ${rule}'
+	String everyShowThatIs({required Object rule}) => 'every show that is ${rule}';
+
+	/// en: 'every movie'
+	String get everyMovie => 'every movie';
+
+	/// en: 'movies that are ${filters}'
+	String moviesThatAreSummary({required Object filters}) => 'movies that are ${filters}';
+
+	/// en: 'nothing yet'
+	String get nothingYet => 'nothing yet';
+
+	/// en: 'Seen it?'
+	String get seenIt => 'Seen it?';
+
+	/// en: 'Mark as watched'
+	String get markWatched => 'Mark as watched';
+
+	/// en: 'Rate it · also marks it watched'
+	String get rateIt => 'Rate it · also marks it watched';
+
+	/// en: 'Marked as watched'
+	String get markedWatched => 'Marked as watched';
+
+	/// en: 'Rating saved'
+	String get ratingSaved => 'Rating saved';
+
+	/// en: 'Liked it'
+	String get liked => 'Liked it';
+
+	/// en: 'Didn\'t like it'
+	String get disliked => 'Didn\'t like it';
+
+	/// en: 'Could not save that to the server'
+	String get couldNotSave => 'Could not save that to the server';
+
+	/// en: '${n} stars'
+	String starsSemantic({required Object n}) => '${n} stars';
+
+	/// en: 'Press Down to mark watched or rate'
+	String get pressDownToRate => 'Press Down to mark watched or rate';
+
+	/// en: 'Back to close'
+	String get backToClose => 'Back to close';
 }
 
 // Path: app

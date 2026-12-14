@@ -95,6 +95,7 @@ import '../utils/snackbar_helper.dart';
 import '../utils/stream_buffer_sizing.dart';
 import '../utils/video_player_navigation.dart';
 import '../virtual_channels/channel_playback_controller.dart';
+import '../virtual_channels/ui/credits_prompt.dart';
 import '../utils/android_exit_diagnostics.dart';
 import 'video_player/completion_latch.dart';
 import 'video_player/episode_session_state.dart';
@@ -721,6 +722,9 @@ class VideoPlayerScreenState extends State<VideoPlayerScreen>
   /// When a virtual channel was last paused (by the system, never the
   /// viewer), so resuming can catch up with the broadcast.
   DateTime? _channelPausedAt;
+
+  /// The "Seen it?" card a channel shows during the credits.
+  final _channelCreditsKey = GlobalKey<ChannelCreditsPromptState>();
 
   int _pendingSubtitleCycleCount = 0;
   bool _subtitleCycleDrainActive = false;

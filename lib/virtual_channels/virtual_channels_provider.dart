@@ -128,6 +128,15 @@ class VirtualChannelsProvider extends ChangeNotifier {
     return _service.run(profileId, channel, until: until);
   }
 
+  /// What an unsaved [draft] of a channel would air from now through
+  /// [until], continuing the saved channel's rotation when it has one;
+  /// nothing is saved.
+  Future<ChannelRun?> previewSchedule(VirtualChannel draft, {required DateTime until}) async {
+    final profileId = _profileId;
+    if (profileId == null) return null;
+    return _service.run(profileId, draft, until: until, persist: false);
+  }
+
   /// What to open when tuning to [channel] now, or null when nothing airs
   /// now or soon.
   Future<ChannelTuneTarget?> tune(VirtualChannel channel) async {
@@ -197,8 +206,10 @@ class _ChannelController implements ChannelPlaybackController {
   @override
   int get channelNumber => _channel.number;
 
+  // Channels never report progress or mark anything watched on their own;
+  // the credits prompt does that when the viewer asks.
   @override
-  bool get countsTowardHistory => _channel.countsTowardHistory;
+  bool get countsTowardHistory => false;
 
   @override
   Future<ChannelTuneTarget?> afterProgram(MediaItem finished) => _provider._afterProgram(_channel, finished);

@@ -369,7 +369,10 @@ enum PoolOrder {
 
   /// Like [inOrder], but the shows take turns: one episode of each show, then
   /// the next episode of each, and so on.
-  alternateShows('alternateShows');
+  alternateShows('alternateShows'),
+
+  /// Everything by first release, oldest first (episodes by air date).
+  releaseDate('releaseDate');
 
   const PoolOrder(this.id);
 
@@ -566,12 +569,39 @@ class TimeSlotBlock extends ChannelBlock {
 // ---------------------------------------------------------------------------
 
 /// A user-built channel.
+/// What a channel is built around, chosen first in the editor; it decides
+/// which settings the editor offers.
+enum ChannelKind {
+  /// One show, a season range of it, on a loop.
+  oneShow('oneShow'),
+
+  /// Picked shows, shows by genre or tag, collections.
+  shows('shows'),
+
+  /// Movies matching genre, decade and other filters, plus any picks.
+  movieFilters('movieFilters'),
+
+  /// Only the movies and collections listed.
+  pickedMovies('pickedMovies'),
+
+  /// Movies and episodes that change with the calendar.
+  seasonal('seasonal');
+
+  const ChannelKind(this.id);
+
+  /// Persisted form; never rename.
+  final String id;
+
+  static ChannelKind? fromId(Object? id) => values.where((v) => v.id == id).firstOrNull;
+}
+
 class VirtualChannel {
   const VirtualChannel({
     required this.id,
     required this.number,
     required this.name,
     required this.lineup,
+    this.kind,
     this.countsTowardHistory = false,
     this.blocks = const [],
   });
@@ -580,10 +610,31 @@ class VirtualChannel {
   final int number;
   final String name;
 
+  /// What the channel was built as; null for channels saved before kinds
+  /// existed (see [effectiveKind]).
+  final ChannelKind? kind;
+
+  /// [kind], or for an older channel the kind its lineup fits best.
+  ChannelKind get effectiveKind {
+    final known = kind;
+    if (known != null) return known;
+    final sources = lineup.sources;
+    if (sources.any((s) => s is MovieRuleSource)) return ChannelKind.movieFilters;
+    if (sources.any((s) => s is MovieSource)) return ChannelKind.pickedMovies;
+    final shows = sources.whereType<ShowSource>().length;
+    if (shows == 1 && sources.length == 1) return ChannelKind.oneShow;
+    if (shows == 0 && sources.isNotEmpty && sources.every((s) => s is CollectionPoolSource)) {
+      return ChannelKind.pickedMovies;
+    }
+    return ChannelKind.shows;
+  }
+
   /// What plays when no block is airing.
   final ContentPool lineup;
 
-  /// Whether watching this channel reports progress and scrobbles.
+  /// Whether watching this channel reports progress and scrobbles. No longer
+  /// offered: channels never report, and the credits prompt marks programs
+  /// watched on request. Kept so older saved channels still load.
   final bool countsTowardHistory;
 
   final List<ChannelBlock> blocks;
@@ -592,6 +643,7 @@ class VirtualChannel {
     int? number,
     String? name,
     ContentPool? lineup,
+    ChannelKind? kind,
     bool? countsTowardHistory,
     List<ChannelBlock>? blocks,
   }) => VirtualChannel(
@@ -599,6 +651,7 @@ class VirtualChannel {
     number: number ?? this.number,
     name: name ?? this.name,
     lineup: lineup ?? this.lineup,
+    kind: kind ?? this.kind,
     countsTowardHistory: countsTowardHistory ?? this.countsTowardHistory,
     blocks: blocks ?? this.blocks,
   );
@@ -608,6 +661,7 @@ class VirtualChannel {
     'number': number,
     'name': name,
     'lineup': lineup.toJson(),
+    if (kind != null) 'kind': kind!.id,
     if (countsTowardHistory) 'countsTowardHistory': true,
     if (blocks.isNotEmpty) 'blocks': [for (final b in blocks) b.toJson()],
   };
@@ -619,6 +673,7 @@ class VirtualChannel {
       number: _int(json['number']) ?? 0,
       name: json['name'] as String? ?? '',
       lineup: ContentPool.fromJson(_map(json['lineup'])),
+      kind: ChannelKind.fromId(json['kind']),
       countsTowardHistory: json['countsTowardHistory'] == true,
       blocks: [
         if (rawBlocks is List)

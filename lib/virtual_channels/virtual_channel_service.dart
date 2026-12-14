@@ -83,8 +83,15 @@ class VirtualChannelService {
   void clearCache() => _cache.clear();
 
   /// Generate [channel]'s schedule from its saved state through at least
-  /// [until], and save the advanced state.
-  Future<ChannelRun> run(String profileId, VirtualChannel channel, {DateTime? until, bool refresh = false}) async {
+  /// [until], and save the advanced state. With [persist] false (a preview of
+  /// unsaved edits) the saved state is read but left untouched.
+  Future<ChannelRun> run(
+    String profileId,
+    VirtualChannel channel, {
+    DateTime? until,
+    bool refresh = false,
+    bool persist = true,
+  }) async {
     final items = <String, MediaItem>{};
     final lineupItems = await _items('pool:${jsonEncode(channel.lineup.toJson())}', () {
       return _resolver.resolvePool(channel.lineup);
@@ -126,7 +133,7 @@ class VirtualChannelService {
     );
     final saved = await _store.loadPlayout(profileId, channel.id);
     final result = playout.run(saved, _now(), horizon: horizon, until: until);
-    await _store.savePlayout(profileId, channel.id, result.committed);
+    if (persist) await _store.savePlayout(profileId, channel.id, result.committed);
     return ChannelRun(channel: channel, playout: playout, run: result, items: items);
   }
 

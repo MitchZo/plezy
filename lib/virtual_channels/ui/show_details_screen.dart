@@ -199,8 +199,8 @@ class _ShowDetailsScreenState extends State<ShowDetailsScreen> {
   Widget build(BuildContext context) {
     final muted = tokens(context).textMuted;
 
-    return Scaffold(
-      appBar: AppBar(title: Text(widget.show.title)),
+    return EditorPage(
+      title: widget.show.title,
       body: switch ((_seasons, _error)) {
         (_, final String error) => ListView(
           padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),

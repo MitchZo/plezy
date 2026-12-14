@@ -46,7 +46,11 @@ class LineupResolver {
     final groups = <List<MediaItem>>[
       for (final sourceGroups in await _mapInBatches(pool.sources, _groupsFor)) ...sourceGroups,
     ];
-    final ordered = pool.order == PoolOrder.alternateShows ? interleave(groups) : [for (final g in groups) ...g];
+    final ordered = switch (pool.order) {
+      PoolOrder.alternateShows => interleave(groups),
+      PoolOrder.releaseDate => sortByRelease([for (final g in groups) ...g]),
+      PoolOrder.shuffle || PoolOrder.inOrder => [for (final g in groups) ...g],
+    };
     final seen = <String>{};
     return [
       for (final item in ordered)

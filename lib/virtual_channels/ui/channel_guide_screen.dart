@@ -129,8 +129,8 @@ class _ChannelGuideScreenState extends State<ChannelGuideScreen> {
     final width = guideSpan.inMinutes * _minuteWidth;
     final now = DateTime.now();
 
-    return Scaffold(
-      appBar: AppBar(title: Text(t.virtualChannels.channelGuide)),
+    return EditorPage(
+      title: t.virtualChannels.channelGuide,
       body: channels.isEmpty
           ? Center(child: Text(t.virtualChannels.noChannelsYet))
           : SingleChildScrollView(

@@ -263,8 +263,8 @@ class _ShowRuleScreenState extends State<ShowRuleScreen> {
     final airing = matching?.where((s) => !_excludedShowIds.contains(s.globalKey)).length;
     final servers = context.read<VirtualChannelsProvider>().servers();
 
-    return Scaffold(
-      appBar: AppBar(title: Text(widget.source == null ? t.virtualChannels.showsByRule : showRuleSummary(_rule()))),
+    return EditorPage(
+      title: widget.source == null ? t.virtualChannels.showsByRule : showRuleSummary(_rule()),
       body: ListView(
         padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
         children: [

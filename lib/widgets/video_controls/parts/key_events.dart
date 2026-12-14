@@ -332,6 +332,11 @@ extension _PlexVideoControlsKeyEventMethods on _PlexVideoControlsState {
           if (shouldStartHiddenDirectionalSeek(event)) {
             _hiddenDirectionalSeek(forward: key == LogicalKeyboardKey.arrowRight, isRepeat: event is KeyRepeatEvent);
           }
+        } else if (key.isDownKey &&
+            widget.isBroadcast &&
+            event is KeyDownEvent &&
+            (widget.onBroadcastDown?.call() ?? false)) {
+          // Down moved focus into the channel's credits prompt.
         } else {
           _flushHiddenDirectionalSeek();
           _showControlsWithFocus();

@@ -151,8 +151,8 @@ class _ShowPickerScreenState extends State<ShowPickerScreen> {
     final muted = tokens(context).textMuted;
     final count = _marked.length;
 
-    return Scaffold(
-      appBar: AppBar(title: Text(widget.movies ? t.virtualChannels.addMovies : t.virtualChannels.addShows)),
+    return EditorPage(
+      title: widget.movies ? t.virtualChannels.addMovies : t.virtualChannels.addShows,
       body: Column(
         children: [
           Padding(

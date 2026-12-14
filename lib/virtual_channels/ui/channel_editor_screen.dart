@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -11,8 +12,11 @@ import '../../media/media_item.dart';
 import '../../theme/mono_tokens.dart';
 import '../../utils/app_logger.dart';
 import '../../utils/dialogs.dart';
+import '../../utils/formatters.dart';
 import '../../utils/snackbar_helper.dart';
 import '../block_times.dart';
+import '../channel_schedule.dart';
+import '../program_title.dart';
 import '../virtual_channel.dart';
 import '../virtual_channel_store.dart';
 import '../virtual_channels_provider.dart';
@@ -57,11 +61,22 @@ const movieMaxMinutes = [90, 105, 120, 150, 180];
 /// Content ratings offered to leave out of movie channels.
 const movieContentRatings = ['G', 'PG', 'PG-13', 'R', 'NC-17', 'NR', 'Unrated'];
 
-enum _ContentKind { shows, movies }
+/// The orders a channel of [kind] offers, first the default.
+List<PoolOrder> ordersFor(ChannelKind kind) => switch (kind) {
+  ChannelKind.oneShow => const [PoolOrder.inOrder, PoolOrder.shuffle],
+  ChannelKind.shows => const [PoolOrder.shuffle, PoolOrder.inOrder, PoolOrder.alternateShows],
+  ChannelKind.movieFilters => const [PoolOrder.shuffle, PoolOrder.inOrder, PoolOrder.releaseDate],
+  ChannelKind.pickedMovies => const [PoolOrder.shuffle, PoolOrder.inOrder, PoolOrder.releaseDate],
+  ChannelKind.seasonal => const [PoolOrder.shuffle, PoolOrder.releaseDate],
+};
 
-/// Creates or edits a virtual channel: what it plays, in what order, and
-/// whether it counts toward watch history. Blocks (time slots, marathons) on
-/// an existing channel are kept as they are.
+/// The kinds the editor offers. Seasonal channels have their own screens.
+const editorKinds = [ChannelKind.oneShow, ChannelKind.shows, ChannelKind.movieFilters, ChannelKind.pickedMovies];
+
+/// Creates or edits a virtual channel on one page: what kind of channel it
+/// is, what plays, in what order, special programming, and its name and
+/// number. A panel beside the form says what the channel will do and what
+/// would be on if you tuned in now. Back with unsaved changes asks first.
 class ChannelEditorScreen extends StatefulWidget {
   const ChannelEditorScreen({super.key, this.channel});
 
@@ -73,56 +88,43 @@ class ChannelEditorScreen extends StatefulWidget {
 }
 
 class _ChannelEditorScreenState extends State<ChannelEditorScreen> {
-  late String _name;
+  late final String _id;
+  ChannelKind? _kind;
+  String _name = '';
+
+  /// Whether the viewer typed a name; until then it follows what plays.
+  bool _nameEdited = false;
   late int _number;
-  _ContentKind _kind = _ContentKind.shows;
+
   final List<ShowSource> _shows = [];
-
-  /// Shows chosen by genre or tag.
   final List<ShowRuleSource> _showRules = [];
-
-  /// Collections and playlists, played whatever the channel plays otherwise.
   final List<CollectionPoolSource> _collections = [];
   bool _loadingCollections = false;
-
-  /// Movies picked by hand for a movie channel.
   final List<MovieSource> _movies = [];
-  final Set<String> _genres = {};
 
-  /// Release-year bounds; a decade when [_yearFrom] is a multiple of ten and
-  /// [_yearTo] nine years on.
+  final Set<String> _genres = {};
   int? _yearFrom;
   int? _yearTo;
   double? _minRating;
   int? _maxMinutes;
   bool _unwatchedOnly = false;
   final Set<String> _excludedRatings = {};
-
-  /// Servers a movie channel draws from; empty for every server.
   final Set<String> _serverIds = {};
 
-  /// Whether the channel being edited already plays movies by genre/decade.
-  bool _hasMovieRule = false;
-
-  /// Whether a filter that chooses movies is set: genre, years or minimum
-  /// rating. The others (runtime, unwatched, left-out ratings, servers) only
-  /// narrow what those choose.
-  bool get _hasMovieFilters => _genres.isNotEmpty || _yearFrom != null || _yearTo != null || _minRating != null;
-
-  /// Whether a movie channel also plays the movies its filters match. Without
-  /// a choosing filter, a channel of picked movies plays just those; with no
-  /// picks either, every movie (narrowed by the other filters).
-  bool get _playsMatchingMovies => _hasMovieFilters || _movies.isEmpty;
   PoolOrder _order = PoolOrder.shuffle;
-  bool _countsTowardHistory = false;
-
-  /// Time slots and marathons, in the order they were added.
   final List<ChannelBlock> _blocks = [];
 
-  /// Sources this editor cannot show yet (e.g. show rules); kept on save.
+  /// Sources this editor cannot show (e.g. a second movie rule); kept.
   final List<PoolSource> _otherSources = [];
 
+  /// The channel as it was when the editor opened, to spot unsaved changes.
+  late final String _initialJson;
+
+  /// Set when the viewer chose to leave without saving.
+  bool _leaving = false;
+
   String? _preview;
+  List<(ScheduledProgram, MediaItem)> _upcoming = const [];
   int _previewGeneration = 0;
   Timer? _previewDebounce;
 
@@ -133,12 +135,15 @@ class _ChannelEditorScreenState extends State<ChannelEditorScreen> {
     super.initState();
     final provider = context.read<VirtualChannelsProvider>();
     final channel = widget.channel;
-    _name = channel?.name ?? '';
+    _id = channel?.id ?? const Uuid().v4();
     _number = channel?.number ?? nextFreeChannelNumber(provider.channels);
-    _countsTowardHistory = channel?.countsTowardHistory ?? false;
     if (channel != null) {
-      _blocks.addAll(channel.blocks);
+      _kind = channel.effectiveKind;
+      _name = channel.name;
+      _nameEdited = true;
       _order = channel.lineup.order;
+      _blocks.addAll(channel.blocks);
+      var hasMovieRule = false;
       for (final source in channel.lineup.sources) {
         switch (source) {
           case final ShowSource show:
@@ -148,11 +153,9 @@ class _ChannelEditorScreenState extends State<ChannelEditorScreen> {
           case final CollectionPoolSource collection:
             _collections.add(collection);
           case final MovieSource movie:
-            _kind = _ContentKind.movies;
             _movies.add(movie);
-          case MovieRuleSource(:final rule) when _shows.isEmpty && !_hasMovieRule:
-            _kind = _ContentKind.movies;
-            _hasMovieRule = true;
+          case MovieRuleSource(:final rule) when !hasMovieRule:
+            hasMovieRule = true;
             _genres.addAll(rule.genres);
             _yearFrom = rule.yearFrom;
             _yearTo = rule.yearTo;
@@ -166,6 +169,7 @@ class _ChannelEditorScreenState extends State<ChannelEditorScreen> {
         }
       }
     }
+    _initialJson = _draftJson();
     _schedulePreview();
   }
 
@@ -175,61 +179,184 @@ class _ChannelEditorScreenState extends State<ChannelEditorScreen> {
     super.dispose();
   }
 
+  // --- The channel being built ---------------------------------------------
+
+  /// Whether a filter that chooses movies is set: genre, years or minimum
+  /// rating. The others only narrow what those choose.
+  bool get _hasMovieFilters => _genres.isNotEmpty || _yearFrom != null || _yearTo != null || _minRating != null;
+
+  MovieRule get _movieRule => MovieRule(
+    genres: _genres.toList()..sort(),
+    yearFrom: _yearFrom,
+    yearTo: _yearTo,
+    minRating: _minRating,
+    maxDurationMinutes: _maxMinutes,
+    unwatchedOnly: _unwatchedOnly,
+    excludedContentRatings: _excludedRatings.toList()..sort(),
+    serverIds: _serverIds.toList()..sort(),
+  );
+
   ContentPool _pool() {
+    final kind = _kind;
+    if (kind == null) return const ContentPool();
     final sources = <PoolSource>[
-      if (_kind == _ContentKind.shows) ...[..._shows, ..._showRules],
-      if (_kind == _ContentKind.movies) ..._movies,
-      if (_kind == _ContentKind.movies && _playsMatchingMovies)
-        MovieRuleSource(
-          MovieRule(
-            genres: _genres.toList(),
-            yearFrom: _yearFrom,
-            yearTo: _yearTo,
-            minRating: _minRating,
-            maxDurationMinutes: _maxMinutes,
-            unwatchedOnly: _unwatchedOnly,
-            excludedContentRatings: _excludedRatings.toList(),
-            serverIds: _serverIds.toList(),
-          ),
-        ),
-      ..._collections,
+      ...switch (kind) {
+        ChannelKind.oneShow => [?_shows.firstOrNull],
+        ChannelKind.shows => [..._shows, ..._showRules, ..._collections],
+        // Without a choosing filter, picks play alone; with no picks either,
+        // every movie (narrowed by the other filters).
+        ChannelKind.movieFilters => [
+          ..._movies,
+          ..._collections,
+          if (_hasMovieFilters || (_movies.isEmpty && _collections.isEmpty)) MovieRuleSource(_movieRule),
+        ],
+        ChannelKind.pickedMovies || ChannelKind.seasonal => [..._movies, ..._collections],
+      },
       ..._otherSources,
     ];
-    final order = _kind == _ContentKind.movies && _order == PoolOrder.alternateShows ? PoolOrder.shuffle : _order;
-    return ContentPool(sources: sources, order: order);
+    final orders = ordersFor(kind);
+    return ContentPool(sources: sources, order: orders.contains(_order) ? _order : orders.first);
   }
+
+  String get _suggestedName {
+    switch (_kind) {
+      case ChannelKind.oneShow:
+        return _shows.firstOrNull?.title ?? '';
+      case ChannelKind.shows:
+        if (_shows.length == 1 && _showRules.isEmpty) return _shows.single.title;
+        if (_shows.isEmpty && _showRules.length == 1) return showRuleSummary(_showRules.single.rule);
+        return _shows.isEmpty && _showRules.isEmpty ? '' : t.virtualChannels.kindShows;
+      case ChannelKind.movieFilters:
+        final decade = _decade;
+        final parts = [if (decade != null) _decadeLabel(decade), ...(_genres.toList()..sort())];
+        return parts.isEmpty ? t.virtualChannels.movies : parts.join(' ');
+      case ChannelKind.pickedMovies || ChannelKind.seasonal:
+        return _collections.firstOrNull?.collection.title ?? _movies.firstOrNull?.title ?? '';
+      case null:
+        return '';
+    }
+  }
+
+  String get _effectiveName => _nameEdited ? _name : _suggestedName;
+
+  VirtualChannel _draft() => VirtualChannel(
+    id: _id,
+    number: _number,
+    name: _effectiveName,
+    lineup: _pool(),
+    kind: _kind,
+    blocks: List.of(_blocks),
+  );
+
+  String _draftJson() => jsonEncode(_draft().toJson());
+
+  bool get _dirty => !_leaving && _draftJson() != _initialJson;
 
   void _update(VoidCallback change) {
     setState(change);
     _schedulePreview();
   }
 
+  // --- Preview -------------------------------------------------------------
+
   void _schedulePreview() {
     _previewDebounce?.cancel();
-    _previewDebounce = Timer(const Duration(milliseconds: 400), () => unawaited(_loadPreview()));
+    _previewDebounce = Timer(const Duration(milliseconds: 450), () => unawaited(_loadPreview()));
   }
 
   Future<void> _loadPreview() async {
     final pool = _pool();
     final generation = ++_previewGeneration;
-    if (pool.isEmpty) {
-      setState(() => _preview = t.virtualChannels.previewNothing);
+    if (pool.isEmpty && _blocks.isEmpty) {
+      setState(() {
+        _preview = _kind == null ? null : t.virtualChannels.previewNothing;
+        _upcoming = const [];
+      });
       return;
     }
     setState(() => _preview = t.virtualChannels.previewCounting);
+    final provider = context.read<VirtualChannelsProvider>();
     try {
-      final items = await context.read<VirtualChannelsProvider>().preview(pool);
+      final items = pool.isEmpty ? const <MediaItem>[] : await provider.preview(pool);
       if (!mounted || generation != _previewGeneration) return;
       final minutes = items.fold<int>(0, (sum, item) => sum + (item.durationMs ?? 0) ~/ 60000);
       final hours = (minutes / 60).toStringAsFixed(minutes < 600 ? 1 : 0);
-      final preview = _kind == _ContentKind.shows
-          ? t.virtualChannels.previewEpisodes(n: items.length, hours: hours)
-          : t.virtualChannels.previewMovies(n: items.length, hours: hours);
-      setState(() => _preview = preview);
+      final movies = _kind == ChannelKind.movieFilters || _kind == ChannelKind.pickedMovies;
+      setState(() {
+        _preview = movies
+            ? t.virtualChannels.previewMovies(n: items.length, hours: hours)
+            : t.virtualChannels.previewEpisodes(n: items.length, hours: hours);
+      });
+      final now = DateTime.now();
+      final until = now.add(const Duration(hours: 6));
+      final run = await provider.previewSchedule(_draft(), until: until);
+      if (!mounted || generation != _previewGeneration || run == null) return;
+      setState(() => _upcoming = run.guide(now, until).take(3).toList());
     } catch (e, st) {
       appLogger.w('Virtual channels: preview failed', error: e, stackTrace: st);
       if (mounted && generation == _previewGeneration) setState(() => _preview = t.virtualChannels.previewFailed);
     }
+  }
+
+  /// One sentence on what the channel does.
+  String _summary() {
+    final vc = t.virtualChannels;
+    final kind = _kind;
+    if (kind == null) return vc.pickKindPanel;
+    final parts = <String>[];
+    switch (kind) {
+      case ChannelKind.oneShow:
+        final show = _shows.firstOrNull;
+        if (show != null) parts.add('${show.title} (${episodeFilterSummary(show.episodes)})');
+      case ChannelKind.shows:
+        if (_shows.isNotEmpty) parts.add(vc.pickedShowsCount(n: _shows.length));
+        for (final rule in _showRules) {
+          parts.add(vc.everyShowThatIs(rule: showRuleSummary(rule.rule)));
+        }
+      case ChannelKind.movieFilters:
+        if (_hasMovieFilters || (_movies.isEmpty && _collections.isEmpty)) {
+          parts.add(_hasMovieFilters ? vc.moviesThatAreSummary(filters: _filtersSummary()) : vc.everyMovie);
+        }
+        if (_movies.isNotEmpty) parts.add(vc.pickedMoviesCount(n: _movies.length));
+      case ChannelKind.pickedMovies || ChannelKind.seasonal:
+        if (_movies.isNotEmpty) parts.add(vc.pickedMoviesCount(n: _movies.length));
+    }
+    if (kind != ChannelKind.oneShow && _collections.isNotEmpty) parts.add(vc.collectionsCount(n: _collections.length));
+    final order = switch (_pool().order) {
+      PoolOrder.shuffle => vc.phraseShuffle,
+      PoolOrder.inOrder => vc.phraseInOrder,
+      PoolOrder.alternateShows => vc.phraseAlternate,
+      PoolOrder.releaseDate => vc.phraseRelease,
+    };
+    final sentence = vc.summaryPlays(parts: parts.isEmpty ? vc.nothingYet : parts.join(', '), order: order);
+    return _blocks.isEmpty ? sentence : '$sentence ${vc.summaryBlocks(n: _blocks.length)}';
+  }
+
+  String _filtersSummary() => [
+    if (_genres.isNotEmpty) (_genres.toList()..sort()).join(' ${t.virtualChannels.or} '),
+    if (_yearFrom != null || _yearTo != null) _yearsLabel,
+    if (_minRating != null) t.virtualChannels.ratingOrHigher(rating: _ratingLabel(_minRating!)),
+  ].join(', ');
+
+  // --- Choices -------------------------------------------------------------
+
+  void _chooseKind(ChannelKind kind) {
+    _update(() {
+      _kind = kind;
+      final orders = ordersFor(kind);
+      if (!orders.contains(_order) || kind == ChannelKind.oneShow) _order = orders.first;
+    });
+    if (kind == ChannelKind.oneShow && _shows.isEmpty) unawaited(_pickOneShow());
+  }
+
+  Future<void> _changeKind() async {
+    final chosen = await showChoiceDialog<ChannelKind>(
+      context,
+      title: t.virtualChannels.kindTitle,
+      options: [for (final kind in editorKinds) (kind, _kindTitle(kind))],
+      selected: {?_kind},
+    );
+    if (chosen != null && chosen.isNotEmpty && chosen.first != _kind) _chooseKind(chosen.first);
   }
 
   Future<void> _editName() async {
@@ -237,9 +364,14 @@ class _ChannelEditorScreenState extends State<ChannelEditorScreen> {
       context,
       title: t.virtualChannels.channelName,
       labelText: t.virtualChannels.name,
-      initialValue: _name,
+      initialValue: _effectiveName,
     );
-    if (name != null) setState(() => _name = name.trim());
+    if (name == null) return;
+    setState(() {
+      _name = name.trim();
+      // Clearing the name goes back to naming it from what plays.
+      _nameEdited = _name.isNotEmpty;
+    });
   }
 
   Future<void> _editNumber() async {
@@ -256,11 +388,25 @@ class _ChannelEditorScreenState extends State<ChannelEditorScreen> {
     if (number != null) setState(() => _number = number);
   }
 
+  Future<List<MediaItem>?> _pick({bool movies = false}) => Navigator.of(
+    context,
+  ).push<List<MediaItem>>(MaterialPageRoute(builder: (_) => ShowPickerScreen(movies: movies)));
+
+  Future<void> _pickOneShow() async {
+    final picked = await _pick();
+    final show = picked?.firstOrNull;
+    final serverId = show?.serverId;
+    if (show == null || serverId == null || !mounted) return;
+    _update(() {
+      _shows
+        ..clear()
+        ..add(ShowSource(serverId: serverId, showId: show.id, title: show.displayTitle));
+    });
+  }
+
   Future<void> _addShows() async {
-    final picked = await Navigator.of(
-      context,
-    ).push<List<MediaItem>>(MaterialPageRoute(builder: (_) => const ShowPickerScreen()));
-    if (picked == null) return;
+    final picked = await _pick();
+    if (picked == null || !mounted) return;
     _update(() {
       for (final show in picked) {
         final serverId = show.serverId;
@@ -270,29 +416,19 @@ class _ChannelEditorScreenState extends State<ChannelEditorScreen> {
     });
   }
 
-  /// Open the block at [index], or a new time slot or marathon when [index]
-  /// is null.
-  Future<void> _editBlock(int? index, {bool marathon = false}) async {
-    final result = await Navigator.of(context).push<BlockEditorResult>(
-      MaterialPageRoute(
-        builder: (_) => BlockEditorScreen(block: index == null ? null : _blocks[index], marathon: marathon),
-      ),
-    );
-    if (result == null || !mounted) return;
-    setState(() {
-      final block = result.block;
-      if (index == null) {
-        if (block != null) _blocks.add(block);
-      } else if (block == null) {
-        _blocks.removeAt(index);
-      } else {
-        _blocks[index] = block;
+  Future<void> _addMovies() async {
+    final picked = await _pick(movies: true);
+    if (picked == null || !mounted) return;
+    _update(() {
+      for (final movie in picked) {
+        final serverId = movie.serverId;
+        if (serverId == null || _movies.any((m) => m.serverId == serverId && m.movieId == movie.id)) continue;
+        final year = movie.year == null ? '' : ' (${movie.year})';
+        _movies.add(MovieSource(serverId: serverId, movieId: movie.id, title: '${movie.displayTitle}$year'));
       }
     });
   }
 
-  /// Open the settings of the show at [index]: its seasons and episodes, or
-  /// removing it.
   Future<void> _editShow(int index) async {
     final result = await Navigator.of(
       context,
@@ -308,7 +444,6 @@ class _ChannelEditorScreenState extends State<ChannelEditorScreen> {
     });
   }
 
-  /// Open the show rule at [index], or a new one when [index] is null.
   Future<void> _editShowRule(int? index) async {
     final result = await Navigator.of(context).push<ShowRuleResult>(
       MaterialPageRoute(builder: (_) => ShowRuleScreen(source: index == null ? null : _showRules[index])),
@@ -344,17 +479,21 @@ class _ChannelEditorScreenState extends State<ChannelEditorScreen> {
     if (!duplicate) _update(() => _collections.add(CollectionPoolSource(picked)));
   }
 
-  Future<void> _addMovies() async {
-    final picked = await Navigator.of(
-      context,
-    ).push<List<MediaItem>>(MaterialPageRoute(builder: (_) => const ShowPickerScreen(movies: true)));
-    if (picked == null) return;
+  Future<void> _editBlock(int? index, {bool marathon = false}) async {
+    final result = await Navigator.of(context).push<BlockEditorResult>(
+      MaterialPageRoute(
+        builder: (_) => BlockEditorScreen(block: index == null ? null : _blocks[index], marathon: marathon),
+      ),
+    );
+    if (result == null || !mounted) return;
     _update(() {
-      for (final movie in picked) {
-        final serverId = movie.serverId;
-        if (serverId == null || _movies.any((m) => m.serverId == serverId && m.movieId == movie.id)) continue;
-        final year = movie.year == null ? '' : ' (${movie.year})';
-        _movies.add(MovieSource(serverId: serverId, movieId: movie.id, title: '${movie.displayTitle}$year'));
+      final block = result.block;
+      if (index == null) {
+        if (block != null) _blocks.add(block);
+      } else if (block == null) {
+        _blocks.removeAt(index);
+      } else {
+        _blocks[index] = block;
       }
     });
   }
@@ -384,18 +523,16 @@ class _ChannelEditorScreenState extends State<ChannelEditorScreen> {
       selected: _genres,
       multiple: true,
     );
-    if (chosen != null) {
-      _update(() {
-        _genres
-          ..clear()
-          ..addAll(chosen);
-      });
-    }
+    if (chosen == null) return;
+    _update(() {
+      _genres
+        ..clear()
+        ..addAll(chosen);
+    });
   }
 
   /// The decade [_yearFrom] to [_yearTo] spans, if they are exactly one.
-  int? get _decade =>
-      _yearFrom != null && _yearFrom! % 10 == 0 && _yearTo == _yearFrom! + 9 ? _yearFrom : null;
+  int? get _decade => _yearFrom != null && _yearFrom! % 10 == 0 && _yearTo == _yearFrom! + 9 ? _yearFrom : null;
 
   String get _yearsLabel {
     if (_yearFrom == null && _yearTo == null) return t.virtualChannels.any;
@@ -462,64 +599,12 @@ class _ChannelEditorScreenState extends State<ChannelEditorScreen> {
       selected: _excludedRatings,
       multiple: true,
     );
-    if (chosen != null) {
-      _update(() {
-        _excludedRatings
-          ..clear()
-          ..addAll(chosen);
-      });
-    }
-  }
-
-  Future<void> _chooseOrder() async {
-    final chosen = await showChoiceDialog<PoolOrder>(
-      context,
-      title: t.virtualChannels.order,
-      options: [
-        (PoolOrder.shuffle, _orderLabel(PoolOrder.shuffle)),
-        (PoolOrder.inOrder, _orderLabel(PoolOrder.inOrder)),
-        if (_kind == _ContentKind.shows) (PoolOrder.alternateShows, _orderLabel(PoolOrder.alternateShows)),
-      ],
-      selected: {_order},
-    );
-    if (chosen != null && chosen.isNotEmpty) _update(() => _order = chosen.first);
-  }
-
-  Future<void> _save() async {
-    if (_name.isEmpty) {
-      showErrorSnackBar(context, t.virtualChannels.nameFirst);
-      return;
-    }
-    final pool = _pool();
-    // A channel of only time slots or marathons is off the air between them.
-    if (pool.isEmpty && _blocks.isEmpty) {
-      showErrorSnackBar(
-        context,
-        _kind == _ContentKind.shows ? t.virtualChannels.nothingToPlayShows : t.virtualChannels.nothingToPlay,
-      );
-      return;
-    }
-    final provider = context.read<VirtualChannelsProvider>();
-    final navigator = Navigator.of(context);
-    final existing = widget.channel;
-    final channel = existing == null
-        ? VirtualChannel(
-            id: const Uuid().v4(),
-            number: _number,
-            name: _name,
-            lineup: pool,
-            countsTowardHistory: _countsTowardHistory,
-            blocks: List.of(_blocks),
-          )
-        : existing.copyWith(
-            number: _number,
-            name: _name,
-            lineup: pool,
-            countsTowardHistory: _countsTowardHistory,
-            blocks: List.of(_blocks),
-          );
-    await provider.save(channel);
-    navigator.pop();
+    if (chosen == null) return;
+    _update(() {
+      _excludedRatings
+        ..clear()
+        ..addAll(chosen);
+    });
   }
 
   String _serversLabel(List<({String id, String name})> servers) {
@@ -530,6 +615,34 @@ class _ChannelEditorScreenState extends State<ChannelEditorScreen> {
     ];
     final missing = _serverIds.length - names.length;
     return [...names, if (missing > 0) t.virtualChannels.serversOffline(n: missing)].join(', ');
+  }
+
+  // --- Save, delete, leave ---------------------------------------------------
+
+  /// Save the channel; false (with a message) when it is not ready yet.
+  Future<bool> _save() async {
+    final vc = t.virtualChannels;
+    if (_kind == null) {
+      showErrorSnackBar(context, vc.chooseKindFirst);
+      return false;
+    }
+    final draft = _draft();
+    // A channel of only time slots or marathons is off the air between them.
+    if (draft.lineup.isEmpty && draft.blocks.isEmpty) {
+      showErrorSnackBar(context, _kind == ChannelKind.shows ? vc.nothingToPlayShows : vc.nothingToPlay);
+      return false;
+    }
+    if (draft.name.isEmpty) {
+      showErrorSnackBar(context, vc.nameFirst);
+      return false;
+    }
+    final provider = context.read<VirtualChannelsProvider>();
+    final navigator = Navigator.of(context);
+    await provider.save(draft);
+    if (!mounted) return true;
+    setState(() => _leaving = true);
+    navigator.pop();
+    return true;
   }
 
   Future<void> _delete() async {
@@ -543,167 +656,431 @@ class _ChannelEditorScreenState extends State<ChannelEditorScreen> {
     if (!confirmed || !mounted) return;
     final navigator = Navigator.of(context);
     await context.read<VirtualChannelsProvider>().remove(channel.id);
+    if (!mounted) return;
+    setState(() => _leaving = true);
     navigator.pop();
   }
 
+  /// Back with unsaved changes: save, discard or keep editing.
+  Future<void> _confirmLeave() async {
+    final vc = t.virtualChannels;
+    final name = _effectiveName.isEmpty ? vc.newChannel : _effectiveName;
+    final chosen = await showChoiceDialog<String>(
+      context,
+      title: vc.unsavedTitle(name: name),
+      options: [('save', vc.save), ('discard', vc.discardChanges), ('keep', vc.keepEditing)],
+      selected: const {'save'},
+    );
+    if (!mounted) return;
+    switch (chosen?.firstOrNull) {
+      case 'save':
+        await _save();
+      case 'discard':
+        setState(() => _leaving = true);
+        Navigator.of(context).pop();
+      default:
+        break;
+    }
+  }
+
+  // --- Layout ----------------------------------------------------------------
+
   @override
   Widget build(BuildContext context) {
-    final servers = context.read<VirtualChannelsProvider>().servers();
+    final vc = t.virtualChannels;
+    return PopScope(
+      canPop: !_dirty,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) unawaited(_confirmLeave());
+      },
+      child: EditorPage(
+        title: _isNew ? vc.newChannel : vc.editChannel,
+        body: LayoutBuilder(
+          builder: (context, constraints) {
+            final name = _effectiveName.isEmpty ? '…' : _effectiveName;
+            final panel = _SummaryPanel(
+              heading: _kind == null ? vc.thisChannel : '$_number · $name',
+              summary: _summary(),
+              stats: _preview,
+              upcoming: _upcoming,
+              saveLabel: _isNew ? vc.saveChannel : vc.saveChanges,
+              onSave: _kind == null ? null : () => unawaited(_save()),
+            );
+            final form = _form(context);
+            if (constraints.maxWidth < 900) {
+              return ListView(
+                padding: const EdgeInsets.fromLTRB(24, 12, 24, 32),
+                children: [panel, const SizedBox(height: 24), ...form],
+              );
+            }
+            return Row(
+              crossAxisAlignment: .start,
+              children: [
+                Expanded(
+                  child: ListView(padding: const EdgeInsets.fromLTRB(32, 12, 16, 48), children: form),
+                ),
+                SizedBox(
+                  width: 380,
+                  child: SingleChildScrollView(padding: const EdgeInsets.fromLTRB(8, 12, 32, 32), child: panel),
+                ),
+              ],
+            );
+          },
+        ),
+      ),
+    );
+  }
+
+  List<Widget> _form(BuildContext context) {
+    final vc = t.virtualChannels;
+    final kind = _kind;
     final is24Hour = MediaQuery.alwaysUse24HourFormatOf(context);
-    return Scaffold(
-      appBar: AppBar(title: Text(_isNew ? t.virtualChannels.newChannel : t.virtualChannels.editChannel)),
-      body: ListView(
-        padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
-        children: [
-          SettingRow(
-            title: t.virtualChannels.name,
-            value: _name.isEmpty ? t.virtualChannels.notSet : _name,
-            onSelect: _editName,
-            autofocus: true,
-          ),
-          SettingRow(title: t.virtualChannels.channelNumber, value: '$_number', onSelect: _editNumber),
-          SettingRow(
-            title: t.virtualChannels.plays,
-            value: _kind == _ContentKind.shows ? t.virtualChannels.tvShows : t.virtualChannels.movies,
-            onSelect: () => _update(
-              () => _kind = _kind == _ContentKind.shows ? _ContentKind.movies : _ContentKind.shows,
-            ),
-          ),
-          if (_kind == _ContentKind.shows) ...[
-            SectionLabel(t.virtualChannels.shows),
-            for (final (index, show) in _shows.indexed)
-              SettingRow(
-                title: show.title,
-                value: episodeFilterSummary(show.episodes),
-                icon: Symbols.tune_rounded,
-                onSelect: () => _editShow(index),
-              ),
-            SettingRow(title: t.virtualChannels.addShows, icon: Symbols.add_rounded, onSelect: _addShows),
-            for (final (index, rule) in _showRules.indexed)
-              SettingRow(
-                title: showRuleSummary(rule.rule),
-                value: t.virtualChannels.byGenreOrTag,
-                icon: Symbols.label_rounded,
-                onSelect: () => _editShowRule(index),
-              ),
-            SettingRow(
-              title: t.virtualChannels.addShowsByRule,
-              icon: Symbols.add_rounded,
-              onSelect: () => _editShowRule(null),
-            ),
-          ] else ...[
-            SectionLabel(t.virtualChannels.pickedMovies),
-            for (final movie in _movies)
-              SettingRow(
-                title: movie.title,
-                value: t.virtualChannels.remove,
-                icon: Symbols.close_rounded,
-                onSelect: () => _update(() => _movies.remove(movie)),
-              ),
-            SettingRow(title: t.virtualChannels.addMovies, icon: Symbols.add_rounded, onSelect: _addMovies),
-            SectionLabel(
-              _movies.isEmpty
-                  ? t.virtualChannels.moviesMatching
-                  : _hasMovieFilters
-                  ? t.virtualChannels.alsoMoviesMatching
-                  : t.virtualChannels.setFilterHint,
-            ),
-            SettingRow(
-              title: t.virtualChannels.genres,
-              value: _genres.isEmpty ? t.virtualChannels.any : (_genres.toList()..sort()).join(', '),
-              onSelect: _chooseGenres,
-            ),
-            SettingRow(title: t.virtualChannels.decade, value: _yearsLabel, onSelect: _chooseDecade),
-            SettingRow(
-              title: t.virtualChannels.minimumRating,
-              value: _minRating == null ? t.virtualChannels.any : '${_ratingLabel(_minRating!)}+',
-              onSelect: _chooseMinRating,
-            ),
-            SettingRow(
-              title: t.virtualChannels.longestRuntime,
-              value: _maxMinutes == null ? t.virtualChannels.any : durationLabel(_maxMinutes!),
-              onSelect: _chooseMaxMinutes,
-            ),
-            SettingRow(
-              title: t.virtualChannels.leaveOutRatings,
-              value: _excludedRatings.isEmpty ? t.virtualChannels.none : (_excludedRatings.toList()..sort()).join(', '),
-              onSelect: _chooseExcludedRatings,
-            ),
-            SettingRow(
-              title: t.virtualChannels.onlyUnwatched,
-              value: _unwatchedOnly ? t.virtualChannels.on : t.virtualChannels.off,
-              onSelect: () => _update(() => _unwatchedOnly = !_unwatchedOnly),
-            ),
-            if (servers.length > 1 || _serverIds.isNotEmpty)
-              SettingRow(
-                title: t.virtualChannels.servers,
-                value: _serversLabel(servers),
-                onSelect: () => _chooseServers(servers),
+    final add = Symbols.add_rounded;
+    return [
+      // 1 · Kind
+      if (kind == null) ...[
+        SectionLabel('1 · ${vc.kindTitle}'),
+        _TileGrid(
+          children: [
+            for (final (index, choice) in editorKinds.indexed)
+              ChoiceTile(
+                icon: _kindIcon(choice),
+                title: _kindTitle(choice),
+                subtitle: _kindHint(choice),
+                autofocus: index == 0,
+                onSelect: () => _chooseKind(choice),
               ),
           ],
-          SectionLabel(t.virtualChannels.collectionsAndPlaylists),
-          for (final source in _collections)
-            SettingRow(
-              title: source.collection.title,
-              value: t.virtualChannels.remove,
-              icon: Symbols.close_rounded,
-              onSelect: () => _update(() => _collections.remove(source)),
-            ),
+        ),
+      ] else ...[
+        SectionLabel('1 · ${vc.kindSection}'),
+        SettingRow(title: _kindTitle(kind), value: vc.change, icon: _kindIcon(kind), onSelect: _changeKind),
+      ],
+
+      // 2 · What plays
+      SectionLabel('2 · ${vc.sectionWhatPlays}'),
+      if (kind == null) _Caption(vc.chooseKindFirst) else ..._whatPlays(kind, add),
+
+      // 3 · How it plays
+      if (kind != null) ...[
+        SectionLabel('3 · ${vc.sectionHowItPlays}'),
+        _Caption(vc.noHistoryNote),
+        for (final order in ordersFor(kind))
           SettingRow(
-            title: _loadingCollections ? t.virtualChannels.loadingCollections : t.virtualChannels.addCollection,
-            icon: Symbols.add_rounded,
-            onSelect: _addCollection,
+            title: _orderLabel(order),
+            subtitle: _orderHint(order, kind),
+            icon: _pool().order == order
+                ? Symbols.radio_button_checked_rounded
+                : Symbols.radio_button_unchecked_rounded,
+            onSelect: () => _update(() => _order = order),
           ),
-          if (_otherSources.isNotEmpty)
-            SectionLabel(t.virtualChannels.otherSources(n: _otherSources.length)),
-          SectionLabel(t.virtualChannels.playback),
-          SettingRow(title: t.virtualChannels.order, value: _orderLabel(_order), onSelect: _chooseOrder),
+
+        // 4 · Special programming
+        SectionLabel('4 · ${vc.sectionSpecial}'),
+        _Caption(vc.specialHint),
+        for (final (index, block) in _blocks.indexed)
           SettingRow(
-            title: t.virtualChannels.countTowardHistory,
-            value: _countsTowardHistory ? t.virtualChannels.on : t.virtualChannels.off,
-            onSelect: () => setState(() => _countsTowardHistory = !_countsTowardHistory),
+            title: block.title,
+            value: _blockLabel(block, is24Hour: is24Hour),
+            icon: block is MarathonBlock ? Symbols.movie_rounded : Symbols.schedule_rounded,
+            onSelect: () => _editBlock(index),
           ),
-          SectionLabel(t.virtualChannels.scheduledBlocks),
-          for (final (index, block) in _blocks.indexed)
-            SettingRow(
-              title: block.title,
-              value: _blockLabel(block, is24Hour: is24Hour),
-              icon: block is MarathonBlock ? Symbols.movie_rounded : Symbols.schedule_rounded,
-              onSelect: () => _editBlock(index),
-            ),
-          SettingRow(title: t.virtualChannels.addTimeSlot, icon: Symbols.add_rounded, onSelect: () => _editBlock(null)),
-          SettingRow(
-            title: t.virtualChannels.addMarathon,
-            icon: Symbols.add_rounded,
-            onSelect: () => _editBlock(null, marathon: true),
-          ),
-          if (_preview != null)
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
-              child: Text(
-                _preview!,
-                style: Theme.of(context).textTheme.bodyLarge?.copyWith(color: tokens(context).textMuted),
-              ),
-            ),
-          const SizedBox(height: 8),
-          SettingRow(
-            title: t.virtualChannels.saveChannel,
-            icon: Symbols.check_rounded,
-            onSelect: _save,
-            emphasized: true,
-          ),
-          if (!_isNew)
-            SettingRow(
-              title: t.virtualChannels.deleteChannel,
-              icon: Symbols.delete_rounded,
-              onSelect: _delete,
-              destructive: true,
-            ),
+        SettingRow(title: vc.addTimeSlot, icon: add, onSelect: () => _editBlock(null)),
+        SettingRow(title: vc.addMarathon, icon: add, onSelect: () => _editBlock(null, marathon: true)),
+
+        // 5 · Name and number
+        SectionLabel('5 · ${vc.sectionNameNumber}'),
+        SettingRow(
+          title: vc.name,
+          value: _effectiveName.isEmpty ? vc.notSet : _effectiveName,
+          subtitle: _nameEdited ? null : vc.nameAutoHint,
+          onSelect: _editName,
+        ),
+        SettingRow(title: vc.channelNumber, value: '$_number', onSelect: _editNumber),
+        if (_otherSources.isNotEmpty) _Caption(vc.otherSources(n: _otherSources.length)),
+        if (!_isNew) ...[
+          const SizedBox(height: 16),
+          SettingRow(title: vc.deleteChannel, icon: Symbols.delete_rounded, onSelect: _delete, destructive: true),
         ],
+      ],
+    ];
+  }
+
+  List<Widget> _whatPlays(ChannelKind kind, IconData add) {
+    final vc = t.virtualChannels;
+    final collections = [
+      for (final source in _collections)
+        SettingRow(
+          title: source.collection.title,
+          subtitle: source.collection.isPlaylist ? vc.playlistTag : vc.collection,
+          value: vc.remove,
+          icon: Symbols.close_rounded,
+          onSelect: () => _update(() => _collections.remove(source)),
+        ),
+    ];
+    final movies = [
+      for (final movie in _movies)
+        SettingRow(
+          title: movie.title,
+          value: vc.remove,
+          icon: Symbols.close_rounded,
+          onSelect: () => _update(() => _movies.remove(movie)),
+        ),
+    ];
+    final addCollection = SettingRow(
+      title: _loadingCollections ? vc.loadingCollections : vc.addCollectionShort,
+      icon: add,
+      onSelect: _addCollection,
+    );
+    switch (kind) {
+      case ChannelKind.oneShow:
+        final show = _shows.firstOrNull;
+        return [
+          SettingRow(
+            title: vc.show,
+            value: show?.title ?? vc.chooseShow,
+            icon: Symbols.tv_rounded,
+            onSelect: _pickOneShow,
+          ),
+          if (show != null)
+            SettingRow(
+              title: vc.seasonsAndEpisodes,
+              value: episodeFilterSummary(show.episodes),
+              icon: Symbols.tune_rounded,
+              onSelect: () => _editShow(0),
+            ),
+        ];
+      case ChannelKind.shows:
+        return [
+          _Caption(vc.showsYouPick),
+          for (final (index, show) in _shows.indexed)
+            SettingRow(
+              title: show.title,
+              value: episodeFilterSummary(show.episodes),
+              icon: Symbols.tune_rounded,
+              onSelect: () => _editShow(index),
+            ),
+          SettingRow(title: vc.addShows, icon: add, onSelect: _addShows),
+          _Caption(vc.showsByRuleHint),
+          for (final (index, rule) in _showRules.indexed)
+            SettingRow(
+              title: showRuleSummary(rule.rule),
+              value: vc.byGenreOrTag,
+              icon: Symbols.label_rounded,
+              onSelect: () => _editShowRule(index),
+            ),
+          SettingRow(title: vc.addShowsByRule, icon: add, onSelect: () => _editShowRule(null)),
+          _Caption(vc.collectionsAndPlaylists),
+          ...collections,
+          addCollection,
+        ];
+      case ChannelKind.movieFilters:
+        final servers = context.read<VirtualChannelsProvider>().servers();
+        return [
+          _Caption(vc.moviesThatAre),
+          SettingRow(
+            title: vc.genres,
+            value: _genres.isEmpty ? vc.any : (_genres.toList()..sort()).join(', '),
+            onSelect: _chooseGenres,
+          ),
+          SettingRow(title: vc.decade, value: _yearsLabel, onSelect: _chooseDecade),
+          SettingRow(
+            title: vc.minimumRating,
+            value: _minRating == null ? vc.any : '${_ratingLabel(_minRating!)}+',
+            onSelect: _chooseMinRating,
+          ),
+          _Caption(vc.narrowItDown),
+          SettingRow(
+            title: vc.longestRuntime,
+            value: _maxMinutes == null ? vc.any : durationLabel(_maxMinutes!),
+            onSelect: _chooseMaxMinutes,
+          ),
+          SettingRow(
+            title: vc.onlyUnwatched,
+            value: _unwatchedOnly ? vc.on : vc.off,
+            onSelect: () => _update(() => _unwatchedOnly = !_unwatchedOnly),
+          ),
+          SettingRow(
+            title: vc.leaveOutRatings,
+            value: _excludedRatings.isEmpty ? vc.none : (_excludedRatings.toList()..sort()).join(', '),
+            onSelect: _chooseExcludedRatings,
+          ),
+          if (servers.length > 1 || _serverIds.isNotEmpty)
+            SettingRow(title: vc.servers, value: _serversLabel(servers), onSelect: () => _chooseServers(servers)),
+          _Caption(vc.alsoPlayParticular),
+          ...movies,
+          ...collections,
+          SettingRow(title: vc.addMovies, icon: add, onSelect: _addMovies),
+          addCollection,
+        ];
+      case ChannelKind.pickedMovies || ChannelKind.seasonal:
+        return [
+          _Caption(vc.onlyListedPlays),
+          ...collections,
+          ...movies,
+          SettingRow(title: vc.addMovies, icon: add, onSelect: _addMovies),
+          addCollection,
+        ];
+    }
+  }
+}
+
+/// Two tiles a row on wide screens, one on narrow ones.
+class _TileGrid extends StatelessWidget {
+  const _TileGrid({required this.children});
+
+  final List<Widget> children;
+
+  @override
+  Widget build(BuildContext context) {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final perRow = constraints.maxWidth >= 640 ? 2 : 1;
+        return Column(
+          children: [
+            for (var i = 0; i < children.length; i += perRow)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 12),
+                child: Row(
+                  crossAxisAlignment: .start,
+                  children: [
+                    for (var j = i; j < i + perRow; j++) ...[
+                      if (j > i) const SizedBox(width: 12),
+                      Expanded(child: j < children.length ? children[j] : const SizedBox()),
+                    ],
+                  ],
+                ),
+              ),
+          ],
+        );
+      },
+    );
+  }
+}
+
+/// A muted line explaining the rows under it.
+class _Caption extends StatelessWidget {
+  const _Caption(this.text);
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 10, 16, 4),
+      child: Text(text, style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: tokens(context).textMuted)),
+    );
+  }
+}
+
+/// The panel beside the form: what the channel will do, how big it is, what
+/// would be on now, and Save.
+class _SummaryPanel extends StatelessWidget {
+  const _SummaryPanel({
+    required this.heading,
+    required this.summary,
+    required this.stats,
+    required this.upcoming,
+    required this.saveLabel,
+    required this.onSave,
+  });
+
+  final String heading;
+  final String summary;
+  final String? stats;
+  final List<(ScheduledProgram, MediaItem)> upcoming;
+  final String saveLabel;
+  final VoidCallback? onSave;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final muted = tokens(context).textMuted;
+    final is24Hour = MediaQuery.alwaysUse24HourFormatOf(context);
+    final now = DateTime.now();
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: theme.colorScheme.surfaceContainerHigh,
+        borderRadius: const BorderRadius.all(Radius.circular(16)),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.all(24),
+        child: Column(
+          crossAxisAlignment: .stretch,
+          children: [
+            Text(heading.toUpperCase(), style: theme.textTheme.labelLarge?.copyWith(color: muted, letterSpacing: 1)),
+            const SizedBox(height: 12),
+            Text(summary, style: theme.textTheme.titleMedium?.copyWith(height: 1.4)),
+            if (stats != null) ...[
+              const SizedBox(height: 12),
+              Text(stats!, style: theme.textTheme.bodyLarge?.copyWith(color: muted)),
+            ],
+            if (upcoming.isNotEmpty) ...[
+              const SizedBox(height: 16),
+              Divider(color: theme.colorScheme.outlineVariant),
+              const SizedBox(height: 8),
+              Text(t.virtualChannels.ifTunedInNow, style: theme.textTheme.labelLarge?.copyWith(color: muted)),
+              for (final (program, item) in upcoming)
+                Padding(
+                  padding: const EdgeInsets.only(top: 10),
+                  child: Column(
+                    crossAxisAlignment: .start,
+                    children: [
+                      Text(
+                        program.airsAt(now)
+                            ? t.virtualChannels.nowLeft(minutes: program.end.difference(now).inMinutes)
+                            : formatClockTime(program.start.toLocal(), is24Hour: is24Hour),
+                        style: theme.textTheme.labelMedium?.copyWith(color: muted),
+                      ),
+                      Text(programTitle(item), maxLines: 2, overflow: .ellipsis, style: theme.textTheme.bodyLarge),
+                    ],
+                  ),
+                ),
+            ],
+            const SizedBox(height: 20),
+            if (onSave != null)
+              SettingRow(title: saveLabel, icon: Symbols.check_rounded, emphasized: true, onSelect: onSave!),
+          ],
+        ),
       ),
     );
   }
 }
+
+String _kindTitle(ChannelKind kind) => switch (kind) {
+  ChannelKind.oneShow => t.virtualChannels.kindOneShow,
+  ChannelKind.shows => t.virtualChannels.kindShows,
+  ChannelKind.movieFilters => t.virtualChannels.kindMovieFilters,
+  ChannelKind.pickedMovies => t.virtualChannels.kindPickedMovies,
+  ChannelKind.seasonal => t.virtualChannels.kindSeasonal,
+};
+
+String _kindHint(ChannelKind kind) => switch (kind) {
+  ChannelKind.oneShow => t.virtualChannels.kindOneShowHint,
+  ChannelKind.shows => t.virtualChannels.kindShowsHint,
+  ChannelKind.movieFilters => t.virtualChannels.kindMovieFiltersHint,
+  ChannelKind.pickedMovies => t.virtualChannels.kindPickedMoviesHint,
+  ChannelKind.seasonal => t.virtualChannels.kindSeasonalHint,
+};
+
+IconData _kindIcon(ChannelKind kind) => switch (kind) {
+  ChannelKind.oneShow => Symbols.repeat_rounded,
+  ChannelKind.shows => Symbols.tv_rounded,
+  ChannelKind.movieFilters => Symbols.filter_list_rounded,
+  ChannelKind.pickedMovies => Symbols.movie_rounded,
+  ChannelKind.seasonal => Symbols.sunny_rounded,
+};
+
+String _orderHint(PoolOrder order, ChannelKind kind) => switch (order) {
+  PoolOrder.shuffle => t.virtualChannels.orderShuffleHint,
+  PoolOrder.inOrder => switch (kind) {
+    ChannelKind.oneShow => t.virtualChannels.orderInOrderOneShowHint,
+    ChannelKind.shows => t.virtualChannels.orderInOrderShowsHint,
+    _ => t.virtualChannels.orderInOrderMoviesHint,
+  },
+  PoolOrder.alternateShows => t.virtualChannels.orderAlternateHint,
+  PoolOrder.releaseDate => t.virtualChannels.orderReleaseHint,
+};
 
 /// When [block] airs and what it is, for its row: "Sat · 6:00 AM · 4 h".
 String _blockLabel(ChannelBlock block, {required bool is24Hour}) {
@@ -722,4 +1099,5 @@ String _orderLabel(PoolOrder order) => switch (order) {
   PoolOrder.shuffle => t.virtualChannels.orderShuffle,
   PoolOrder.inOrder => t.virtualChannels.orderInOrder,
   PoolOrder.alternateShows => t.virtualChannels.orderAlternate,
+  PoolOrder.releaseDate => t.virtualChannels.releaseDate,
 };
