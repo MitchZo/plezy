@@ -197,13 +197,33 @@ class _MatchReviewScreenState extends State<MatchReviewScreen> {
             ),
             if (shows.isNotEmpty) ...[
               SectionLabel(vc.showsHeading(n: shows.length)),
+              if (shows.every((show) => _choices.showPlay(show) == ShowPlay.none))
+                SettingRow(
+                  title: vc.playAllShows,
+                  icon: Symbols.done_all_rounded,
+                  onSelect: () => _change(() => _choices.setAllShows(shows, play: true)),
+                )
+              else
+                SettingRow(
+                  title: vc.leaveOutAllShows,
+                  subtitle: vc.leaveOutAllShowsHint,
+                  icon: Symbols.block_rounded,
+                  onSelect: () => _change(() => _choices.setAllShows(shows, play: false)),
+                ),
               for (final show in shows)
                 SettingRow(
                   title: show.title,
-                  subtitle: [
-                    vc.episodesMatchCount(n: show.episodes.length),
-                    ?_showReasons(show),
-                  ].join(' · '),
+                  // One match: name the episode and show its description, so
+                  // it can be judged and left out in one press.
+                  subtitle: show.episodes.length == 1
+                      ? [
+                          programTitle(show.episodes.single),
+                          ?matchDetail(show.episodes.single, widget.reasonFor),
+                        ].join(' — ')
+                      : [
+                          vc.episodesMatchCount(n: show.episodes.length),
+                          ?_showReasons(show),
+                        ].join(' · '),
                   icon: switch (_choices.showPlay(show)) {
                     ShowPlay.all => Symbols.check_circle_rounded,
                     ShowPlay.some => Symbols.contrast_rounded,
@@ -214,11 +234,33 @@ class _MatchReviewScreenState extends State<MatchReviewScreen> {
                     ShowPlay.some => vc.playingOfTotal(n: _choices.playingCount(show), total: show.episodes.length),
                     ShowPlay.none => vc.leftOutLabel,
                   },
-                  onSelect: () => _chooseForShow(show),
+                  onSelect: show.episodes.length == 1
+                      // Leaves out (or brings back) the whole show, so later
+                      // matches stay out too.
+                      ? () => _change(() {
+                          if (_choices.showPlay(show) == ShowPlay.none) {
+                            _choices.playShow(show);
+                          } else {
+                            _choices.leaveOutShow(show);
+                          }
+                        })
+                      : () => _chooseForShow(show),
                 ),
             ],
             if (others.isNotEmpty) ...[
               SectionLabel(vc.moviesHeading(n: others.length)),
+              if (others.every((item) => !_choices.plays(item)))
+                SettingRow(
+                  title: vc.playAllMovies,
+                  icon: Symbols.done_all_rounded,
+                  onSelect: () => _change(() => _choices.setAllItems(others, play: true)),
+                )
+              else
+                SettingRow(
+                  title: vc.leaveOutAllMovies,
+                  icon: Symbols.block_rounded,
+                  onSelect: () => _change(() => _choices.setAllItems(others, play: false)),
+                ),
               for (final item in others)
                 SettingRow(
                   title: _itemLabel(item),

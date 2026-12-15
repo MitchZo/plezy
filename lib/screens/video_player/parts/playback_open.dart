@@ -868,7 +868,16 @@ extension _VideoPlayerOpenMethods on VideoPlayerScreenState {
     }
 
     try {
+      if (_channelTiming != null) {
+        // Subscribed before open so a fast start isn't missed.
+        unawaited(
+          player.streams.playbackRestart.first
+              .timeout(const Duration(seconds: 30))
+              .then((_) => _onChannelStartStage('playing'), onError: (_) => _onChannelStartStage('playing')),
+        );
+      }
       await openMedia(shouldPlay: play, externalSubtitles: externalSubtitlesAtOpen);
+      _channelTiming?.mark('open (${isTranscoding ? 'transcoding' : 'direct'})');
       onOpened?.call();
       onMediaAvailabilityChanged?.call(true);
     } catch (_) {
@@ -1019,6 +1028,7 @@ extension _VideoPlayerOpenMethods on VideoPlayerScreenState {
     void Function(bool available)? onMediaAvailabilityChanged,
   }) async {
     final displayCriteria = result.mediaInfo?.displayCriteria;
+    _channelTiming?.mark('server');
 
     final frameRatePlan = await _prepareFrameRateForOpen(
       currentPlayer: currentPlayer,
@@ -1031,6 +1041,7 @@ extension _VideoPlayerOpenMethods on VideoPlayerScreenState {
       ensureAudioFocus: ensureAudioFocus,
     );
     if (frameRatePlan == null || (staleGuard != null && !staleGuard())) return false;
+    _channelTiming?.mark('display setup');
 
     final wtOwnsStart = watchTogetherOwnsStart();
     final shouldAutoStart = resolveShouldAutoStart(wtOwnsStart);

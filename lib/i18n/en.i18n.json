@@ -2722,6 +2722,11 @@
     "watching": "Watching",
     "guideAt": "Guide · ${time}",
     "untilTime": "until ${time}",
-    "miniGuideHint": "Up / Down to browse · Select to watch · Left / Right for later programs · Back to close"
+    "miniGuideHint": "Up / Down to browse · Select to watch · Left / Right for later programs · Back to close",
+    "leaveOutAllShows": "Leave out all shows",
+    "leaveOutAllShowsHint": "Episodes of these shows found later stay out too",
+    "playAllShows": "Play all shows",
+    "leaveOutAllMovies": "Leave out all movies",
+    "playAllMovies": "Play all movies"
   }
 }

@@ -75,6 +75,7 @@ extension _VideoPlayerVirtualChannelMethods on VideoPlayerScreenState {
     _setPlayerState(() {
       _episode.isLoadingNext = true;
     });
+    final timing = _channelTiming = ChannelStartTiming(move == 0 ? 'next program' : 'channel change');
 
     ChannelTuneTarget? target;
     try {
@@ -96,6 +97,9 @@ extension _VideoPlayerVirtualChannelMethods on VideoPlayerScreenState {
       return true;
     }
 
+    timing
+      ..label = '${target.controller.channelNumber} ${target.controller.channelName} (${timing.label})'
+      ..mark('schedule');
     if (move != 0) {
       if (_pendingChannelDelta != 0) {
         // More presses came in while this channel was found: pass it by
@@ -128,6 +132,7 @@ extension _VideoPlayerVirtualChannelMethods on VideoPlayerScreenState {
         appLogger.d('Virtual channel: could not pause before a channel change', error: e);
       }
       await _endChannelServerSession();
+      _channelTiming?.mark('stop old stream');
       if (!mounted || _shuttingDown) return false;
     }
     // Each program gets its own transcode session, so nothing aimed at the
@@ -224,6 +229,8 @@ extension _VideoPlayerVirtualChannelMethods on VideoPlayerScreenState {
     final startsAt = controller?.startsAt;
     ({DateTime startsAt, ChannelPeek peek})? comingUp;
     if (controller != null && startsAt != null && startsAt.difference(DateTime.now()) > const Duration(seconds: 5)) {
+      // Held for its start time: how long it took to load says little.
+      _channelTiming = null;
       comingUp = (
         startsAt: startsAt,
         peek: ChannelPeek(number: controller.channelNumber, name: controller.channelName, onAir: item),
@@ -286,6 +293,7 @@ extension _VideoPlayerVirtualChannelMethods on VideoPlayerScreenState {
     if (_channelChanging || !mounted) return;
     final provider = Provider.of<VirtualChannelsProvider>(context, listen: false);
     _showChannelBanner(ChannelPeek(number: channel.number, name: channel.name));
+    final timing = _channelTiming = ChannelStartTiming('${channel.number} ${channel.name} (from the guide)');
     _channelChanging = true;
     try {
       _setPlayerState(() {
@@ -303,6 +311,7 @@ extension _VideoPlayerVirtualChannelMethods on VideoPlayerScreenState {
         showAppSnackBar(context, t.virtualChannels.nothingOnNow(channel: channel.name));
         return;
       }
+      timing.mark('schedule');
       _showChannelBanner(_peekOf(target));
       await _playChannelTarget(target);
     } finally {
@@ -328,6 +337,18 @@ extension _VideoPlayerVirtualChannelMethods on VideoPlayerScreenState {
         channel: '${channel.number} · ${channel.name}',
       ),
     );
+  }
+
+  /// A late stage of a channel program start: the first frame, or playback
+  /// starting. Once both are in, the timing goes to the log.
+  void _onChannelStartStage(String stage) {
+    final timing = _channelTiming;
+    if (timing == null) return;
+    if (stage == 'first frame' && !_firstFrame.uiReady.value) return;
+    timing.mark(stage);
+    if (!timing.has('first frame') || !timing.has('playing')) return;
+    _channelTiming = null;
+    appLogger.i(timing.summary(note: _isTranscoding ? 'server converting' : 'playing the file as is'));
   }
 
   /// Once a channel's program is playing, work out what the channels either

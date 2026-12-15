@@ -96,6 +96,7 @@ import '../utils/snackbar_helper.dart';
 import '../utils/stream_buffer_sizing.dart';
 import '../utils/video_player_navigation.dart';
 import '../virtual_channels/channel_playback_controller.dart';
+import '../virtual_channels/channel_start_timing.dart';
 import '../virtual_channels/program_title.dart' show programTitle;
 import '../virtual_channels/ui/channel_banner.dart';
 import '../virtual_channels/ui/coming_up_card.dart';
@@ -762,6 +763,9 @@ class VideoPlayerScreenState extends State<VideoPlayerScreen>
 
   /// Whether the channel's mini guide is up over the picture.
   bool _miniGuideOpen = false;
+
+  /// Times the channel program now starting, stage by stage, for the log.
+  ChannelStartTiming? _channelTiming;
 
   /// Whether the channel's current program is open in the player, and
   /// whether its start came while it was still opening (so it plays once
@@ -1434,6 +1438,12 @@ class VideoPlayerScreenState extends State<VideoPlayerScreen>
     );
 
     _currentMetadata = widget.metadata;
+    // A channel's first program: time its start (tuning happened before).
+    final channel = widget.channel;
+    if (channel != null) {
+      _channelTiming = ChannelStartTiming('${channel.channelNumber} ${channel.channelName} (first program)');
+      _firstFrame.uiReady.addListener(() => _onChannelStartStage('first frame'));
+    }
     // Tuned to a channel that is off air until its next program: wait for it.
     _beginChannelHold(widget.metadata, rebuild: false);
     widget.launchObserver?.attach(_launchSnapshot, ownsPlayback: _ownsLaunchPlayback);

@@ -102,6 +102,28 @@ class MatchChoices {
     }
   }
 
+  /// Leave out every one of [shows] whole (or, with [play], play them all).
+  void setAllShows(Iterable<ShowMatches> shows, {required bool play}) {
+    for (final show in shows) {
+      if (play) {
+        playShow(show);
+      } else {
+        leaveOutShow(show);
+      }
+    }
+  }
+
+  /// Leave out every one of [items] (or, with [play], play them all).
+  void setAllItems(Iterable<MediaItem> items, {required bool play}) {
+    for (final item in items) {
+      if (play) {
+        _excluded.remove(item.globalKey);
+      } else {
+        _excluded.add(item.globalKey);
+      }
+    }
+  }
+
   void toggle(MediaItem item) {
     if (!_excluded.remove(item.globalKey)) _excluded.add(item.globalKey);
   }

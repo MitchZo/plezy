@@ -1214,6 +1214,21 @@ class Translations$virtualChannels$en {
 
 	/// en: 'Up / Down to browse · Select to watch · Left / Right for later programs · Back to close'
 	String get miniGuideHint => 'Up / Down to browse · Select to watch · Left / Right for later programs · Back to close';
+
+	/// en: 'Leave out all shows'
+	String get leaveOutAllShows => 'Leave out all shows';
+
+	/// en: 'Episodes of these shows found later stay out too'
+	String get leaveOutAllShowsHint => 'Episodes of these shows found later stay out too';
+
+	/// en: 'Play all shows'
+	String get playAllShows => 'Play all shows';
+
+	/// en: 'Leave out all movies'
+	String get leaveOutAllMovies => 'Leave out all movies';
+
+	/// en: 'Play all movies'
+	String get playAllMovies => 'Play all movies';
 }
 
 // Path: app

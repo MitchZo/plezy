@@ -63,6 +63,20 @@ void main() {
     expect(choices.excluded, contains('gone:item'));
   });
 
+  test('all shows or all movies can be left out, and played again, at once', () {
+    final groups = groupMatches([cheers1, news1, movie]);
+    final choices = MatchChoices(excluded: const [], excludedShows: const []);
+    choices.setAllShows(groups.shows, play: false);
+    expect(groups.shows.every((s) => choices.showPlay(s) == ShowPlay.none), isTrue);
+    expect(choices.plays(movie), isTrue);
+    choices.setAllItems(groups.others, play: false);
+    expect(choices.plays(movie), isFalse);
+    choices.setAllShows(groups.shows, play: true);
+    choices.setAllItems(groups.others, play: true);
+    expect(choices.excluded, isEmpty);
+    expect(choices.excludedShows, isEmpty);
+  });
+
   test('a left-out show stays out of a season, even for episodes found later', () {
     final entry = SeasonEntry(
       id: 'xmas',
