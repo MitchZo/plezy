@@ -996,8 +996,8 @@ class Translations$virtualChannels$en {
 		other: 'Review all ${n} matches',
 	);
 
-	/// en: 'Untick any that don\'t belong; they stay out next year too'
-	String get reviewHint => 'Untick any that don\'t belong; they stay out next year too';
+	/// en: 'Leave out whole shows or single titles; they stay out next year too'
+	String get reviewHint => 'Leave out whole shows or single titles; they stay out next year too';
 
 	/// en: '${n} left out'
 	String leftOutCount({required Object n}) => '${n} left out';
@@ -1055,6 +1055,69 @@ class Translations$virtualChannels$en {
 
 	/// en: 'Starting now'
 	String get startingNow => 'Starting now';
+
+	/// en: '${n} of ${total} play'
+	String playingOfTotal({required Object n, required Object total}) => '${n} of ${total} play';
+
+	/// en: '(one) {${n} show left out} (other) {${n} shows left out}'
+	String showsLeftOutCount({required num n}) => (_root.$meta.cardinalResolver ?? PluralResolvers.cardinal('en'))(n,
+		one: '${n} show left out',
+		other: '${n} shows left out',
+	);
+
+	/// en: 'Shows · ${n}'
+	String showsHeading({required Object n}) => 'Shows · ${n}';
+
+	/// en: 'Movies · ${n}'
+	String moviesHeading({required Object n}) => 'Movies · ${n}';
+
+	/// en: '(one) {${n} episode matches} (other) {${n} episodes match}'
+	String episodesMatchCount({required num n}) => (_root.$meta.cardinalResolver ?? PluralResolvers.cardinal('en'))(n,
+		one: '${n} episode matches',
+		other: '${n} episodes match',
+	);
+
+	/// en: 'All play'
+	String get allPlay => 'All play';
+
+	/// en: 'Left out'
+	String get leftOutLabel => 'Left out';
+
+	/// en: '(one) {Play its ${n} match} (other) {Play all ${n} matches}'
+	String playEveryMatch({required num n}) => (_root.$meta.cardinalResolver ?? PluralResolvers.cardinal('en'))(n,
+		one: 'Play its ${n} match',
+		other: 'Play all ${n} matches',
+	);
+
+	/// en: 'Leave out the whole show, and episodes found later'
+	String get leaveOutShow => 'Leave out the whole show, and episodes found later';
+
+	/// en: 'Choose episodes…'
+	String get chooseEpisodes => 'Choose episodes…';
+
+	/// en: 'Choose a show to keep it, leave it out whole, or pick its episodes. Back keeps your changes.'
+	String get reviewByShowHint => 'Choose a show to keep it, leave it out whole, or pick its episodes. Back keeps your changes.';
+
+	/// en: 'Found by “${term}”'
+	String foundByWord({required Object term}) => 'Found by “${term}”';
+
+	/// en: 'Tagged “${term}”'
+	String foundByTag({required Object term}) => 'Tagged “${term}”';
+
+	/// en: 'Genre: ${term}'
+	String foundByGenre({required Object term}) => 'Genre: ${term}';
+
+	/// en: 'found by ${terms}'
+	String foundByTerms({required Object terms}) => 'found by ${terms}';
+
+	/// en: 'No description'
+	String get noDescription => 'No description';
+
+	/// en: 'Play them all'
+	String get playAllEpisodes => 'Play them all';
+
+	/// en: 'Leave them all out'
+	String get leaveOutAllEpisodes => 'Leave them all out';
 }
 
 // Path: app

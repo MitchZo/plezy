@@ -1,0 +1,315 @@
+/// Reviewing a long list of matches (a season's, a holiday's, or a show
+/// channel's holiday episodes) by show: one row per show, so a show whose
+/// episodes keep matching but that does not fit the theme can be left out
+/// whole, with single episodes and movies still choosable.
+library;
+
+import 'package:flutter/material.dart';
+import 'package:material_symbols_icons/symbols.dart';
+
+import '../../i18n/strings.g.dart';
+import '../../media/media_item.dart';
+import '../../theme/mono_tokens.dart';
+import '../match_review.dart';
+import '../program_title.dart';
+import '../seasons.dart';
+import 'editor_widgets.dart';
+
+/// What the review left out: item keys and show keys.
+typedef MatchReviewResult = ({List<String> excluded, List<String> excludedShows});
+
+/// Why an item matched: the tag, genre or word that found it.
+typedef MatchReasonFor = ({String kind, String term})? Function(MediaItem item);
+
+/// Opens the review of [matches] (all of them, left out or not) and gives
+/// back the new lists. Back keeps the changes; nothing changed gives null.
+/// [reasonFor] says what found each item, shown with its description.
+Future<MatchReviewResult?> showMatchReview(
+  BuildContext context, {
+  required String title,
+  required List<MediaItem> matches,
+  required List<String> excluded,
+  required List<String> excludedShows,
+  MatchReasonFor? reasonFor,
+}) => Navigator.of(context).push<MatchReviewResult>(
+  MaterialPageRoute(
+    builder: (_) => MatchReviewScreen(
+      title: title,
+      matches: matches,
+      excluded: excluded,
+      excludedShows: excludedShows,
+      reasonFor: reasonFor,
+    ),
+  ),
+);
+
+/// The line under an item in the review: what found it, then the part of
+/// its description around that word (or its start).
+String? matchDetail(MediaItem item, MatchReasonFor? reasonFor) {
+  final vc = t.virtualChannels;
+  final reason = reasonFor?.call(item);
+  final found = switch (reason) {
+    (kind: 'tag', :final term) => vc.foundByTag(term: term),
+    (kind: 'genre', :final term) => vc.foundByGenre(term: term),
+    (kind: _, :final term) => vc.foundByWord(term: term),
+    null => null,
+  };
+  final snippet = matchSnippet(item, word: reason?.kind == 'word' ? reason?.term : null);
+  final parts = [?found, ?snippet];
+  return parts.isEmpty ? vc.noDescription : parts.join(' — ');
+}
+
+class MatchReviewScreen extends StatefulWidget {
+  const MatchReviewScreen({
+    super.key,
+    required this.title,
+    required this.matches,
+    required this.excluded,
+    required this.excludedShows,
+    this.reasonFor,
+  });
+
+  final String title;
+  final List<MediaItem> matches;
+  final List<String> excluded;
+  final List<String> excludedShows;
+  final MatchReasonFor? reasonFor;
+
+  @override
+  State<MatchReviewScreen> createState() => _MatchReviewScreenState();
+}
+
+class _MatchReviewScreenState extends State<MatchReviewScreen> {
+  late final GroupedMatches _groups = groupMatches(widget.matches);
+  late final MatchChoices _choices = MatchChoices(excluded: widget.excluded, excludedShows: widget.excludedShows);
+  bool _changed = false;
+
+  void _close() => Navigator.of(context).pop<MatchReviewResult>(
+    _changed ? (excluded: _choices.excluded, excludedShows: _choices.excludedShows) : null,
+  );
+
+  void _change(VoidCallback change) => setState(() {
+    change();
+    _changed = true;
+  });
+
+  Future<void> _chooseForShow(ShowMatches show) async {
+    final vc = t.virtualChannels;
+    const playAll = 0, leaveOut = 1, pick = 2;
+    final choice = await showChoiceDialog<int>(
+      context,
+      title: show.title,
+      options: [
+        (playAll, vc.playEveryMatch(n: show.episodes.length)),
+        (leaveOut, vc.leaveOutShow),
+        (pick, vc.chooseEpisodes),
+      ],
+      selected: {
+        switch (_choices.showPlay(show)) {
+          ShowPlay.all => playAll,
+          ShowPlay.none => leaveOut,
+          ShowPlay.some => pick,
+        },
+      },
+    );
+    if (!mounted || choice == null || choice.isEmpty) return;
+    switch (choice.first) {
+      case playAll:
+        _change(() => _choices.playShow(show));
+      case leaveOut:
+        _change(() => _choices.leaveOutShow(show));
+      default:
+        await _pickEpisodes(show);
+    }
+  }
+
+  Future<void> _pickEpisodes(ShowMatches show) async {
+    final playing = await Navigator.of(context).push<Set<String>>(
+      MaterialPageRoute(
+        builder: (_) => _EpisodePickScreen(
+          show: show,
+          playing: {
+            if (!_choices.isShowLeftOut(show))
+              for (final episode in show.episodes)
+                if (_choices.plays(episode)) episode.globalKey,
+          },
+          reasonFor: widget.reasonFor,
+        ),
+      ),
+    );
+    if (!mounted || playing == null) return;
+    _change(() => _choices.chooseEpisodes(show, playing));
+  }
+
+  /// What found a show's episodes, most common first: "“christmas”, “santa claus”".
+  String? _showReasons(ShowMatches show) {
+    final reasonFor = widget.reasonFor;
+    if (reasonFor == null) return null;
+    final counts = <String, int>{};
+    for (final episode in show.episodes) {
+      final term = reasonFor(episode)?.term;
+      if (term != null) counts[term] = (counts[term] ?? 0) + 1;
+    }
+    if (counts.isEmpty) return null;
+    final terms = counts.keys.toList()..sort((a, b) => counts[b]!.compareTo(counts[a]!));
+    return t.virtualChannels.foundByTerms(terms: terms.take(3).map((term) => '“$term”').join(', '));
+  }
+
+  String _itemLabel(MediaItem item) => item.year == null ? programTitle(item) : '${programTitle(item)} (${item.year})';
+
+  @override
+  Widget build(BuildContext context) {
+    final vc = t.virtualChannels;
+    final muted = tokens(context).textMuted;
+    final shows = _groups.shows;
+    final others = _groups.others;
+    final playing = widget.matches.where(_choices.plays).length;
+    final showsOut = shows.where(_choices.isShowLeftOut).length;
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) _close();
+      },
+      child: EditorPage(
+        title: widget.title,
+        onBack: _close,
+        body: ListView(
+          padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 4, 16, 4),
+              child: Text(
+                [
+                  vc.playingOfTotal(n: playing, total: widget.matches.length),
+                  if (showsOut > 0) vc.showsLeftOutCount(n: showsOut),
+                ].join(' · '),
+                style: Theme.of(context).textTheme.titleMedium,
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+              child: Text(vc.reviewByShowHint, style: TextStyle(color: muted)),
+            ),
+            SettingRow(
+              title: vc.done,
+              icon: Symbols.check_rounded,
+              emphasized: true,
+              autofocus: true,
+              onSelect: _close,
+            ),
+            if (shows.isNotEmpty) ...[
+              SectionLabel(vc.showsHeading(n: shows.length)),
+              for (final show in shows)
+                SettingRow(
+                  title: show.title,
+                  subtitle: [
+                    vc.episodesMatchCount(n: show.episodes.length),
+                    ?_showReasons(show),
+                  ].join(' · '),
+                  icon: switch (_choices.showPlay(show)) {
+                    ShowPlay.all => Symbols.check_circle_rounded,
+                    ShowPlay.some => Symbols.contrast_rounded,
+                    ShowPlay.none => Symbols.block_rounded,
+                  },
+                  value: switch (_choices.showPlay(show)) {
+                    ShowPlay.all => vc.allPlay,
+                    ShowPlay.some => vc.playingOfTotal(n: _choices.playingCount(show), total: show.episodes.length),
+                    ShowPlay.none => vc.leftOutLabel,
+                  },
+                  onSelect: () => _chooseForShow(show),
+                ),
+            ],
+            if (others.isNotEmpty) ...[
+              SectionLabel(vc.moviesHeading(n: others.length)),
+              for (final item in others)
+                SettingRow(
+                  title: _itemLabel(item),
+                  subtitle: matchDetail(item, widget.reasonFor),
+                  icon: _choices.plays(item) ? Symbols.check_circle_rounded : Symbols.block_rounded,
+                  value: _choices.plays(item) ? vc.plays : vc.leftOutLabel,
+                  onSelect: () => _change(() => _choices.toggle(item)),
+                ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Choosing which of a show's matching episodes play: one row per episode,
+/// with what found it and a piece of its description. Back keeps the
+/// choice.
+class _EpisodePickScreen extends StatefulWidget {
+  const _EpisodePickScreen({required this.show, required this.playing, this.reasonFor});
+
+  final ShowMatches show;
+  final Set<String> playing;
+  final MatchReasonFor? reasonFor;
+
+  @override
+  State<_EpisodePickScreen> createState() => _EpisodePickScreenState();
+}
+
+class _EpisodePickScreenState extends State<_EpisodePickScreen> {
+  late final Set<String> _playing = {...widget.playing};
+
+  void _close() => Navigator.of(context).pop<Set<String>>(_playing);
+
+  void _setAll(bool play) => setState(() {
+    _playing.clear();
+    if (play) _playing.addAll(widget.show.episodes.map((e) => e.globalKey));
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final vc = t.virtualChannels;
+    final episodes = widget.show.episodes;
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) _close();
+      },
+      child: EditorPage(
+        title: widget.show.title,
+        onBack: _close,
+        body: ListView(
+          padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+              child: Text(
+                vc.playingOfTotal(n: _playing.length, total: episodes.length),
+                style: Theme.of(context).textTheme.titleMedium,
+              ),
+            ),
+            SettingRow(
+              title: vc.done,
+              icon: Symbols.check_rounded,
+              emphasized: true,
+              autofocus: true,
+              onSelect: _close,
+            ),
+            SettingRow(title: vc.playAllEpisodes, icon: Symbols.done_all_rounded, onSelect: () => _setAll(true)),
+            SettingRow(
+              title: vc.leaveOutAllEpisodes,
+              icon: Symbols.remove_done_rounded,
+              onSelect: () => _setAll(false),
+            ),
+            SectionLabel(vc.episodes),
+            for (final episode in episodes)
+              SettingRow(
+                title: programTitle(episode),
+                subtitle: matchDetail(episode, widget.reasonFor),
+                icon: _playing.contains(episode.globalKey) ? Symbols.check_circle_rounded : Symbols.block_rounded,
+                value: _playing.contains(episode.globalKey) ? vc.plays : vc.leftOutLabel,
+                onSelect: () => setState(() {
+                  if (!_playing.remove(episode.globalKey)) _playing.add(episode.globalKey);
+                }),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}

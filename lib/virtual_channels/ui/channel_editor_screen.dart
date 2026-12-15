@@ -26,6 +26,7 @@ import '../virtual_channels_provider.dart';
 import 'block_editor_screen.dart';
 import 'collection_choice.dart';
 import 'editor_widgets.dart';
+import 'match_review_screen.dart';
 import 'season_screen.dart';
 import 'show_details_screen.dart';
 import 'show_picker_screen.dart';
@@ -331,7 +332,10 @@ class _ChannelEditorScreenState extends State<ChannelEditorScreen> {
               : t.virtualChannels.previewEpisodes(n: items.length, hours: hours);
         });
         if (_hasHolidayEpisodes && _holiday.enabled) {
-          final found = await provider.holidayEpisodesPreview(pool, _holiday.copyWith(excluded: const []));
+          final found = await provider.holidayEpisodesPreview(
+            pool,
+            _holiday.copyWith(excluded: const [], excludedShows: const []),
+          );
           if (!mounted || generation != _previewGeneration) return;
           setState(() => _holidayFound = found);
         }
@@ -686,7 +690,9 @@ class _ChannelEditorScreenState extends State<ChannelEditorScreen> {
     final found = _holidayFound;
     final count = found?.values.fold<int>(
       0,
-      (sum, list) => sum + list.where((e) => !_holiday.excluded.contains(e.globalKey)).length,
+      (sum, list) =>
+          sum +
+          list.where((e) => !isLeftOut(e, excluded: _holiday.excluded, excludedShows: _holiday.excludedShows)).length,
     );
     return [
       _Caption(vc.holidayEpisodesCaption),
@@ -717,28 +723,16 @@ class _ChannelEditorScreenState extends State<ChannelEditorScreen> {
     if (found == null) return;
     final episodes = [for (final list in found.values) ...list];
     if (episodes.isEmpty) return;
-    final keys = {for (final e in episodes) e.globalKey};
-    final chosen = await showChoiceDialog<String>(
+    final result = await showMatchReview(
       context,
       title: t.virtualChannels.reviewHolidayEpisodes,
-      options: [for (final e in episodes) (e.globalKey, programTitle(e))],
-      selected: {
-        for (final e in episodes)
-          if (!_holiday.excluded.contains(e.globalKey)) e.globalKey,
-      },
-      multiple: true,
+      matches: episodes,
+      excluded: _holiday.excluded,
+      excludedShows: _holiday.excludedShows,
+      reasonFor: holidayMatchReason,
     );
-    if (chosen == null) return;
-    _update(() {
-      _holiday = _holiday.copyWith(
-        excluded: [
-          for (final key in _holiday.excluded)
-            if (!keys.contains(key)) key,
-          for (final key in keys)
-            if (!chosen.contains(key)) key,
-        ],
-      );
-    });
+    if (!mounted || result == null) return;
+    _update(() => _holiday = _holiday.copyWith(excluded: result.excluded, excludedShows: result.excludedShows));
   }
 
   List<Widget> _seasonalRows(IconData add) {

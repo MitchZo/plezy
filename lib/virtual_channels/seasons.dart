@@ -5,6 +5,7 @@ library;
 
 import '../i18n/strings.g.dart';
 import '../media/media_item.dart';
+import '../media/media_kind.dart';
 import 'channel_schedule.dart';
 import 'lineup_resolver.dart';
 import 'virtual_channel.dart';
@@ -116,26 +117,114 @@ final _patterns = <String, RegExp>{};
 /// Whether [item]'s title or description mentions one of [words]: whole
 /// words or phrases, ignoring case ("santa" finds "Santa's sleigh" but not
 /// "Santana").
-bool mentionsAny(MediaItem item, List<String> words) {
-  if (words.isEmpty) return false;
+bool mentionsAny(MediaItem item, List<String> words) => firstMention(item, words) != null;
+
+/// The first of [words] that [item]'s title or description mentions (see
+/// [mentionsAny]), or null.
+String? firstMention(MediaItem item, List<String> words) {
+  if (words.isEmpty) return null;
   final text = '${item.title ?? ''}\n${item.summary ?? ''}'.toLowerCase();
-  if (text.trim().isEmpty) return false;
+  if (text.trim().isEmpty) return null;
   for (final word in words) {
     final w = word.trim().toLowerCase();
     if (w.isEmpty) continue;
-    final pattern = _patterns.putIfAbsent(
-      w,
-      () => RegExp('(^|[^\\p{L}\\p{N}])${RegExp.escape(w)}(?=\$|[^\\p{L}\\p{N}])', unicode: true),
-    );
-    if (pattern.hasMatch(text)) return true;
+    if (_wordPattern(w).hasMatch(text)) return word.trim();
   }
-  return false;
+  return null;
+}
+
+RegExp _wordPattern(String lowerWord) => _patterns.putIfAbsent(
+  lowerWord,
+  () => RegExp('(^|[^\\p{L}\\p{N}])${RegExp.escape(lowerWord)}(?=\$|[^\\p{L}\\p{N}])', unicode: true),
+);
+
+/// Why [item] matches [entry], for the review: the tag, genre or word that
+/// found it (whether or not it is left out), or null when none does.
+({String kind, String term})? matchReason(SeasonEntry entry, MediaItem item) {
+  final names = {
+    for (final name in [...?item.labels, ...?item.genres]) name.toLowerCase(),
+  };
+  for (final tag in entry.tags) {
+    if (names.contains(tag.toLowerCase())) return (kind: 'tag', term: tag);
+  }
+  for (final genre in entry.genres) {
+    if (names.contains(genre.toLowerCase())) return (kind: 'genre', term: genre);
+  }
+  final word = firstMention(item, entry.words);
+  return word == null ? null : (kind: 'word', term: word);
+}
+
+/// Why [item] is a holiday episode: the first suggested holiday that finds
+/// it, by its [matchReason].
+({String kind, String term})? holidayMatchReason(MediaItem item) {
+  for (final holiday in suggestedHolidays()) {
+    final reason = matchReason(holiday, item);
+    if (reason != null) return reason;
+  }
+  return null;
+}
+
+/// A short piece of [item]'s description for the review: the part around
+/// [word] when the description mentions it, else its start. Null when there
+/// is no description.
+String? matchSnippet(MediaItem item, {String? word, int around = 70}) {
+  final summary = item.summary?.replaceAll(RegExp(r'\s+'), ' ').trim();
+  if (summary == null || summary.isEmpty) return null;
+  final w = word?.trim().toLowerCase();
+  final lower = summary.toLowerCase();
+  // Positions in the lower-cased text only carry over when its length is the same.
+  final at = w == null || w.isEmpty || lower.length != summary.length
+      ? -1
+      : (_wordPattern(w).firstMatch(lower)?.end ?? -1) - w.length;
+  if (at < 0) {
+    if (summary.length <= around * 2) return summary;
+    final cut = summary.lastIndexOf(' ', around * 2);
+    return '${summary.substring(0, cut > around ? cut : around * 2).trimRight()}…';
+  }
+  var start = at - around;
+  var end = at + w!.length + around;
+  if (start <= 0) {
+    start = 0;
+  } else {
+    final space = summary.indexOf(' ', start);
+    start = space < 0 || space >= at ? start : space + 1;
+  }
+  if (end >= summary.length) {
+    end = summary.length;
+  } else {
+    final space = summary.lastIndexOf(' ', end);
+    end = space <= at + w.length ? end : space;
+  }
+  return '${start > 0 ? '…' : ''}${summary.substring(start, end).trim()}${end < summary.length ? '…' : ''}';
+}
+
+/// Identifies the show an episode belongs to, for leaving out a whole show:
+/// its title, ignoring case and punctuation, so the same show on two servers
+/// shares it. Null for anything that is not an episode.
+String? showKeyOf(MediaItem item) {
+  if (item.kind != MediaKind.episode) return null;
+  final title = item.grandparentTitle
+      ?.toLowerCase()
+      .replaceAll(RegExp("['\u2019]"), '')
+      .replaceAll(RegExp(r'[^\p{L}\p{N}]+', unicode: true), ' ')
+      .trim();
+  return title == null || title.isEmpty ? null : title;
+}
+
+/// Whether [item] is left out: by its own key in [excluded], or, for an
+/// episode, by its show in [excludedShows].
+bool isLeftOut(MediaItem item, {required Iterable<String> excluded, required Iterable<String> excludedShows}) {
+  if (excluded.contains(item.globalKey)) return true;
+  if (excludedShows.isEmpty) return false;
+  final show = showKeyOf(item);
+  return show != null && excludedShows.contains(show);
 }
 
 /// Whether [item] belongs to [entry] by one of its tags or genres, or by a
-/// word in its title or description. Items [entry] leaves out never do.
+/// word in its title or description. Items [entry] leaves out (or whose show
+/// it leaves out) never do.
 bool seasonMatches(SeasonEntry entry, MediaItem item) {
-  if (entry.excluded.contains(item.globalKey)) return false;
+  if (isLeftOut(item, excluded: entry.excluded, excludedShows: entry.excludedShows)) return false;
   final names = {
     for (final name in [...?item.labels, ...?item.genres]) name.toLowerCase(),
   };
@@ -150,7 +239,9 @@ List<MediaItem> seasonItems(SeasonEntry entry, List<MediaItem> candidates, {List
   final seen = <String>{};
   return [
     for (final item in [...listed, ...candidates])
-      if ((listed.contains(item) ? !entry.excluded.contains(item.globalKey) : seasonMatches(entry, item)) &&
+      if ((listed.contains(item)
+              ? !isLeftOut(item, excluded: entry.excluded, excludedShows: entry.excludedShows)
+              : seasonMatches(entry, item)) &&
           seen.add(item.globalKey))
         item,
   ];
@@ -164,7 +255,10 @@ Map<String, List<MediaItem>> holidayEpisodesOf(List<MediaItem> items, HolidayEpi
   final holidays = suggestedHolidays();
   final result = {for (final h in holidays) h.id: <MediaItem>[]};
   for (final item in items) {
-    if (item.grandparentTitle == null || settings.excluded.contains(item.globalKey)) continue;
+    if (item.grandparentTitle == null ||
+        isLeftOut(item, excluded: settings.excluded, excludedShows: settings.excludedShows)) {
+      continue;
+    }
     for (final holiday in holidays) {
       if (seasonMatches(holiday, item)) {
         result[holiday.id]!.add(item);

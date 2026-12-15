@@ -12,11 +12,13 @@ import '../../theme/mono_tokens.dart';
 import '../../utils/app_logger.dart';
 import '../../utils/dialogs.dart';
 import '../program_title.dart';
+import '../seasons.dart';
 import '../virtual_channel.dart';
 import '../virtual_channels_provider.dart';
 import 'channel_editor_screen.dart' show movieGenres;
 import 'collection_choice.dart';
 import 'editor_widgets.dart';
+import 'match_review_screen.dart';
 import 'show_picker_screen.dart';
 
 /// What the season screen decided: the season or holiday, or null when it
@@ -82,7 +84,7 @@ class _SeasonScreenState extends State<SeasonScreen> {
     final generation = ++_generation;
     setState(() => _matches = null);
     try {
-      final unfiltered = _entry.copyWith(excluded: const []);
+      final unfiltered = _entry.copyWith(excluded: const [], excludedShows: const []);
       final byId = await context.read<VirtualChannelsProvider>().seasonPreview(
         widget.plan.copyWith(entries: [unfiltered]),
       );
@@ -202,29 +204,16 @@ class _SeasonScreenState extends State<SeasonScreen> {
   Future<void> _review() async {
     final matches = _matches;
     if (matches == null || matches.isEmpty) return;
-    final keys = {for (final item in matches) item.globalKey};
-    final chosen = await showChoiceDialog<String>(
+    final result = await showMatchReview(
       context,
-      title: t.virtualChannels.matches,
-      options: [for (final item in matches) (item.globalKey, _itemLabel(item))],
-      selected: {
-        for (final item in matches)
-          if (!_entry.excluded.contains(item.globalKey)) item.globalKey,
-      },
-      multiple: true,
+      title: '${_entry.name} · ${t.virtualChannels.matches}',
+      matches: matches,
+      excluded: _entry.excluded,
+      excludedShows: _entry.excludedShows,
+      reasonFor: (item) => matchReason(_entry, item),
     );
-    if (chosen == null) return;
-    // Keep exclusions of items not matched now (e.g. on an offline server).
-    _update(
-      _entry.copyWith(
-        excluded: [
-          for (final key in _entry.excluded)
-            if (!keys.contains(key)) key,
-          for (final key in keys)
-            if (!chosen.contains(key)) key,
-        ],
-      ),
-    );
+    if (!mounted || result == null) return;
+    _update(_entry.copyWith(excluded: result.excluded, excludedShows: result.excludedShows));
   }
 
   @override
@@ -235,8 +224,9 @@ class _SeasonScreenState extends State<SeasonScreen> {
     final matches = _matches;
     final airing = [
       for (final item in matches ?? const <MediaItem>[])
-        if (!entry.excluded.contains(item.globalKey)) item,
+        if (!isLeftOut(item, excluded: entry.excluded, excludedShows: entry.excludedShows)) item,
     ];
+    final leftOut = (matches?.length ?? 0) - airing.length;
     return EditorPage(
       title: entry.name,
       body: ListView(
@@ -314,7 +304,7 @@ class _SeasonScreenState extends State<SeasonScreen> {
             SettingRow(
               title: vc.reviewMatches(n: matches.length),
               subtitle: vc.reviewHint,
-              value: entry.excluded.isEmpty ? null : vc.leftOutCount(n: entry.excluded.length),
+              value: leftOut == 0 ? null : vc.leftOutCount(n: leftOut),
               onSelect: _review,
             ),
           ],

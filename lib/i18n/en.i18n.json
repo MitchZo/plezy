@@ -2636,7 +2636,7 @@
       "one": "Review the ${n} match",
       "other": "Review all ${n} matches"
     },
-    "reviewHint": "Untick any that don't belong; they stay out next year too",
+    "reviewHint": "Leave out whole shows or single titles; they stay out next year too",
     "leftOutCount": "${n} left out",
     "deleteHoliday": "Delete holiday",
     "deleteSeason": "Delete season",
@@ -2657,6 +2657,33 @@
     "quickStartDescription": "Channels start sooner: from servers away from home, the lightest HD copy plays as it is, instead of the best picture.",
     "comingUpAt": "Coming up at ${time}",
     "startsIn": "Starts in ${time}",
-    "startingNow": "Starting now"
+    "startingNow": "Starting now",
+    "playingOfTotal": "${n} of ${total} play",
+    "showsLeftOutCount": {
+      "one": "${n} show left out",
+      "other": "${n} shows left out"
+    },
+    "showsHeading": "Shows · ${n}",
+    "moviesHeading": "Movies · ${n}",
+    "episodesMatchCount": {
+      "one": "${n} episode matches",
+      "other": "${n} episodes match"
+    },
+    "allPlay": "All play",
+    "leftOutLabel": "Left out",
+    "playEveryMatch": {
+      "one": "Play its ${n} match",
+      "other": "Play all ${n} matches"
+    },
+    "leaveOutShow": "Leave out the whole show, and episodes found later",
+    "chooseEpisodes": "Choose episodes…",
+    "reviewByShowHint": "Choose a show to keep it, leave it out whole, or pick its episodes. Back keeps your changes.",
+    "foundByWord": "Found by “${term}”",
+    "foundByTag": "Tagged “${term}”",
+    "foundByGenre": "Genre: ${term}",
+    "foundByTerms": "found by ${terms}",
+    "noDescription": "No description",
+    "playAllEpisodes": "Play them all",
+    "leaveOutAllEpisodes": "Leave them all out"
   }
 }

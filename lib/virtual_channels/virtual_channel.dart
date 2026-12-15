@@ -615,6 +615,7 @@ class SeasonEntry {
     this.words = const [],
     this.sources = const [],
     this.excluded = const [],
+    this.excludedShows = const [],
   });
 
   final String id;
@@ -633,7 +634,13 @@ class SeasonEntry {
   final List<String> genres;
   final List<String> words;
   final List<PoolSource> sources;
+
+  /// Movies and episodes left out, by item key.
   final List<String> excluded;
+
+  /// Shows left out whole, by [showKeyOf]: none of their episodes plays,
+  /// including ones found later.
+  final List<String> excludedShows;
 
   SeasonEntry copyWith({
     String? name,
@@ -647,6 +654,7 @@ class SeasonEntry {
     List<String>? words,
     List<PoolSource>? sources,
     List<String>? excluded,
+    List<String>? excludedShows,
   }) => SeasonEntry(
     id: id,
     name: name ?? this.name,
@@ -661,6 +669,7 @@ class SeasonEntry {
     words: words ?? this.words,
     sources: sources ?? this.sources,
     excluded: excluded ?? this.excluded,
+    excludedShows: excludedShows ?? this.excludedShows,
   );
 
   Map<String, Object?> toJson() => {
@@ -675,6 +684,7 @@ class SeasonEntry {
     if (words.isNotEmpty) 'words': words,
     if (sources.isNotEmpty) 'sources': [for (final s in sources) s.toJson()],
     if (excluded.isNotEmpty) 'excluded': excluded,
+    if (excludedShows.isNotEmpty) 'excludedShows': excludedShows,
   };
 
   static SeasonEntry? fromJson(Map<String, Object?> json) {
@@ -704,6 +714,7 @@ class SeasonEntry {
           for (final s in rawSources) ?PoolSource.fromJson(_map(s)),
       ],
       excluded: _stringList(json['excluded']),
+      excludedShows: _stringList(json['excludedShows']),
     );
   }
 }
@@ -760,31 +771,46 @@ class SeasonalPlan {
 
 /// A show channel's holiday episodes (found by their titles and
 /// descriptions): when [enabled], they mix in around their holiday; with
-/// [saveForHoliday], they air only then. [excluded] (episode keys) are not
-/// treated as holiday episodes.
+/// [saveForHoliday], they air only then. [excluded] (episode keys) and the
+/// episodes of [excludedShows] (by [showKeyOf]) are not treated as holiday
+/// episodes.
 class HolidayEpisodes {
-  const HolidayEpisodes({this.enabled = false, this.saveForHoliday = true, this.excluded = const []});
+  const HolidayEpisodes({
+    this.enabled = false,
+    this.saveForHoliday = true,
+    this.excluded = const [],
+    this.excludedShows = const [],
+  });
 
   final bool enabled;
   final bool saveForHoliday;
   final List<String> excluded;
+  final List<String> excludedShows;
 
-  HolidayEpisodes copyWith({bool? enabled, bool? saveForHoliday, List<String>? excluded}) => HolidayEpisodes(
+  HolidayEpisodes copyWith({
+    bool? enabled,
+    bool? saveForHoliday,
+    List<String>? excluded,
+    List<String>? excludedShows,
+  }) => HolidayEpisodes(
     enabled: enabled ?? this.enabled,
     saveForHoliday: saveForHoliday ?? this.saveForHoliday,
     excluded: excluded ?? this.excluded,
+    excludedShows: excludedShows ?? this.excludedShows,
   );
 
   Map<String, Object?> toJson() => {
     'enabled': enabled,
     'saveForHoliday': saveForHoliday,
     if (excluded.isNotEmpty) 'excluded': excluded,
+    if (excludedShows.isNotEmpty) 'excludedShows': excludedShows,
   };
 
   factory HolidayEpisodes.fromJson(Map<String, Object?> json) => HolidayEpisodes(
     enabled: json['enabled'] == true,
     saveForHoliday: json['saveForHoliday'] != false,
     excluded: _stringList(json['excluded']),
+    excludedShows: _stringList(json['excludedShows']),
   );
 }
 
