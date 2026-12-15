@@ -266,6 +266,14 @@ extension _VideoPlayerVirtualChannelMethods on VideoPlayerScreenState {
   /// The channel's current program is open in the player.
   void _onChannelProgramOpened() {
     _channelProgramOpened = true;
+    // The other TVs in the house see what is on here, and one can take it
+    // over (which closes this player).
+    _channel?.watching(
+      _currentMetadata,
+      stop: () {
+        if (mounted && !_shuttingDown) unawaited(Navigator.of(context).maybePop());
+      },
+    );
     if (!_channelStartOnOpen) return;
     _channelStartOnOpen = false;
     final currentPlayer = player;

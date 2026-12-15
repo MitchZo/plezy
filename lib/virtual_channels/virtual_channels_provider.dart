@@ -8,13 +8,16 @@ import 'package:flutter/foundation.dart';
 
 import '../media/media_backend.dart';
 import '../media/media_item.dart';
+import '../media/media_kind.dart';
 import '../media/media_server_client.dart';
 import '../utils/app_logger.dart';
 import 'channel_playback_controller.dart';
 import 'channel_schedule.dart';
 import 'hub/channel_hub.dart';
 import 'hub/hub_client.dart';
+import 'hub/rooms.dart';
 import 'lineup_resolver.dart';
+import 'program_title.dart';
 import 'seasons.dart';
 import 'server_preference.dart';
 import 'virtual_channel.dart';
@@ -36,7 +39,11 @@ class VirtualChannelsProvider extends ChangeNotifier {
     _service = service ?? VirtualChannelService(resolver: _resolver, store: _store, now: _now);
     _hubChanges = _hub.changes.listen(_onHubChange);
     _hub.addListener(notifyListeners);
+    rooms.addListener(notifyListeners);
   }
+
+  /// What every TV in the house has on, through the channel hub.
+  late final HouseholdRooms rooms = HouseholdRooms(_hub);
 
   final Map<String, MediaServerClient> Function() _clients;
   late final VirtualChannelStore _store;
@@ -127,6 +134,7 @@ class VirtualChannelsProvider extends ChangeNotifier {
   }
 
   void _onHubChange(HubChange change) {
+    unawaited(rooms.onChange(change));
     if (change.path == '*' || change.path == 'channels') {
       unawaited(_reloadChannels());
     } else if (change.path.startsWith('playout/')) {
@@ -140,6 +148,9 @@ class VirtualChannelsProvider extends ChangeNotifier {
   void dispose() {
     unawaited(_hubChanges.cancel());
     _hub.removeListener(notifyListeners);
+    rooms
+      ..removeListener(notifyListeners)
+      ..dispose();
     if (_ownsHub) _hub.dispose();
     super.dispose();
   }
@@ -264,6 +275,25 @@ class VirtualChannelsProvider extends ChangeNotifier {
 
   /// Every movie on the connected servers, once per server, by title.
   Future<List<MediaItem>> allMovies() => _resolver.allMovies();
+
+  /// Genre and tag names of shows, or with [movies] of movies, for the
+  /// library browser.
+  Future<({List<String> genres, List<String> tags})> facets({required bool movies}) =>
+      _resolver.facets(movies ? MediaKind.movie : MediaKind.show);
+
+  /// The collections of show or movie libraries, for the library browser.
+  Future<List<CollectionSource>> collectionsOf({required bool movies}) =>
+      _resolver.collectionsOf(movies ? MediaKind.movie : MediaKind.show);
+
+  /// The titles of a collection, once per server, for the library browser.
+  Future<List<MediaItem>> collectionTitles(CollectionSource source, {required bool movies}) =>
+      _resolver.collectionTitles(source, movies ? MediaKind.movie : MediaKind.show);
+
+  /// Every show or movie in a genre or with a tag, straight from the servers
+  /// (filtered there, so nothing is missed), once per server.
+  Future<List<MediaItem>> titlesIn({required bool movies, String? genre, String? tag}) => movies
+      ? _resolver.resolveMovies(MovieRule(genres: [?genre]), mergeServers: false)
+      : _resolver.resolveShows(ShowRule(genres: [?genre], tags: [?tag]), capped: false, mergeServers: false);
 
   /// Which of [copies] of one movie a channel should air: a local server's
   /// copy, otherwise the best picture.
@@ -498,6 +528,25 @@ class _ChannelController implements ChannelPlaybackController {
   // the credits prompt does that when the viewer asks.
   @override
   bool get countsTowardHistory => false;
+
+  @override
+  void watching(MediaItem item, {VoidCallback? stop}) {
+    final length = Duration(milliseconds: item.durationMs ?? 0);
+    unawaited(
+      _provider.rooms.watching(
+        channelId: _channel.id,
+        channelNumber: _channel.number,
+        channelName: _channel.name,
+        title: programTitle(item),
+        // An upper bound: the next program, or closing the player, updates it.
+        until: _provider._now().add(length > Duration.zero ? length : const Duration(hours: 1)),
+        stop: stop,
+      ),
+    );
+  }
+
+  @override
+  void stopped() => unawaited(_provider.rooms.stopped());
 
   @override
   bool get keepDisplayMode => _provider.keepDisplayMode;

@@ -21,7 +21,7 @@ import '../virtual_channels_provider.dart';
 import 'collection_choice.dart';
 import 'editor_widgets.dart';
 import 'show_details_screen.dart';
-import 'show_picker_screen.dart';
+import 'library_browser_screen.dart';
 import 'show_rule_screen.dart';
 
 /// What the block editor decided: the new or changed block, or null when the
@@ -261,9 +261,7 @@ class _BlockEditorScreenState extends State<BlockEditorScreen> {
   }
 
   Future<void> _addShows() async {
-    final picked = await Navigator.of(
-      context,
-    ).push<List<MediaItem>>(MaterialPageRoute(builder: (_) => const ShowPickerScreen()));
+    final picked = await pickTitles(context);
     if (picked == null || !mounted) return;
     setState(() {
       for (final show in picked) {
@@ -308,9 +306,7 @@ class _BlockEditorScreenState extends State<BlockEditorScreen> {
   }
 
   Future<void> _addMovies() async {
-    final picked = await Navigator.of(
-      context,
-    ).push<List<MediaItem>>(MaterialPageRoute(builder: (_) => const ShowPickerScreen(movies: true)));
+    final picked = await pickTitles(context, movies: true);
     if (picked == null || !mounted) return;
     setState(() {
       for (final movie in picked) {

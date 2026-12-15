@@ -1,6 +1,8 @@
 /// The contract between the video player and a virtual channel.
 library;
 
+import 'package:flutter/foundation.dart' show VoidCallback;
+
 import '../media/media_item.dart';
 
 /// What the player should open for a channel: an item and where to start.
@@ -57,6 +59,13 @@ abstract interface class ChannelPlaybackController {
 
   /// Whether watching reports progress to the server and scrobbles.
   bool get countsTowardHistory;
+
+  /// [item] is on: the other TVs in the house can see it (through the
+  /// channel hub) and take it over. [stop] closes this player when one does.
+  void watching(MediaItem item, {VoidCallback? stop});
+
+  /// The player closed.
+  void stopped();
 
   /// Whether the TV keeps its current display mode while on channels instead
   /// of switching to match each program (Apple TV Match Content), so channel

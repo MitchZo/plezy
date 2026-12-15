@@ -20,7 +20,7 @@ import 'channel_editor_screen.dart' show movieGenres;
 import 'collection_choice.dart';
 import 'editor_widgets.dart';
 import 'match_review_screen.dart';
-import 'show_picker_screen.dart';
+import 'library_browser_screen.dart';
 
 /// What the season screen decided: the season or holiday, or null when it
 /// was deleted.
@@ -191,9 +191,7 @@ class _SeasonScreenState extends State<SeasonScreen> {
   }
 
   Future<void> _addMovies() async {
-    final picked = await Navigator.of(
-      context,
-    ).push<List<MediaItem>>(MaterialPageRoute(builder: (_) => const ShowPickerScreen(movies: true)));
+    final picked = await pickTitles(context, movies: true);
     if (picked == null || !mounted) return;
     _update(
       _entry.copyWith(

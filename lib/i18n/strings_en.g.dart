@@ -1271,6 +1271,180 @@ class Translations$virtualChannels$en {
 
 	/// en: 'No channel hub answered. Check that it is running on port 32700.'
 	String get hubNotFoundDetail => 'No channel hub answered. Check that it is running on port 32700.';
+
+	/// en: 'Channel settings'
+	String get channelSettings => 'Channel settings';
+
+	/// en: 'All titles A–Z'
+	String get browseAll => 'All titles A–Z';
+
+	/// en: 'Recently added'
+	String get browseRecent => 'Recently added';
+
+	/// en: 'Tags'
+	String get browseTags => 'Tags';
+
+	/// en: 'Decades'
+	String get browseDecades => 'Decades';
+
+	/// en: 'Collections'
+	String get browseCollections => 'Collections';
+
+	/// en: 'Studios'
+	String get browseStudios => 'Studios';
+
+	/// en: 'Networks and studios'
+	String get browseNetworks => 'Networks and studios';
+
+	/// en: 'Servers'
+	String get browseServers => 'Servers';
+
+	/// en: 'Search titles'
+	String get browseSearch => 'Search titles';
+
+	/// en: '(one) {${n} picked} (other) {${n} picked}'
+	String browsePicked({required num n}) => (_root.$meta.cardinalResolver ?? PluralResolvers.cardinal('en'))(n,
+		one: '${n} picked',
+		other: '${n} picked',
+	);
+
+	/// en: '(one) {${n} rule} (other) {${n} rules}'
+	String browseRules({required num n}) => (_root.$meta.cardinalResolver ?? PluralResolvers.cardinal('en'))(n,
+		one: '${n} rule',
+		other: '${n} rules',
+	);
+
+	/// en: 'Select ticks · Right opens seasons · Back when done'
+	String get browseHintShows => 'Select ticks · Right opens seasons · Back when done';
+
+	/// en: 'Select ticks · Back when done'
+	String get browseHintMovies => 'Select ticks · Back when done';
+
+	/// en: 'Select a show to choose it'
+	String get browseHintSingle => 'Select a show to choose it';
+
+	/// en: '(one) {${n} title} (other) {${n} titles}'
+	String browseCount({required num n}) => (_root.$meta.cardinalResolver ?? PluralResolvers.cardinal('en'))(n,
+		one: '${n} title',
+		other: '${n} titles',
+	);
+
+	/// en: '(one) {Add all ${n} as a rule} (other) {Add all ${n} as a rule}'
+	String browseAddAsRule({required num n}) => (_root.$meta.cardinalResolver ?? PluralResolvers.cardinal('en'))(n,
+		one: 'Add all ${n} as a rule',
+		other: 'Add all ${n} as a rule',
+	);
+
+	/// en: 'Added as a rule'
+	String get browseRuleAdded => 'Added as a rule';
+
+	/// en: 'New titles in this group join the channel on their own'
+	String get browseRuleHint => 'New titles in this group join the channel on their own';
+
+	/// en: '(one) {Choose ${n}} (other) {Choose all ${n}}'
+	String browseChooseAll({required num n}) => (_root.$meta.cardinalResolver ?? PluralResolvers.cardinal('en'))(n,
+		one: 'Choose ${n}',
+		other: 'Choose all ${n}',
+	);
+
+	/// en: '(one) {Clear ${n}} (other) {Clear all ${n}}'
+	String browseClearAll({required num n}) => (_root.$meta.cardinalResolver ?? PluralResolvers.cardinal('en'))(n,
+		one: 'Clear ${n}',
+		other: 'Clear all ${n}',
+	);
+
+	/// en: 'Nothing here'
+	String get browseNothing => 'Nothing here';
+
+	/// en: 'some episodes'
+	String get browseSomeEpisodes => 'some episodes';
+
+	/// en: 'Whole show'
+	String get browseWholeShow => 'Whole show';
+
+	/// en: '(one) {${n} season} (other) {${n} seasons}'
+	String browseSeasons({required num n}) => (_root.$meta.cardinalResolver ?? PluralResolvers.cardinal('en'))(n,
+		one: '${n} season',
+		other: '${n} seasons',
+	);
+
+	/// en: '(one) {${n} episode} (other) {${n} episodes}'
+	String browseEpisodes({required num n}) => (_root.$meta.cardinalResolver ?? PluralResolvers.cardinal('en'))(n,
+		one: '${n} episode',
+		other: '${n} episodes',
+	);
+
+	/// en: '(one) {${on} of ${n} episode} (other) {${on} of ${n} episodes}'
+	String browseEpisodesOf({required num n, required Object on}) => (_root.$meta.cardinalResolver ?? PluralResolvers.cardinal('en'))(n,
+
+	/// en: 'every movie that is ${rule}'
+	String everyMovieThatIs({required Object rule}) => 'every movie that is ${rule}';
+
+	/// en: 'Add to channel…'
+	String get addToChannel => 'Add to channel…';
+
+	/// en: 'Add ${title} to'
+	String addToChannelTitle({required Object title}) => 'Add ${title} to';
+
+	/// en: 'A new channel of ${title}'
+	String newChannelWith({required Object title}) => 'A new channel of ${title}';
+
+	/// en: 'Made channel ${number} · ${name}'
+	String channelMade({required Object number, required Object name}) => 'Made channel ${number} · ${name}';
+
+	/// en: 'Added to ${channel}'
+	String addedToChannel({required Object channel}) => 'Added to ${channel}';
+
+	/// en: 'Already on ${channel}'
+	String alreadyOnChannel({required Object channel}) => 'Already on ${channel}';
+
+	/// en: 'Could not load these titles'
+	String get browseCouldNotLoad => 'Could not load these titles';
+
+	/// en: '(one) {Add the whole collection (${n})} (other) {Add the whole collection (${n})}'
+	String browseAddCollection({required num n}) => (_root.$meta.cardinalResolver ?? PluralResolvers.cardinal('en'))(n,
+		one: 'Add the whole collection (${n})',
+		other: 'Add the whole collection (${n})',
+	);
+
+	/// en: 'Collection added'
+	String get browseCollectionAdded => 'Collection added';
+
+	/// en: 'Titles added to the collection later play too'
+	String get browseCollectionHint => 'Titles added to the collection later play too';
+
+	/// en: '(one) {${n} block} (other) {${n} blocks}'
+	String blocksCount({required num n}) => (_root.$meta.cardinalResolver ?? PluralResolvers.cardinal('en'))(n,
+		one: '${n} block',
+		other: '${n} blocks',
+	);
+
+	/// en: '(one) {${n} overlap to fix} (other) {${n} overlaps to fix}'
+	String overlapsCount({required num n}) => (_root.$meta.cardinalResolver ?? PluralResolvers.cardinal('en'))(n,
+		one: '${n} overlap to fix',
+		other: '${n} overlaps to fix',
+	);
+
+	/// en: '(one) {${n} season or holiday} (other) {${n} seasons and holidays}'
+	String seasonEntriesCount({required num n}) => (_root.$meta.cardinalResolver ?? PluralResolvers.cardinal('en'))(n,
+
+	/// en: 'In other rooms'
+	String get inOtherRooms => 'In other rooms';
+
+	/// en: 'Watch here too'
+	String get watchHere => 'Watch here too';
+
+	/// en: 'Move it here · stops it in ${room}'
+	String moveHere({required Object room}) => 'Move it here · stops it in ${room}';
+
+	/// en: 'That channel isn\'t on this TV'
+	String get roomChannelMissing => 'That channel isn\'t on this TV';
+		one: '${n} season or holiday',
+		other: '${n} seasons and holidays',
+	);
+		one: '${on} of ${n} episode',
+		other: '${on} of ${n} episodes',
+	);
 }
 
 // Path: app

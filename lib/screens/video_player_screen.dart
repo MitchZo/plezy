@@ -2470,6 +2470,7 @@ class VideoPlayerScreenState extends State<VideoPlayerScreen>
       }(),
     );
     _retireLaunchObserver();
+    _channel?.stopped();
     _playerInitializationGeneration++;
     _frameRate.dispose();
     WidgetsBinding.instance.removeObserver(this);

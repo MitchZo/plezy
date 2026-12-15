@@ -27,10 +27,10 @@ import '../virtual_channels_provider.dart';
 import 'block_editor_screen.dart';
 import 'collection_choice.dart';
 import 'editor_widgets.dart';
+import 'library_browser_screen.dart';
 import 'match_review_screen.dart';
 import 'season_screen.dart';
 import 'show_details_screen.dart';
-import 'show_picker_screen.dart';
 import 'show_rule_screen.dart';
 import 'week_schedule.dart';
 
@@ -115,6 +115,9 @@ class _ChannelEditorScreenState extends State<ChannelEditorScreen> {
   bool _loadingCollections = false;
   final List<MovieSource> _movies = [];
 
+  /// Whole genres or decades of movies, added from the library browser.
+  final List<MovieRuleSource> _movieRules = [];
+
   final Set<String> _genres = {};
   int? _yearFrom;
   int? _yearTo;
@@ -181,6 +184,8 @@ class _ChannelEditorScreenState extends State<ChannelEditorScreen> {
             _collections.add(collection);
           case final MovieSource movie:
             _movies.add(movie);
+          case final MovieRuleSource rule when _kind == ChannelKind.pickedMovies:
+            _movieRules.add(rule);
           case MovieRuleSource(:final rule) when !hasMovieRule:
             hasMovieRule = true;
             _genres.addAll(rule.genres);
@@ -233,6 +238,7 @@ class _ChannelEditorScreenState extends State<ChannelEditorScreen> {
   @override
   void dispose() {
     _previewDebounce?.cancel();
+    _revision.dispose();
     super.dispose();
   }
 
@@ -267,7 +273,7 @@ class _ChannelEditorScreenState extends State<ChannelEditorScreen> {
           ..._collections,
           if (_hasMovieFilters || (_movies.isEmpty && _collections.isEmpty)) MovieRuleSource(_movieRule),
         ],
-        ChannelKind.pickedMovies => [..._movies, ..._collections],
+        ChannelKind.pickedMovies => [..._movies, ..._movieRules, ..._collections],
         // A seasonal channel plays its seasons; its own lineup stays empty.
         ChannelKind.seasonal => const <PoolSource>[],
       },
@@ -284,12 +290,18 @@ class _ChannelEditorScreenState extends State<ChannelEditorScreen> {
       case ChannelKind.shows:
         if (_shows.length == 1 && _showRules.isEmpty) return _shows.single.title;
         if (_shows.isEmpty && _showRules.length == 1) return showRuleSummary(_showRules.single.rule);
+        if (_shows.isEmpty && _showRules.isEmpty && _collections.length == 1) {
+          return _collections.single.collection.title;
+        }
         return _shows.isEmpty && _showRules.isEmpty ? '' : t.virtualChannels.kindShows;
       case ChannelKind.movieFilters:
         final decade = _decade;
         final parts = [if (decade != null) _decadeLabel(decade), ...(_genres.toList()..sort())];
         return parts.isEmpty ? t.virtualChannels.movies : parts.join(' ');
       case ChannelKind.pickedMovies:
+        if (_movies.isEmpty && _collections.isEmpty && _movieRules.length == 1) {
+          return movieRuleSummary(_movieRules.single.rule);
+        }
         return _collections.firstOrNull?.collection.title ?? _movies.firstOrNull?.title ?? '';
       case ChannelKind.seasonal:
         return t.virtualChannels.kindSeasonal;
@@ -395,6 +407,25 @@ class _ChannelEditorScreenState extends State<ChannelEditorScreen> {
           : vc.seasonalNow(name: current.name, date: monthDayLabel(current.toMonth, current.toDay));
       return _blocks.isEmpty ? sentence : '$sentence ${vc.summaryBlocks(n: _blocks.length)}';
     }
+    final parts = _whatPlaysParts(kind);
+    final order = switch (_pool().order) {
+      PoolOrder.shuffle => vc.phraseShuffle,
+      PoolOrder.inOrder => vc.phraseInOrder,
+      PoolOrder.alternateShows => vc.phraseAlternate,
+      PoolOrder.releaseDate => vc.phraseRelease,
+    };
+    final sentence = [
+      vc.summaryPlays(parts: parts.isEmpty ? vc.nothingYet : parts.join(', '), order: order),
+      if (_hasHolidayEpisodes && _holiday.enabled) vc.holidayEpisodesSummary,
+      if (_blocks.isNotEmpty) vc.summaryBlocks(n: _blocks.length),
+    ];
+    return sentence.join(' ');
+  }
+
+  /// What plays, as short phrases: "3 picked shows", "every show that is
+  /// Comedy", "2 collections".
+  List<String> _whatPlaysParts(ChannelKind kind) {
+    final vc = t.virtualChannels;
     final parts = <String>[];
     switch (kind) {
       case ChannelKind.oneShow:
@@ -412,22 +443,75 @@ class _ChannelEditorScreenState extends State<ChannelEditorScreen> {
         if (_movies.isNotEmpty) parts.add(vc.pickedMoviesCount(n: _movies.length));
       case ChannelKind.pickedMovies:
         if (_movies.isNotEmpty) parts.add(vc.pickedMoviesCount(n: _movies.length));
+        for (final rule in _movieRules) {
+          parts.add(vc.everyMovieThatIs(rule: movieRuleSummary(rule.rule)));
+        }
       case ChannelKind.seasonal:
         break;
     }
     if (kind != ChannelKind.oneShow && _collections.isNotEmpty) parts.add(vc.collectionsCount(n: _collections.length));
-    final order = switch (_pool().order) {
-      PoolOrder.shuffle => vc.phraseShuffle,
-      PoolOrder.inOrder => vc.phraseInOrder,
-      PoolOrder.alternateShows => vc.phraseAlternate,
-      PoolOrder.releaseDate => vc.phraseRelease,
-    };
-    final sentence = [
-      vc.summaryPlays(parts: parts.isEmpty ? vc.nothingYet : parts.join(', '), order: order),
-      if (_hasHolidayEpisodes && _holiday.enabled) vc.holidayEpisodesSummary,
-      if (_blocks.isNotEmpty) vc.summaryBlocks(n: _blocks.length),
+    return parts;
+  }
+
+  String _whatPlaysSummary(ChannelKind kind) {
+    final vc = t.virtualChannels;
+    if (kind == ChannelKind.seasonal) return vc.seasonEntriesCount(n: _seasonal.entries.length);
+    final parts = _whatPlaysParts(kind);
+    return parts.isEmpty ? vc.nothingYet : parts.join(' · ');
+  }
+
+  // --- Section pages ---------------------------------------------------------
+
+  /// Bumped on every change, so an open section page shows it.
+  final _revision = ValueNotifier(0);
+
+  @override
+  void setState(VoidCallback fn) {
+    super.setState(fn);
+    _revision.value++;
+  }
+
+  /// Open one part of the channel on its own page. Its rows act on this
+  /// editor and the page follows every change; Back returns here.
+  Future<void> _openSection(String title, List<Widget> Function() rows) => Navigator.of(context).push<void>(
+    MaterialPageRoute(
+      builder: (_) => _SectionPage(title: title, revision: _revision, rows: rows),
+    ),
+  );
+
+  List<Widget> _howItPlays(ChannelKind kind) {
+    final vc = t.virtualChannels;
+    return [
+      _Caption(vc.noHistoryNote),
+      for (final order in ordersFor(kind))
+        SettingRow(
+          title: _orderLabel(order),
+          subtitle: _orderHint(order, kind),
+          icon: _pool().order == order
+              ? Symbols.radio_button_checked_rounded
+              : Symbols.radio_button_unchecked_rounded,
+          autofocus: _pool().order == order,
+          onSelect: () {
+            _update(() => _order = order);
+            // One press: choosing is done.
+            unawaited(Navigator.of(context).maybePop());
+          },
+        ),
     ];
-    return sentence.join(' ');
+  }
+
+  List<Widget> _specialRows(IconData add) {
+    final vc = t.virtualChannels;
+    final overlaps = _blocks.isEmpty ? const <BlockOverlap>[] : overlapsOf(_blocks, _blockLengths);
+    return [
+      _Caption(vc.specialHint),
+      if (_blocks.isNotEmpty) ...[
+        WeekScheduleRow(blocks: _blocks, lengths: _blockLengths, overlaps: overlaps, onSelect: _openWeekSchedule),
+        if (overlaps.isNotEmpty) OverlapRow(overlaps: overlaps, onSelect: _openWeekSchedule),
+      ],
+      SettingRow(title: vc.addTimeSlot, icon: add, onSelect: () => _editBlock(null)),
+      SettingRow(title: vc.addMarathon, icon: add, onSelect: () => _editBlock(null, marathon: true)),
+    ];
   }
 
   String _filtersSummary() => [
@@ -444,7 +528,13 @@ class _ChannelEditorScreenState extends State<ChannelEditorScreen> {
       final orders = ordersFor(kind);
       if (!orders.contains(_order) || kind == ChannelKind.oneShow) _order = orders.first;
     });
+    // Straight to the library: a new channel of shows or movies starts by
+    // choosing what plays.
     if (kind == ChannelKind.oneShow && _shows.isEmpty) unawaited(_pickOneShow());
+    if (kind == ChannelKind.shows && _shows.isEmpty && _showRules.isEmpty && _collections.isEmpty) {
+      unawaited(_addShows());
+    }
+    if (kind == ChannelKind.pickedMovies && _movies.isEmpty && _movieRules.isEmpty) unawaited(_addMovies());
   }
 
   Future<void> _changeKind() async {
@@ -486,13 +576,14 @@ class _ChannelEditorScreenState extends State<ChannelEditorScreen> {
     if (number != null) setState(() => _number = number);
   }
 
-  Future<List<MediaItem>?> _pick({bool movies = false}) => Navigator.of(
-    context,
-  ).push<List<MediaItem>>(MaterialPageRoute(builder: (_) => ShowPickerScreen(movies: movies)));
+  Future<LibraryBrowserResult?> _browse({bool movies = false, bool single = false}) =>
+      Navigator.of(context).push<LibraryBrowserResult>(
+        MaterialPageRoute(builder: (_) => LibraryBrowserScreen(movies: movies, single: single)),
+      );
 
   Future<void> _pickOneShow() async {
-    final picked = await _pick();
-    final show = picked?.firstOrNull;
+    final picked = await _browse(single: true);
+    final show = picked?.titles.firstOrNull?.item;
     final serverId = show?.serverId;
     if (show == null || serverId == null || !mounted) return;
     _update(() {
@@ -503,19 +594,53 @@ class _ChannelEditorScreenState extends State<ChannelEditorScreen> {
   }
 
   Future<void> _addShows() async {
-    final picked = await _pick();
+    final picked = await _browse();
     if (picked == null || !mounted) return;
     _update(() {
-      for (final show in picked) {
-        final serverId = show.serverId;
-        if (serverId == null || _shows.any((s) => s.serverId == serverId && s.showId == show.id)) continue;
-        _shows.add(ShowSource(serverId: serverId, showId: show.id, title: show.displayTitle));
+      for (final (:item, :episodes) in picked.titles) {
+        final serverId = item.serverId;
+        if (serverId == null || _shows.any((s) => s.serverId == serverId && s.showId == item.id)) continue;
+        _shows.add(
+          ShowSource(
+            serverId: serverId,
+            showId: item.id,
+            title: item.displayTitle,
+            episodes: episodes ?? const EpisodeFilter(),
+          ),
+        );
       }
+      for (final rule in picked.showRules) {
+        _showRules.add(ShowRuleSource(rule));
+      }
+      _addCollections(picked.collections);
     });
   }
 
+  /// Whole collections added in the library browser, each once.
+  void _addCollections(List<CollectionSource> collections) {
+    for (final collection in collections) {
+      final duplicate = _collections.any(
+        (c) => c.collection.serverId == collection.serverId && c.collection.itemId == collection.itemId,
+      );
+      if (!duplicate) _collections.add(CollectionPoolSource(collection));
+    }
+  }
+
   Future<void> _addMovies() async {
-    final picked = await _pick(movies: true);
+    // A filter channel's filters are its rule; whole genres are added there.
+    final List<MediaItem>? picked;
+    if (_kind == ChannelKind.pickedMovies) {
+      final result = await _browse(movies: true);
+      picked = result == null ? null : [for (final pick in result.titles) pick.item];
+      if (result != null && mounted) {
+        _update(() {
+          _movieRules.addAll([for (final rule in result.movieRules) MovieRuleSource(rule)]);
+          _addCollections(result.collections);
+        });
+      }
+    } else {
+      picked = await pickTitles(context, movies: true);
+    }
     if (picked == null || !mounted) return;
     _update(() {
       for (final movie in picked) {
@@ -1021,43 +1146,35 @@ class _ChannelEditorScreenState extends State<ChannelEditorScreen> {
               ),
           ],
         ),
-      ] else ...[
-        SectionLabel('1 · ${vc.kindSection}'),
+      ] else
         SettingRow(title: _kindTitle(kind), value: vc.change, icon: _kindIcon(kind), onSelect: _changeKind),
-      ],
 
-      // 2 · What plays
-      SectionLabel('2 · ${vc.sectionWhatPlays}'),
-      if (kind == null) _Caption(vc.chooseKindFirst) else ..._whatPlays(kind, add),
-
-      // 3 · How it plays
       if (kind != null) ...[
-        SectionLabel('3 · ${vc.sectionHowItPlays}'),
-        _Caption(vc.noHistoryNote),
-        for (final order in ordersFor(kind))
-          SettingRow(
-            title: _orderLabel(order),
-            subtitle: _orderHint(order, kind),
-            icon: _pool().order == order
-                ? Symbols.radio_button_checked_rounded
-                : Symbols.radio_button_unchecked_rounded,
-            onSelect: () => _update(() => _order = order),
-          ),
+        // One row per part; each opens its own page, so the editor stays
+        // five rows long however much the channel holds.
+        SettingRow(
+          title: vc.sectionWhatPlays,
+          value: _whatPlaysSummary(kind),
+          icon: Symbols.playlist_play_rounded,
+          autofocus: !_isNew,
+          onSelect: () => _openSection(vc.sectionWhatPlays, () => _whatPlays(kind, add)),
+        ),
+        SettingRow(
+          title: vc.sectionHowItPlays,
+          value: _orderLabel(_pool().order),
+          subtitle: _orderHint(_pool().order, kind),
+          icon: Symbols.shuffle_rounded,
+          onSelect: () => _openSection(vc.sectionHowItPlays, () => _howItPlays(kind)),
+        ),
+        SettingRow(
+          title: vc.sectionSpecial,
+          value: _blocks.isEmpty ? vc.none : vc.blocksCount(n: _blocks.length),
+          subtitle: overlaps.isEmpty ? vc.specialHint : vc.overlapsCount(n: overlaps.length),
+          icon: overlaps.isEmpty ? Symbols.event_rounded : Symbols.warning_rounded,
+          onSelect: () => _openSection(vc.sectionSpecial, () => _specialRows(add)),
+        ),
 
-        // 4 · Special programming
-        SectionLabel('4 · ${vc.sectionSpecial}'),
-        _Caption(vc.specialHint),
-        // Optional and seldom used, so it stays small: a week strip row
-        // that opens the week schedule, and any overlap in its own row.
-        if (_blocks.isNotEmpty) ...[
-          WeekScheduleRow(blocks: _blocks, lengths: _blockLengths, overlaps: overlaps, onSelect: _openWeekSchedule),
-          if (overlaps.isNotEmpty) OverlapRow(overlaps: overlaps, onSelect: _openWeekSchedule),
-        ],
-        SettingRow(title: vc.addTimeSlot, icon: add, onSelect: () => _editBlock(null)),
-        SettingRow(title: vc.addMarathon, icon: add, onSelect: () => _editBlock(null, marathon: true)),
-
-        // 5 · Name and number
-        SectionLabel('5 · ${vc.sectionNameNumber}'),
+        // Name and number
         SettingRow(
           title: vc.name,
           value: _effectiveName.isEmpty ? vc.notSet : _effectiveName,
@@ -1275,6 +1392,14 @@ class _ChannelEditorScreenState extends State<ChannelEditorScreen> {
       case ChannelKind.pickedMovies:
         return [
           _Caption(vc.onlyListedPlays),
+          for (final rule in _movieRules)
+            SettingRow(
+              title: movieRuleSummary(rule.rule),
+              subtitle: vc.browseRuleHint,
+              value: vc.remove,
+              icon: Symbols.label_rounded,
+              onSelect: () => _update(() => _movieRules.remove(rule)),
+            ),
           ...collections,
           ...movies,
           SettingRow(title: vc.addMovies, icon: add, onSelect: _addMovies),
@@ -1282,6 +1407,63 @@ class _ChannelEditorScreenState extends State<ChannelEditorScreen> {
         ];
     }
   }
+}
+
+/// One part of the channel editor on its own page: [rows] rebuilt on every
+/// change to the channel, with the first row highlighted on arrival.
+class _SectionPage extends StatefulWidget {
+  const _SectionPage({required this.title, required this.revision, required this.rows});
+
+  final String title;
+  final ValueListenable<int> revision;
+  final List<Widget> Function() rows;
+
+  @override
+  State<_SectionPage> createState() => _SectionPageState();
+}
+
+class _SectionPageState extends State<_SectionPage> {
+  final _scope = FocusScopeNode(debugLabel: 'editor_section');
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      // A row may have asked for focus itself (the chosen order does).
+      if (mounted && _scope.focusedChild == null) _scope.traversalDescendants.firstOrNull?.requestFocus();
+    });
+  }
+
+  @override
+  void dispose() {
+    _scope.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => EditorPage(
+    title: widget.title,
+    body: FocusScope(
+      node: _scope,
+      child: ValueListenableBuilder<int>(
+        valueListenable: widget.revision,
+        builder: (context, _, _) => ListView(
+          padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
+          children: widget.rows(),
+        ),
+      ),
+    ),
+  );
+}
+
+/// A short description of a movie rule added from the library browser,
+/// e.g. "Comedy" or "1990s".
+String movieRuleSummary(MovieRule rule) {
+  final parts = [
+    if (rule.genres.isNotEmpty) rule.genres.join(' ${t.virtualChannels.or} '),
+    if (rule.yearFrom != null && rule.yearTo == rule.yearFrom! + 9) '${rule.yearFrom}s',
+  ];
+  return parts.isEmpty ? t.virtualChannels.everyMovie : parts.join(' · ');
 }
 
 /// The year at a glance: twelve months tinted by the season covering each,

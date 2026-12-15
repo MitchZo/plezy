@@ -94,11 +94,15 @@ class LineupResolver {
   /// The genre and tag (Plex label) names used by shows on the connected
   /// servers, by name, for show-rule pickers. A server that fails is logged
   /// and skipped.
-  Future<({List<String> genres, List<String> tags})> showFacets() async {
+  Future<({List<String> genres, List<String> tags})> showFacets() => facets(MediaKind.show);
+
+  /// The genre and tag names used in [kind] libraries (movies or shows), by
+  /// name, for the library browser and rule pickers.
+  Future<({List<String> genres, List<String> tags})> facets(MediaKind kind) async {
     final genres = <String, String>{};
     final tags = <String, String>{};
-    await _forEachLibrary(const [], MediaKind.show, (client, library) async {
-      final available = await client.fetchLibraryFiltersWithValues(library.id, libraryKind: MediaKind.show);
+    await _forEachLibrary(const [], kind, (client, library) async {
+      final available = await client.fetchLibraryFiltersWithValues(library.id, libraryKind: kind);
       for (final (names, fields) in [
         (genres, const [MediaFilterField.genre]),
         (tags, const ['label', MediaFilterField.tag]),
@@ -116,6 +120,44 @@ class LineupResolver {
     List<String> sorted(Map<String, String> names) =>
         names.values.toList()..sort((a, b) => a.toLowerCase().compareTo(b.toLowerCase()));
     return (genres: sorted(genres), tags: sorted(tags));
+  }
+
+  /// The collections of [kind] libraries (movies or shows) on every server,
+  /// by title. A server that fails is logged and skipped.
+  Future<List<CollectionSource>> collectionsOf(MediaKind kind) async {
+    final result = <CollectionSource>[];
+    for (final MapEntry(key: serverId, value: client) in _clients().entries) {
+      try {
+        for (final library in await client.fetchLibraries()) {
+          if (library.hidden || library.kind != kind) continue;
+          final collections = await drainPages(
+            (start, size) => client.fetchCollectionsPage(library.id, start: start, size: size),
+            pageSize: pageSize,
+          );
+          for (final collection in collections) {
+            final title = collection.title?.trim();
+            if (title == null || title.isEmpty) continue;
+            result.add(CollectionSource(serverId: serverId, itemId: collection.id, title: title));
+          }
+        }
+      } catch (e, st) {
+        appLogger.w('Virtual channels: could not list collections on $serverId', error: e, stackTrace: st);
+      }
+    }
+    result.sort((a, b) => a.title.toLowerCase().compareTo(b.title.toLowerCase()));
+    return result;
+  }
+
+  /// The shows or movies in a collection, for the library browser (unlike
+  /// [resolveCollection], shows are kept).
+  Future<List<MediaItem>> collectionTitles(CollectionSource source, MediaKind kind) async {
+    final client = _clients()[source.serverId];
+    if (client == null) return const [];
+    final items = await client.fetchChildren(source.itemId);
+    return [
+      for (final item in items)
+        if (item.kind == kind) item,
+    ];
   }
 
   /// Every collection (in movie and show libraries) and video playlist on the

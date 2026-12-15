@@ -2741,6 +2741,90 @@
     "hubTurnOff": "Off: keep channels on this TV",
     "hubAddressLabel": "Hub address",
     "hubAddressInvalid": "Enter an address like 192.168.1.20 or 192.168.1.20:32700",
-    "hubNotFoundDetail": "No channel hub answered. Check that it is running on port 32700."
+    "hubNotFoundDetail": "No channel hub answered. Check that it is running on port 32700.",
+    "channelSettings": "Channel settings",
+    "browseAll": "All titles A–Z",
+    "browseRecent": "Recently added",
+    "browseTags": "Tags",
+    "browseDecades": "Decades",
+    "browseCollections": "Collections",
+    "browseStudios": "Studios",
+    "browseNetworks": "Networks and studios",
+    "browseServers": "Servers",
+    "browseSearch": "Search titles",
+    "browsePicked": {
+      "one": "${n} picked",
+      "other": "${n} picked"
+    },
+    "browseRules": {
+      "one": "${n} rule",
+      "other": "${n} rules"
+    },
+    "browseHintShows": "Select ticks · Right opens seasons · Back when done",
+    "browseHintMovies": "Select ticks · Back when done",
+    "browseHintSingle": "Select a show to choose it",
+    "browseCount": {
+      "one": "${n} title",
+      "other": "${n} titles"
+    },
+    "browseAddAsRule": {
+      "one": "Add all ${n} as a rule",
+      "other": "Add all ${n} as a rule"
+    },
+    "browseRuleAdded": "Added as a rule",
+    "browseRuleHint": "New titles in this group join the channel on their own",
+    "browseChooseAll": {
+      "one": "Choose ${n}",
+      "other": "Choose all ${n}"
+    },
+    "browseClearAll": {
+      "one": "Clear ${n}",
+      "other": "Clear all ${n}"
+    },
+    "browseNothing": "Nothing here",
+    "browseSomeEpisodes": "some episodes",
+    "browseWholeShow": "Whole show",
+    "browseSeasons": {
+      "one": "${n} season",
+      "other": "${n} seasons"
+    },
+    "browseEpisodes": {
+      "one": "${n} episode",
+      "other": "${n} episodes"
+    },
+    "browseEpisodesOf": {
+      "one": "${on} of ${n} episode",
+      "other": "${on} of ${n} episodes"
+    },
+    "everyMovieThatIs": "every movie that is ${rule}",
+    "addToChannel": "Add to channel…",
+    "addToChannelTitle": "Add ${title} to",
+    "newChannelWith": "A new channel of ${title}",
+    "channelMade": "Made channel ${number} · ${name}",
+    "addedToChannel": "Added to ${channel}",
+    "alreadyOnChannel": "Already on ${channel}",
+    "browseCouldNotLoad": "Could not load these titles",
+    "browseAddCollection": {
+      "one": "Add the whole collection (${n})",
+      "other": "Add the whole collection (${n})"
+    },
+    "browseCollectionAdded": "Collection added",
+    "browseCollectionHint": "Titles added to the collection later play too",
+    "blocksCount": {
+      "one": "${n} block",
+      "other": "${n} blocks"
+    },
+    "overlapsCount": {
+      "one": "${n} overlap to fix",
+      "other": "${n} overlaps to fix"
+    },
+    "seasonEntriesCount": {
+      "one": "${n} season or holiday",
+      "other": "${n} seasons and holidays"
+    },
+    "inOtherRooms": "In other rooms",
+    "watchHere": "Watch here too",
+    "moveHere": "Move it here · stops it in ${room}",
+    "roomChannelMissing": "That channel isn't on this TV"
   }
 }

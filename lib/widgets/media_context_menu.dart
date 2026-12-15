@@ -58,6 +58,7 @@ import '../widgets/overlay_sheet.dart';
 import 'watchlist_source_chooser.dart';
 import '../widgets/rating_bottom_sheet.dart';
 import '../i18n/strings.g.dart';
+import '../virtual_channels/ui/add_to_channel.dart';
 import '../utils/error_message_utils.dart';
 
 class _MenuAction {
@@ -735,6 +736,9 @@ class MediaContextMenuState extends State<MediaContextMenu> {
       // MediaBrowser item-add APIs are different and not wired here yet.
       if (menu.isPlex && mediaItem.isVideoContent)
         _MenuAction(value: 'add_to', icon: Symbols.add_rounded, label: t.common.addTo),
+      // Put a show or movie on one of this TV's virtual channels.
+      if (canAddToChannel(mediaItem))
+        _MenuAction(value: 'add_to_channel', icon: Symbols.live_tv_rounded, label: t.virtualChannels.addToChannel),
       // Delete media item (for episodes, movies, shows, and seasons). Routed
       // through `MediaServerClient.deleteMediaItem`, which every backend
       // implements (DELETE /library/metadata/{id} for Plex and
@@ -901,6 +905,9 @@ class MediaContextMenuState extends State<MediaContextMenu> {
         break;
       case 'add_to':
         await _showAddToSubmenu(context);
+        break;
+      case 'add_to_channel':
+        await addToChannel(context, mediaItem);
         break;
       case 'delete_media':
         await _handleDeleteMediaItem(context, mediaItem.kind);

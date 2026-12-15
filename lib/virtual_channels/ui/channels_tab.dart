@@ -13,17 +13,17 @@ import '../../theme/mono_tokens.dart';
 import '../../utils/app_logger.dart';
 import '../../utils/dialogs.dart';
 import '../../utils/formatters.dart';
-import '../../utils/platform_detector.dart';
 import '../../utils/snackbar_helper.dart';
 import '../channel_launcher.dart';
 import '../channel_schedule.dart';
-import '../hub/channel_hub.dart';
+import '../hub/rooms.dart';
 import '../program_title.dart';
 import '../virtual_channel.dart';
 import '../virtual_channel_service.dart';
 import '../virtual_channels_provider.dart';
 import 'channel_editor_screen.dart';
 import 'channel_guide_screen.dart';
+import 'channel_settings_screen.dart';
 
 /// What a channel airs now and next, for its row.
 class _NowNext {
@@ -135,54 +135,31 @@ class ChannelsTabState extends State<ChannelsTab> with WidgetsBindingObserver, L
     if (mounted) unawaited(_loadSchedules());
   }
 
-  String _hubValue(VirtualChannelsProvider provider) {
+  /// Watch what another TV has on: here as well, or moved here (the other
+  /// TV closes its player).
+  Future<void> _takeOver(RoomStatus room) async {
     final vc = t.virtualChannels;
-    return switch (provider.hubStatus) {
-      HubStatus.off => vc.off,
-      HubStatus.searching => vc.hubSearching,
-      HubStatus.connected => vc.hubConnected(address: provider.hubAddress ?? ''),
-      HubStatus.unreachable => vc.hubUnreachable,
-      HubStatus.notFound => vc.hubNotFound,
-    };
-  }
-
-  Future<void> _chooseHub(VirtualChannelsProvider provider) async {
-    final vc = t.virtualChannels;
-    final choice = await showOptionPickerDialog<String>(
+    final provider = context.read<VirtualChannelsProvider>();
+    final channel = provider.channels.where((c) => c.id == room.channelId).firstOrNull;
+    if (channel == null) {
+      showErrorSnackBar(context, vc.roomChannelMissing);
+      return;
+    }
+    final move = await showOptionPickerDialog<bool>(
       context,
-      title: vc.hub,
+      title: '${room.name} · ${room.channelNumber}  ${room.channelName}',
       options: [
-        (icon: Symbols.travel_explore_rounded, label: vc.hubAutomatic, value: 'auto'),
-        (icon: Symbols.edit_rounded, label: vc.hubEnterAddress, value: 'address'),
-        (icon: Symbols.block_rounded, label: vc.hubTurnOff, value: 'off'),
+        (icon: Symbols.play_arrow_rounded, label: vc.watchHere, value: false),
+        (icon: Symbols.move_down_rounded, label: vc.moveHere(room: room.name), value: true),
       ],
     );
-    if (choice == null || !mounted) return;
-    final HubSetting setting;
-    switch (choice) {
-      case 'auto':
-        setting = HubSetting.automatic;
-      case 'off':
-        setting = HubSetting.off;
-      default:
-        final current = provider.hubSetting;
-        final address = await showTextInputDialog(
-          context,
-          title: vc.hubEnterAddress,
-          labelText: vc.hubAddressLabel,
-          hintText: '192.168.1.20',
-          initialValue: current is HubAddress ? current.address : provider.hubAddress,
-          keyboardType: TextInputType.url,
-          validator: (value) => HubAddress(value).uri == null ? vc.hubAddressInvalid : null,
-        );
-        if (address == null || !mounted) return;
-        setting = HubAddress(address.trim());
-    }
-    await provider.setHubSetting(setting);
-    if (!mounted) return;
-    if (setting is! HubOff && provider.hubStatus != HubStatus.connected) {
-      showErrorSnackBar(context, vc.hubNotFoundDetail);
-    }
+    if (move == null || !mounted) return;
+    if (move) await provider.rooms.askToStop(room);
+    if (mounted) await _tune(channel);
+  }
+
+  Future<void> _openSettings() async {
+    await Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const ChannelSettingsScreen()));
   }
 
   Future<void> _openEditor([VirtualChannel? channel]) async {
@@ -212,32 +189,31 @@ class ChannelsTabState extends State<ChannelsTab> with WidgetsBindingObserver, L
             onSelect: _openGuide,
             onBack: widget.onBack,
           ),
-        if (channels.isNotEmpty)
-          _ActionRow(
-            icon: Symbols.bolt_rounded,
-            label: t.virtualChannels.quickStart,
-            value: provider.quickStart ? t.virtualChannels.on : t.virtualChannels.off,
-            description: t.virtualChannels.quickStartDescription,
-            onSelect: () => unawaited(provider.setQuickStart(!provider.quickStart)),
-            onBack: widget.onBack,
-          ),
         _ActionRow(
-          icon: Symbols.hub_rounded,
-          label: t.virtualChannels.hub,
-          value: _hubValue(provider),
-          description: t.virtualChannels.hubDescription,
-          onSelect: () => unawaited(_chooseHub(provider)),
+          icon: Symbols.settings_rounded,
+          label: t.virtualChannels.channelSettings,
+          onSelect: () => unawaited(_openSettings()),
           onBack: widget.onBack,
         ),
-        if (channels.isNotEmpty && PlatformDetector.isAppleTV())
-          _ActionRow(
-            icon: Symbols.tv_rounded,
-            label: t.virtualChannels.keepDisplayMode,
-            value: provider.keepDisplayMode ? t.virtualChannels.on : t.virtualChannels.off,
-            description: t.virtualChannels.keepDisplayModeDescription,
-            onSelect: () => unawaited(provider.setKeepDisplayMode(!provider.keepDisplayMode)),
-            onBack: widget.onBack,
+        // What the other TVs in the house have on (with a channel hub).
+        if (provider.rooms.others() case final rooms when rooms.isNotEmpty) ...[
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 16, 16, 4),
+            child: Text(
+              t.virtualChannels.inOtherRooms,
+              style: Theme.of(context).textTheme.labelLarge?.copyWith(color: tokens(context).textMuted),
+            ),
           ),
+          for (final room in rooms)
+            _ActionRow(
+              icon: Symbols.tv_rounded,
+              label: room.name,
+              value: '${room.channelNumber}  ${room.channelName}',
+              subtitle: room.title,
+              onSelect: () => unawaited(_takeOver(room)),
+              onBack: widget.onBack,
+            ),
+        ],
         const SizedBox(height: 8),
         if (channels.isEmpty)
           Padding(
@@ -268,7 +244,7 @@ class _ActionRow extends StatelessWidget {
     required this.label,
     required this.onSelect,
     this.value,
-    this.description,
+    this.subtitle,
     this.focusNode,
     this.onNavigateUp,
     this.onBack,
@@ -277,7 +253,7 @@ class _ActionRow extends StatelessWidget {
   final IconData icon;
   final String label;
   final String? value;
-  final String? description;
+  final String? subtitle;
   final FocusNode? focusNode;
   final VoidCallback onSelect;
   final VoidCallback? onNavigateUp;
@@ -294,7 +270,7 @@ class _ActionRow extends StatelessWidget {
       onSelect: onSelect,
       onNavigateUp: onNavigateUp,
       onBack: onBack,
-      semanticLabel: [label, ?value, ?description].join(', '),
+      semanticLabel: [label, ?value, ?subtitle].join(', '),
       child: InkWell(
         canRequestFocus: false,
         onTap: onSelect,
@@ -309,10 +285,13 @@ class _ActionRow extends StatelessWidget {
                   crossAxisAlignment: .start,
                   children: [
                     Text(label, style: theme.textTheme.bodyLarge?.copyWith(fontWeight: .w600)),
-                    if (description case final text?) ...[
-                      const SizedBox(height: 2),
-                      Text(text, style: theme.textTheme.bodySmall?.copyWith(color: tokens(context).textMuted)),
-                    ],
+                    if (subtitle case final text?)
+                      Text(
+                        text,
+                        maxLines: 1,
+                        overflow: .ellipsis,
+                        style: theme.textTheme.bodySmall?.copyWith(color: tokens(context).textMuted),
+                      ),
                   ],
                 ),
               ),
