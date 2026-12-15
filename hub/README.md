@@ -1,0 +1,46 @@
+# Plezy channel hub
+
+A small server that runs next to Plex and keeps one shared set of virtual channels for every TV in the house:
+
+- **Channels.** A channel made or edited on any TV shows up on all of them within a second or two.
+- **Schedules.** Every TV airs the same thing on the same channel at the same time.
+- **Lineups.** The list of what a channel can play is worked out once and shared, so the other TVs skip that step.
+
+Without a hub, Plezy works as before: channels stay on the TV they were made on.
+
+## Run it
+
+On the Plex machine, with Docker installed:
+
+```sh
+git clone https://github.com/MitchZo/plezy.git
+cd plezy/hub
+docker compose up -d --build
+curl http://localhost:32600/health
+```
+
+The last line should print `{"app":"plezy-hub",...}`. Data is kept in `plezy/hub/data`. If the machine runs a firewall, open port 32600 (for ufw: `sudo ufw allow 32600/tcp`).
+
+To update: `git pull && docker compose up -d --build` in the same folder.
+
+## Connect the TVs
+
+Nothing to set. Plezy looks for the hub on port 32600 of the machine your media server is on, and **Live TV → Channels → Channel hub** shows "Shared · <address>" once it is found. If the hub runs somewhere else, choose **Enter its address** there.
+
+The first TV to find the hub gives it the channels it already has. Every TV then shows the hub's channels. If the hub stops answering, each TV keeps playing from its last copy and catches up when the hub is back. Edits made in the meantime are sent then, unless another TV changed the channels first.
+
+## Tune the Plex server for several TVs
+
+These are Plex settings, not hub settings. They help when several TVs watch at once.
+
+**Hardware transcoding (Intel Quick Sync, needs Plex Pass).** Transcodes run on the chip's video engine instead of the CPU, so many streams can run at once.
+
+1. Check the chip is visible: `ls /dev/dri` should list `renderD128`.
+2. Plex installed directly on Linux: run `sudo usermod -aG render,video plex`. On Debian or Ubuntu, also run `sudo apt install intel-media-va-driver-non-free`. Then restart Plex: `sudo systemctl restart plexmediaserver`.
+3. Plex running in Docker: add `devices: ["/dev/dri:/dev/dri"]` to its compose service.
+4. In Plex: **Settings → Transcoder →** turn on **Use hardware acceleration when available** and **Use hardware-accelerated video encoding**.
+
+**Transcode in memory.** Temporary transcode files go to RAM instead of the disk, so they are faster to write and save wear. This needs a few GB of free memory.
+
+- Plex installed directly on Linux: set **Settings → Transcoder → Transcoder temporary directory** to `/dev/shm`.
+- Plex running in Docker: add `tmpfs: ["/transcode:size=4g"]` to its compose service, then set that directory to `/transcode`.

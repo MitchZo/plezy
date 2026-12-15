@@ -2,6 +2,7 @@
 /// answers "what is on now?".
 library;
 
+import 'dart:async';
 import 'dart:convert';
 
 import '../media/media_item.dart';
@@ -145,10 +146,20 @@ class VirtualChannelService {
       blocks: blocks,
       utc: utc,
     );
-    final saved = await _store.loadPlayout(profileId, channel.id);
-    final result = playout.run(saved, _now(), horizon: horizon, until: until);
-    if (persist) await _store.savePlayout(profileId, channel.id, result.committed);
-    return ChannelRun(channel: channel, playout: playout, run: result, items: items);
+    // With a channel hub, another TV may advance the same channel at the
+    // same moment: start again from its state when it does, so every TV airs
+    // the same schedule.
+    PlayoutRun? result;
+    for (var attempt = 0; attempt < 4; attempt++) {
+      final saved = await _store.loadPlayoutEntry(profileId, channel.id);
+      result = playout.run(saved.state, _now(), horizon: horizon, until: until);
+      if (!persist) break;
+      final unchanged =
+          saved.state != null && jsonEncode(saved.state!.toJson()) == jsonEncode(result.committed.toJson());
+      if (unchanged) break;
+      if (await _store.savePlayoutIf(profileId, channel.id, result.committed, rev: saved.rev)) break;
+    }
+    return ChannelRun(channel: channel, playout: playout, run: result!, items: items);
   }
 
   /// The movies and episodes of each season and holiday of [plan], by id.
@@ -189,6 +200,21 @@ class VirtualChannelService {
     return TuneResult(channel: channel, program: program, item: item, offset: program.offsetAt(now));
   }
 
+  Future<_CachedItems> _loadItems(
+    String key,
+    Future<List<MediaItem>> Function() load, {
+    required bool refresh,
+  }) async {
+    if (!refresh) {
+      final shared = await _store.loadSharedLineup(key);
+      if (shared != null && _now().difference(shared.at) < lineupTtl) return _CachedItems(shared.items, shared.at);
+    }
+    final items = await load();
+    final at = _now();
+    unawaited(_store.saveSharedLineup(key, items, at));
+    return _CachedItems(items, at);
+  }
+
   static List<ScheduleEntry> _entries(List<MediaItem> items) => [for (final item in items) scheduleEntryFor(item)];
 
   static void _addAll(Map<String, MediaItem> into, List<MediaItem> items) {
@@ -198,13 +224,15 @@ class VirtualChannelService {
   }
 
   /// Cached items for [key]; the key embeds the source definition, so an
-  /// edited channel never plays a stale lineup.
+  /// edited channel never plays a stale lineup. With a channel hub, a lineup
+  /// another TV resolved recently is used instead of resolving it again, and
+  /// one resolved here is shared.
   Future<List<MediaItem>> _items(String key, Future<List<MediaItem>> Function() load, {required bool refresh}) async {
     final cached = _cache[key];
     if (!refresh && cached != null && _now().difference(cached.at) < lineupTtl) return cached.items;
     final pending = _inFlight[key];
     if (pending != null) return (await pending).items;
-    final future = load().then((items) => _CachedItems(items, _now()));
+    final future = _loadItems(key, load, refresh: refresh);
     _inFlight[key] = future;
     try {
       final result = await future;

@@ -11,6 +11,8 @@ analyzer:
     - windows/**
     - macos/**
     - linux/**
+    # The channel hub is its own Dart package (see hub/README.md).
+    - hub/**
 
 linter:
   rules:

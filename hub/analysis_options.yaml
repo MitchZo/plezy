@@ -1,0 +1,5 @@
+linter:
+  rules:
+    - unawaited_futures
+    - prefer_final_locals
+    - avoid_print

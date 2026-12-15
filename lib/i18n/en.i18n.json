@@ -2729,6 +2729,18 @@
     "leaveOutAllMovies": "Leave out all movies",
     "playAllMovies": "Play all movies",
     "keepDisplayMode": "Keep display mode",
-    "keepDisplayModeDescription": "Channels change instantly: the TV stays in its current mode instead of switching to match each program's frame rate and HDR (Match Content). The picture may judder a little on some programs."
+    "keepDisplayModeDescription": "Channels change instantly: the TV stays in its current mode instead of switching to match each program's frame rate and HDR (Match Content). The picture may judder a little on some programs.",
+    "hub": "Channel hub",
+    "hubDescription": "Share one set of channels and schedules with every TV in the house, through the Plezy hub running next to your server. Without it, channels stay on this TV.",
+    "hubSearching": "Looking…",
+    "hubConnected": "Shared · ${address}",
+    "hubUnreachable": "Not answering · using the last copy",
+    "hubNotFound": "Not found",
+    "hubAutomatic": "Find it automatically",
+    "hubEnterAddress": "Enter its address",
+    "hubTurnOff": "Off: keep channels on this TV",
+    "hubAddressLabel": "Hub address",
+    "hubAddressInvalid": "Enter an address like 192.168.1.20 or 192.168.1.20:32600",
+    "hubNotFoundDetail": "No channel hub answered. Check that it is running on port 32600."
   }
 }

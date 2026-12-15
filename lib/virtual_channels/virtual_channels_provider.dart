@@ -12,6 +12,8 @@ import '../media/media_server_client.dart';
 import '../utils/app_logger.dart';
 import 'channel_playback_controller.dart';
 import 'channel_schedule.dart';
+import 'hub/channel_hub.dart';
+import 'hub/hub_client.dart';
 import 'lineup_resolver.dart';
 import 'seasons.dart';
 import 'server_preference.dart';
@@ -25,14 +27,24 @@ class VirtualChannelsProvider extends ChangeNotifier {
     required this._clients,
     VirtualChannelStore? store,
     VirtualChannelService? service,
+    ChannelHub? hub,
     this._now = DateTime.now,
     this.joinUpcomingWithin = const Duration(minutes: 30),
-  }) : _store = store ?? VirtualChannelStore() {
+  }) : _hub = hub ?? ChannelHub(),
+       _ownsHub = hub == null {
+    _store = store ?? VirtualChannelStore(hub: _hub);
     _service = service ?? VirtualChannelService(resolver: _resolver, store: _store, now: _now);
+    _hubChanges = _hub.changes.listen(_onHubChange);
+    _hub.addListener(notifyListeners);
   }
 
   final Map<String, MediaServerClient> Function() _clients;
-  final VirtualChannelStore _store;
+  late final VirtualChannelStore _store;
+
+  /// Where channels are shared with the other TVs, when one is found.
+  final ChannelHub _hub;
+  final bool _ownsHub;
+  late final StreamSubscription<HubChange> _hubChanges;
   late final LineupResolver _resolver = LineupResolver(
     clients: _clients,
     goal: () => _quickStart ? CopyGoal.quickStart : CopyGoal.bestPicture,
@@ -84,6 +96,54 @@ class VirtualChannelsProvider extends ChangeNotifier {
     await _store.saveKeepDisplayMode(value);
   }
 
+  /// Whether channels are shared through the channel hub, and where it is.
+  HubStatus get hubStatus => _hub.status;
+
+  String? get hubAddress => _hub.address;
+
+  HubSetting get hubSetting => _hub.setting;
+
+  /// Look for the channel hub next to the media servers. Cheap to call
+  /// often: it looks at most once a minute, and not at all once found.
+  Future<void> findHub() => _hub.find(_hubHosts());
+
+  /// Find the hub automatically, use an address, or turn sharing off. The
+  /// channels shown switch to the hub's, or back to this TV's own.
+  Future<void> setHubSetting(HubSetting setting) async {
+    await _hub.changeSetting(setting, _hubHosts());
+    await _reloadChannels();
+  }
+
+  List<String> _hubHosts() => hubHostsFrom([for (final client in _clients().values) ?serverUrlOf(client)]);
+
+  Future<void> _reloadChannels() async {
+    final profileId = _profileId;
+    if (profileId == null) return;
+    final loaded = await _store.load(profileId);
+    if (_profileId != profileId) return;
+    _channels = loaded;
+    _forgetReady();
+    notifyListeners();
+  }
+
+  void _onHubChange(HubChange change) {
+    if (change.path == '*' || change.path == 'channels') {
+      unawaited(_reloadChannels());
+    } else if (change.path.startsWith('playout/')) {
+      // Another TV moved this channel's schedule on: the next tune works it
+      // out again from theirs.
+      _ready.remove(change.path.substring('playout/'.length));
+    }
+  }
+
+  @override
+  void dispose() {
+    unawaited(_hubChanges.cancel());
+    _hub.removeListener(notifyListeners);
+    if (_ownsHub) _hub.dispose();
+    super.dispose();
+  }
+
   List<VirtualChannel> get channels => _channels;
 
   bool get hasChannels => _channels.isNotEmpty;
@@ -113,6 +173,8 @@ class VirtualChannelsProvider extends ChangeNotifier {
       _service.clearCache();
     }
     _keepDisplayMode = await _store.loadKeepDisplayMode();
+    // Quick when there is no hub: a refused connection answers at once.
+    await findHub();
     final loaded = await _store.load(profileId);
     if (_profileId != profileId) return;
     _channels = loaded;

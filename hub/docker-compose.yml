@@ -1,0 +1,10 @@
+services:
+  plezy-hub:
+    build: .
+    image: plezy-hub
+    container_name: plezy-hub
+    restart: unless-stopped
+    ports:
+      - "32600:32600"
+    volumes:
+      - ./data:/data

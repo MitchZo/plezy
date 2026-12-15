@@ -1235,6 +1235,42 @@ class Translations$virtualChannels$en {
 
 	/// en: 'Channels change instantly: the TV stays in its current mode instead of switching to match each program\'s frame rate and HDR (Match Content). The picture may judder a little on some programs.'
 	String get keepDisplayModeDescription => 'Channels change instantly: the TV stays in its current mode instead of switching to match each program\'s frame rate and HDR (Match Content). The picture may judder a little on some programs.';
+
+	/// en: 'Channel hub'
+	String get hub => 'Channel hub';
+
+	/// en: 'Share one set of channels and schedules with every TV in the house, through the Plezy hub running next to your server. Without it, channels stay on this TV.'
+	String get hubDescription => 'Share one set of channels and schedules with every TV in the house, through the Plezy hub running next to your server. Without it, channels stay on this TV.';
+
+	/// en: 'Looking…'
+	String get hubSearching => 'Looking…';
+
+	/// en: 'Shared · ${address}'
+	String hubConnected({required Object address}) => 'Shared · ${address}';
+
+	/// en: 'Not answering · using the last copy'
+	String get hubUnreachable => 'Not answering · using the last copy';
+
+	/// en: 'Not found'
+	String get hubNotFound => 'Not found';
+
+	/// en: 'Find it automatically'
+	String get hubAutomatic => 'Find it automatically';
+
+	/// en: 'Enter its address'
+	String get hubEnterAddress => 'Enter its address';
+
+	/// en: 'Off: keep channels on this TV'
+	String get hubTurnOff => 'Off: keep channels on this TV';
+
+	/// en: 'Hub address'
+	String get hubAddressLabel => 'Hub address';
+
+	/// en: 'Enter an address like 192.168.1.20 or 192.168.1.20:32600'
+	String get hubAddressInvalid => 'Enter an address like 192.168.1.20 or 192.168.1.20:32600';
+
+	/// en: 'No channel hub answered. Check that it is running on port 32600.'
+	String get hubNotFoundDetail => 'No channel hub answered. Check that it is running on port 32600.';
 }
 
 // Path: app

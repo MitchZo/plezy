@@ -1,0 +1,4 @@
+.dart_tool/
+data/
+bin/plezy-hub
+pubspec.lock

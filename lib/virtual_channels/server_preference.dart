@@ -15,15 +15,18 @@ import '../services/plex_client.dart';
 /// a LAN name, or a Plex local connection), going by the address it is using
 /// right now.
 bool isLocalServer(MediaServerClient client) {
-  final url = switch (client) {
-    final PlexClient plex => plex.config.baseUrl,
-    final JellyfinClient jellyfin => jellyfin.connection.baseUrl,
-    _ => null,
-  };
+  final url = serverUrlOf(client);
   if (url == null) return false;
   final host = Uri.tryParse(url)?.host.toLowerCase();
   return host != null && isLocalNetworkHost(host);
 }
+
+/// The address [client] is using right now, or null when unknown.
+String? serverUrlOf(MediaServerClient client) => switch (client) {
+  final PlexClient plex => plex.config.baseUrl,
+  final JellyfinClient jellyfin => jellyfin.connection.baseUrl,
+  _ => null,
+};
 
 /// Whether [host] names a machine on the local network: a private, link-local
 /// or loopback address, a bare or LAN-only name, or a Plex `plex.direct` name

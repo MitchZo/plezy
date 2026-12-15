@@ -11,11 +11,13 @@ import '../../media/media_item.dart';
 import '../../screens/livetv/live_tv_refresh_mixin.dart';
 import '../../theme/mono_tokens.dart';
 import '../../utils/app_logger.dart';
+import '../../utils/dialogs.dart';
 import '../../utils/formatters.dart';
 import '../../utils/platform_detector.dart';
 import '../../utils/snackbar_helper.dart';
 import '../channel_launcher.dart';
 import '../channel_schedule.dart';
+import '../hub/channel_hub.dart';
 import '../program_title.dart';
 import '../virtual_channel.dart';
 import '../virtual_channel_service.dart';
@@ -86,6 +88,7 @@ class ChannelsTabState extends State<ChannelsTab> with WidgetsBindingObserver, L
     _provider?.removeListener(_onChannelsChanged);
     _provider = provider..addListener(_onChannelsChanged);
     unawaited(_loadSchedules());
+    unawaited(provider.findHub());
   }
 
   @override
@@ -132,6 +135,56 @@ class ChannelsTabState extends State<ChannelsTab> with WidgetsBindingObserver, L
     if (mounted) unawaited(_loadSchedules());
   }
 
+  String _hubValue(VirtualChannelsProvider provider) {
+    final vc = t.virtualChannels;
+    return switch (provider.hubStatus) {
+      HubStatus.off => vc.off,
+      HubStatus.searching => vc.hubSearching,
+      HubStatus.connected => vc.hubConnected(address: provider.hubAddress ?? ''),
+      HubStatus.unreachable => vc.hubUnreachable,
+      HubStatus.notFound => vc.hubNotFound,
+    };
+  }
+
+  Future<void> _chooseHub(VirtualChannelsProvider provider) async {
+    final vc = t.virtualChannels;
+    final choice = await showOptionPickerDialog<String>(
+      context,
+      title: vc.hub,
+      options: [
+        (icon: Symbols.travel_explore_rounded, label: vc.hubAutomatic, value: 'auto'),
+        (icon: Symbols.edit_rounded, label: vc.hubEnterAddress, value: 'address'),
+        (icon: Symbols.block_rounded, label: vc.hubTurnOff, value: 'off'),
+      ],
+    );
+    if (choice == null || !mounted) return;
+    final HubSetting setting;
+    switch (choice) {
+      case 'auto':
+        setting = HubSetting.automatic;
+      case 'off':
+        setting = HubSetting.off;
+      default:
+        final current = provider.hubSetting;
+        final address = await showTextInputDialog(
+          context,
+          title: vc.hubEnterAddress,
+          labelText: vc.hubAddressLabel,
+          hintText: '192.168.1.20',
+          initialValue: current is HubAddress ? current.address : provider.hubAddress,
+          keyboardType: TextInputType.url,
+          validator: (value) => HubAddress(value).uri == null ? vc.hubAddressInvalid : null,
+        );
+        if (address == null || !mounted) return;
+        setting = HubAddress(address.trim());
+    }
+    await provider.setHubSetting(setting);
+    if (!mounted) return;
+    if (setting is! HubOff && provider.hubStatus != HubStatus.connected) {
+      showErrorSnackBar(context, vc.hubNotFoundDetail);
+    }
+  }
+
   Future<void> _openEditor([VirtualChannel? channel]) async {
     await Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => ChannelEditorScreen(channel: channel)));
     if (mounted) unawaited(_loadSchedules());
@@ -168,6 +221,14 @@ class ChannelsTabState extends State<ChannelsTab> with WidgetsBindingObserver, L
             onSelect: () => unawaited(provider.setQuickStart(!provider.quickStart)),
             onBack: widget.onBack,
           ),
+        _ActionRow(
+          icon: Symbols.hub_rounded,
+          label: t.virtualChannels.hub,
+          value: _hubValue(provider),
+          description: t.virtualChannels.hubDescription,
+          onSelect: () => unawaited(_chooseHub(provider)),
+          onBack: widget.onBack,
+        ),
         if (channels.isNotEmpty && PlatformDetector.isAppleTV())
           _ActionRow(
             icon: Symbols.tv_rounded,
