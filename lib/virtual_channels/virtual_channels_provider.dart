@@ -343,7 +343,9 @@ class VirtualChannelsProvider extends ChangeNotifier {
   ChannelTuneTarget? _target(ChannelRun run, ScheduledProgram program, Duration offset) {
     final item = run.itemFor(program);
     if (item == null) return null;
-    final controller = _ChannelController(this, run.channel);
+    // Off air until [program]: the player waits for its start.
+    final startsAt = program.start.isAfter(_now()) ? program.start : null;
+    final controller = _ChannelController(this, run.channel, startsAt: startsAt);
     if (!_quickStart) return ChannelTuneTarget(controller: controller, item: item, offset: offset);
     // From a server away from home, the lightest HD version; a local server
     // sends any version as it is.
@@ -361,10 +363,13 @@ class VirtualChannelsProvider extends ChangeNotifier {
 }
 
 class _ChannelController implements ChannelPlaybackController {
-  _ChannelController(this._provider, this._channel);
+  _ChannelController(this._provider, this._channel, {this.startsAt});
 
   final VirtualChannelsProvider _provider;
   final VirtualChannel _channel;
+
+  @override
+  final DateTime? startsAt;
 
   @override
   String get channelName => _channel.name;

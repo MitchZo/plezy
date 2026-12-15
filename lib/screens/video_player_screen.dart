@@ -96,6 +96,7 @@ import '../utils/stream_buffer_sizing.dart';
 import '../utils/video_player_navigation.dart';
 import '../virtual_channels/channel_playback_controller.dart';
 import '../virtual_channels/ui/channel_banner.dart';
+import '../virtual_channels/ui/coming_up_card.dart';
 import '../virtual_channels/ui/credits_prompt.dart';
 import '../utils/android_exit_diagnostics.dart';
 import 'video_player/completion_latch.dart';
@@ -748,6 +749,18 @@ class VideoPlayerScreenState extends State<VideoPlayerScreen>
   ChannelPeek? _channelBanner;
   Timer? _channelBannerTimer;
 
+  /// While a channel is off air until its next program: that program and
+  /// when it starts, shown on the Coming up card. The program is loaded and
+  /// held paused, then played on time.
+  ({DateTime startsAt, ChannelPeek peek})? _channelComingUp;
+  Timer? _channelHoldTimer;
+
+  /// Whether the channel's current program is open in the player, and
+  /// whether its start came while it was still opening (so it plays once
+  /// open).
+  bool _channelProgramOpened = false;
+  bool _channelStartOnOpen = false;
+
   int _pendingSubtitleCycleCount = 0;
   bool _subtitleCycleDrainActive = false;
 
@@ -1197,6 +1210,8 @@ class VideoPlayerScreenState extends State<VideoPlayerScreen>
       appLogger.d('Playback blocked while Android Automotive app is not resumed');
       return Future<void>.value();
     }
+    // A channel waiting for its next program starts it on time, not now.
+    if (_channelComingUp != null) return Future<void>.value();
     _playbackIntentShouldPlay = true;
     if (_channel != null && _channelPausedAt != null) {
       return _catchUpVirtualChannel(currentPlayer);
@@ -1411,6 +1426,8 @@ class VideoPlayerScreenState extends State<VideoPlayerScreen>
     );
 
     _currentMetadata = widget.metadata;
+    // Tuned to a channel that is off air until its next program: wait for it.
+    _beginChannelHold(widget.metadata, rebuild: false);
     widget.launchObserver?.attach(_launchSnapshot, ownsPlayback: _ownsLaunchPlayback);
     _activeRouteGuard.activate(
       this,
@@ -2943,6 +2960,7 @@ class VideoPlayerScreenState extends State<VideoPlayerScreen>
     _episode.autoPlayTimer?.cancel();
     _stillWatchingTimer?.cancel();
     _channelBannerTimer?.cancel();
+    _channelHoldTimer?.cancel();
     _abortCurrentOpen('playback shutdown');
     _liveSeek.cancel();
     _relativeSkip.cancel();

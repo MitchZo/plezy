@@ -153,6 +153,9 @@ void main() {
     final soon = await p.tune(p.channels.single);
     expect(soon!.item.id, 'S0');
     expect(soon.offset, Duration.zero);
+    // The player waits for it instead of starting early.
+    expect(soon.controller.startsAt, isNotNull);
+    expect(soon.controller.startsAt!.isAfter(now), isTrue);
 
     now = DateTime.utc(2026, 12, 18, 19);
     await p.setActiveProfileId('p2');
@@ -216,9 +219,11 @@ void main() {
     await p.setActiveProfileId('p1');
     await p.save(channel('a', 101));
     final first = await p.tune(p.channels.single);
+    // On air now: nothing to wait for.
+    expect(first!.controller.startsAt, isNull);
     now = now.add(const Duration(minutes: 5));
     final again = await p.tune(p.channels.single);
-    expect(again!.item.id, first!.item.id);
+    expect(again!.item.id, first.item.id);
     expect(again.offset, const Duration(minutes: 5));
 
     await p.save(channel('a', 101, lineup: show('a')));

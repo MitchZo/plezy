@@ -1046,6 +1046,15 @@ class Translations$virtualChannels$en {
 
 	/// en: 'Channels start sooner: from servers away from home, the lightest HD copy plays as it is, instead of the best picture.'
 	String get quickStartDescription => 'Channels start sooner: from servers away from home, the lightest HD copy plays as it is, instead of the best picture.';
+
+	/// en: 'Coming up at ${time}'
+	String comingUpAt({required Object time}) => 'Coming up at ${time}';
+
+	/// en: 'Starts in ${time}'
+	String startsIn({required Object time}) => 'Starts in ${time}';
+
+	/// en: 'Starting now'
+	String get startingNow => 'Starting now';
 }
 
 // Path: app

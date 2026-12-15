@@ -274,7 +274,8 @@ extension _VideoPlayerPlaybackStartMethods on VideoPlayerScreenState {
         // start: open paused everywhere and let the host coordinate one
         // simultaneous group start.
         watchTogetherOwnsStart: () => watchTogetherLease != null && _watchTogetherOwnsPlaybackStart(),
-        resolveShouldAutoStart: (wtOwnsStart) => !wtOwnsStart,
+        // A channel waiting for its next program opens it held.
+        resolveShouldAutoStart: (wtOwnsStart) => !wtOwnsStart && _channelComingUp == null,
         resumePosition: () => resumePosition,
         mediaClient: () => mediaClientForTracks,
         getProfileSettings: () => context.read<AccountPreferencesController>().activePreferences,

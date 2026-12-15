@@ -379,6 +379,13 @@ extension _VideoPlayerBuildMethods on VideoPlayerScreenState {
                 onCancel: _cancelAutoPlay,
                 onPlayNext: _playNext,
               ),
+              // A channel off air until its next program.
+              if (_channelComingUp case final comingUp?)
+                ComingUpCard(
+                  peek: comingUp.peek,
+                  startsAt: comingUp.startsAt,
+                  client: _onlineClientFor(comingUp.peek.onAir?.serverId),
+                ),
               // The channel banner, shown as soon as a channel button is pressed.
               if (_channelBanner case final banner?)
                 ChannelChangeBanner(

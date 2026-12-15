@@ -55,6 +55,12 @@ abstract interface class ChannelPlaybackController {
   /// Whether watching reports progress to the server and scrobbles.
   bool get countsTowardHistory;
 
+  /// When the program this controller was tuned to begins, if that was still
+  /// ahead at the time (the channel was off air until then); null when it
+  /// was already on. The player waits for it rather than starting early, so
+  /// what plays matches the guide.
+  DateTime? get startsAt;
+
   /// What to play after [finished] ended: the program on air now, joined
   /// partway in, or, when [finished] is still scheduled (it ended early, e.g.
   /// after a seek), the program after it from the start. Null when nothing

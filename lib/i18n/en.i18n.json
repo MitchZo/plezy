@@ -2654,6 +2654,9 @@
     "holidayEpisodesSummary": "Holiday episodes mix in around their holidays.",
     "matches": "Matches",
     "quickStart": "Quick start",
-    "quickStartDescription": "Channels start sooner: from servers away from home, the lightest HD copy plays as it is, instead of the best picture."
+    "quickStartDescription": "Channels start sooner: from servers away from home, the lightest HD copy plays as it is, instead of the best picture.",
+    "comingUpAt": "Coming up at ${time}",
+    "startsIn": "Starts in ${time}",
+    "startingNow": "Starting now"
   }
 }

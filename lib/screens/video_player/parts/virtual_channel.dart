@@ -118,6 +118,8 @@ extension _VideoPlayerVirtualChannelMethods on VideoPlayerScreenState {
     _channelOverride = target.controller;
     _channelPausedAt = null;
     _playbackIntentShouldPlay = true;
+    // Off air until this program starts: hold it behind the Coming up card.
+    _beginChannelHold(target.item);
     if (_isTranscoding) {
       // Paused first, so the stream ending under it raises no error.
       try {
@@ -138,6 +140,7 @@ extension _VideoPlayerVirtualChannelMethods on VideoPlayerScreenState {
       selectedMediaSourceId: target.mediaSourceId,
       qualityPreset: target.playOriginal ? TranscodeQualityPreset.original : null,
       resumePosition: target.offset,
+      startPaused: _channelComingUp != null,
       // Stream ids belong to the old file: let preferences pick the tracks.
       useCurrentAudioStreamSelection: false,
       showErrorUi: false,
@@ -145,9 +148,14 @@ extension _VideoPlayerVirtualChannelMethods on VideoPlayerScreenState {
     );
     if (!mounted || _shuttingDown) return false;
     if (outcome == MediaReloadOutcome.opened) {
-      // A new program on the same channel gets the banner too.
-      if (_channelBanner == null) _showChannelBanner(_peekOf(target));
-      _scheduleChannelBannerHide();
+      if (_channelComingUp != null) {
+        // The Coming up card says it all; the banner returns at the start.
+        _hideChannelBanner();
+      } else {
+        // A new program on the same channel gets the banner too.
+        if (_channelBanner == null) _showChannelBanner(_peekOf(target));
+        _scheduleChannelBannerHide();
+      }
       return true;
     }
     if (outcome == MediaReloadOutcome.superseded) return false;
@@ -201,6 +209,60 @@ extension _VideoPlayerVirtualChannelMethods on VideoPlayerScreenState {
     _channelBannerTimer?.cancel();
     _channelBannerTimer = null;
     if (_channelBanner != null) _setPlayerState(() => _channelBanner = null);
+  }
+
+  /// When the current channel program starts later (the channel is off air
+  /// until then, more than a few seconds), show the Coming up card for
+  /// [item] and start a timer for the start; otherwise clear any waiting.
+  /// [rebuild] is false only from initState.
+  void _beginChannelHold(MediaItem item, {bool rebuild = true}) {
+    _channelHoldTimer?.cancel();
+    _channelHoldTimer = null;
+    _channelProgramOpened = false;
+    _channelStartOnOpen = false;
+    final controller = _channel;
+    final startsAt = controller?.startsAt;
+    ({DateTime startsAt, ChannelPeek peek})? comingUp;
+    if (controller != null && startsAt != null && startsAt.difference(DateTime.now()) > const Duration(seconds: 5)) {
+      comingUp = (
+        startsAt: startsAt,
+        peek: ChannelPeek(number: controller.channelNumber, name: controller.channelName, onAir: item),
+      );
+      _channelHoldTimer = Timer(startsAt.difference(DateTime.now()), _releaseChannelHold);
+    }
+    if (comingUp == null && _channelComingUp == null) return;
+    if (rebuild) {
+      _setPlayerState(() => _channelComingUp = comingUp);
+    } else {
+      _channelComingUp = comingUp;
+    }
+  }
+
+  /// The waited-for program's start time has come: play it, or, if it is
+  /// still opening, as soon as it is open.
+  void _releaseChannelHold() {
+    _channelHoldTimer?.cancel();
+    _channelHoldTimer = null;
+    final comingUp = _channelComingUp;
+    if (!mounted || _shuttingDown || comingUp == null) return;
+    _setPlayerState(() => _channelComingUp = null);
+    _showChannelBanner(comingUp.peek);
+    _scheduleChannelBannerHide();
+    final currentPlayer = player;
+    if (_channelProgramOpened && currentPlayer != null) {
+      unawaited(_playWithPlaybackIntent(currentPlayer));
+    } else {
+      _channelStartOnOpen = true;
+    }
+  }
+
+  /// The channel's current program is open in the player.
+  void _onChannelProgramOpened() {
+    _channelProgramOpened = true;
+    if (!_channelStartOnOpen) return;
+    _channelStartOnOpen = false;
+    final currentPlayer = player;
+    if (currentPlayer != null && !currentPlayer.state.playing) unawaited(_playWithPlaybackIntent(currentPlayer));
   }
 
   /// Once a channel's program is playing, work out what the channels either

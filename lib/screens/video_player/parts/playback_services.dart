@@ -413,6 +413,7 @@ extension _VideoPlayerPlaybackServiceMethods on VideoPlayerScreenState {
     _publishMediaControlsMetadata(metadata, mediaClient);
     if (_channel != null) {
       _channelSessionClient = mediaClient;
+      _onChannelProgramOpened();
       _prepareChannelNeighbors();
     }
 
