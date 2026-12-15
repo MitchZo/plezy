@@ -40,11 +40,27 @@ class ChannelTuneTarget {
 /// it has been tuned: its number and name, and what it airs now when that is
 /// already known.
 class ChannelPeek {
-  const ChannelPeek({required this.number, required this.name, this.onAir});
+  const ChannelPeek({
+    required this.number,
+    required this.name,
+    this.onAir,
+    this.start,
+    this.end,
+    this.next,
+    this.nextStart,
+  });
 
   final int number;
   final String name;
   final MediaItem? onAir;
+
+  /// When [onAir] started and ends, when known.
+  final DateTime? start;
+  final DateTime? end;
+
+  /// What airs after it, and when, when known.
+  final MediaItem? next;
+  final DateTime? nextStart;
 }
 
 /// Lets the video player act as a channel: when a program ends it moves on to

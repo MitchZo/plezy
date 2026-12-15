@@ -276,6 +276,9 @@ class VirtualChannelsProvider extends ChangeNotifier {
   /// Every movie on the connected servers, once per server, by title.
   Future<List<MediaItem>> allMovies() => _resolver.allMovies();
 
+  /// The online server [serverId] names, for pictures; null when offline.
+  MediaServerClient? clientFor(String? serverId) => serverId == null ? null : _clients()[serverId];
+
   /// Genre and tag names of shows, or with [movies] of movies, for the
   /// library browser.
   Future<({List<String> genres, List<String> tags})> facets({required bool movies}) =>
@@ -453,8 +456,19 @@ class VirtualChannelsProvider extends ChangeNotifier {
     if (candidates.isEmpty) return null;
     final channel = candidates[(delta.abs() - 1).clamp(0, candidates.length - 1)];
     final run = _readyRun(channel);
-    final onAir = run?.run.programAt(_now());
-    return ChannelPeek(number: channel.number, name: channel.name, onAir: onAir == null ? null : run!.itemFor(onAir));
+    final now = _now();
+    final onAir = run?.run.programAt(now);
+    final after = onAir?.end ?? now;
+    final next = run?.run.programs.where((p) => !p.start.isBefore(after)).firstOrNull;
+    return ChannelPeek(
+      number: channel.number,
+      name: channel.name,
+      onAir: onAir == null ? null : run!.itemFor(onAir),
+      start: onAir?.start,
+      end: onAir?.end,
+      next: next == null ? null : run!.itemFor(next),
+      nextStart: next?.start,
+    );
   }
 
   /// See [ChannelPlaybackController.prepareNeighbors]: the nearest channel

@@ -396,12 +396,10 @@ extension _VideoPlayerBuildMethods on VideoPlayerScreenState {
                   onLater: _announceLaterProgram,
                   onClose: _closeMiniGuide,
                 ),
+              // Ztv's faint corner logo, while a channel plays.
+              if (_channel != null) const ZtvBug(),
               // The channel banner, shown as soon as a channel button is pressed.
-              if (_channelBanner case final banner?)
-                ChannelChangeBanner(
-                  peek: banner,
-                  client: _onlineClientFor(banner.onAir?.serverId),
-                ),
+              if (_channelBanner case final banner?) ChannelChangeBanner(peek: banner),
               // A channel's "Seen it?" card during the credits.
               if (_channel != null && player != null)
                 ChannelCreditsPrompt(

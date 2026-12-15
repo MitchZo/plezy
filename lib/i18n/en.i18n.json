@@ -2341,7 +2341,7 @@
     "orderAlternate": "Take turns between shows",
     "nothingOnNow": "Nothing is on ${channel} right now.",
     "noOtherChannel": "No other channel is on the air",
-    "tabTitle": "Channels",
+    "tabTitle": "Ztv",
     "newChannel": "New channel",
     "guide": "Guide",
     "intro": "Build your own channels from your shows and movies: a sitcom channel, an '80s action channel, Saturday-morning cartoons. They play like broadcast TV.",
@@ -2825,6 +2825,11 @@
     "inOtherRooms": "In other rooms",
     "watchHere": "Watch here too",
     "moveHere": "Move it here · stops it in ${room}",
-    "roomChannelMissing": "That channel isn't on this TV"
+    "roomChannelMissing": "That channel isn't on this TV",
+    "listingChannel": "Channel",
+    "listingOnNow": "On now",
+    "listingNext": "Next",
+    "minutesShort": "${n} min",
+    "guideKeys": "▲▼◀▶ Browse    OK Watch    BACK Close"
   }
 }

@@ -10,10 +10,10 @@ import 'package:material_symbols_icons/symbols.dart';
 
 import '../../i18n/strings.g.dart';
 import '../../media/media_server_client.dart';
-import '../../utils/formatters.dart';
 import '../../widgets/optimized_media_image.dart';
 import '../channel_playback_controller.dart';
 import '../program_title.dart';
+import 'ztv_style.dart';
 
 /// Fills the player while the channel waits for [startsAt]; [peek] is the
 /// channel and its next program, [client] serves the poster.
@@ -48,9 +48,7 @@ class _ComingUpCardState extends State<ComingUpCard> {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
     final is24Hour = MediaQuery.alwaysUse24HourFormatOf(context);
-    final muted = Colors.white.withValues(alpha: 0.7);
     final peek = widget.peek;
     final onAir = peek.onAir;
     final title = onAir == null ? null : programTitle(onAir);
@@ -58,11 +56,11 @@ class _ComingUpCardState extends State<ComingUpCard> {
     final countdown = left.inSeconds <= 0
         ? t.virtualChannels.startingNow
         : t.virtualChannels.startsIn(time: countdownLabel(left));
-    final heading = t.virtualChannels.comingUpAt(time: formatClockTime(widget.startsAt.toLocal(), is24Hour: is24Hour));
+    final heading = t.virtualChannels.comingUpAt(time: ztvClock(widget.startsAt, is24Hour: is24Hour));
     return Positioned.fill(
       child: IgnorePointer(
-        child: ColoredBox(
-          color: const Color(0xFF0E0F12),
+        child: DecoratedBox(
+          decoration: Ztv.background,
           child: Semantics(
             label: [
               t.virtualChannels.channelSemantic(number: peek.number, name: peek.name),
@@ -77,8 +75,11 @@ class _ComingUpCardState extends State<ComingUpCard> {
                     mainAxisSize: .min,
                     children: [
                       if (onAir != null) ...[
-                        ClipRRect(
-                          borderRadius: const BorderRadius.all(Radius.circular(12)),
+                        DecoratedBox(
+                          decoration: BoxDecoration(
+                            border: Border.all(color: Ztv.badgeLine, width: 4),
+                            boxShadow: const [BoxShadow(color: Ztv.badgeBottom, spreadRadius: 4)],
+                          ),
                           child: OptimizedMediaImage.poster(
                             client: widget.client,
                             imagePath: onAir.posterThumb(),
@@ -97,33 +98,33 @@ class _ComingUpCardState extends State<ComingUpCard> {
                             crossAxisAlignment: .start,
                             children: [
                               Text(
-                                '${peek.number}  ${peek.name}',
+                                '${peek.number}  ${peek.name.toUpperCase()}',
                                 maxLines: 1,
                                 overflow: .ellipsis,
-                                style: theme.textTheme.titleMedium?.copyWith(color: muted),
+                                style: Ztv.text(22, weight: FontWeight.w700, color: Ztv.sky, letterSpacing: 1),
                               ),
                               const SizedBox(height: 12),
-                              Text(
-                                heading,
-                                style: theme.textTheme.headlineSmall?.copyWith(
-                                  color: Colors.white,
-                                  fontWeight: .w700,
-                                ),
-                              ),
+                              Text(heading, style: Ztv.text(30, weight: FontWeight.w800, color: Ztv.white)),
                               if (title != null) ...[
                                 const SizedBox(height: 8),
                                 Text(
                                   title,
                                   maxLines: 3,
                                   overflow: .ellipsis,
-                                  style: theme.textTheme.displaySmall?.copyWith(
-                                    color: Colors.white,
-                                    fontWeight: .w800,
+                                  style: Ztv.text(
+                                    44,
+                                    weight: FontWeight.w800,
+                                    color: Ztv.yellow,
+                                    shadows: Ztv.dropShadow,
                                   ),
                                 ),
                               ],
                               const SizedBox(height: 24),
-                              Text(countdown, style: theme.textTheme.titleLarge?.copyWith(color: muted)),
+                              ZtvBox(
+                                tone: ZtvTone.header,
+                                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+                                child: Text(countdown, style: Ztv.text(24, weight: FontWeight.w700, color: Ztv.white)),
+                              ),
                             ],
                           ),
                         ),

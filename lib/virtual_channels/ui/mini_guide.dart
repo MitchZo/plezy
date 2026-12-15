@@ -20,6 +20,7 @@ import '../seasons.dart';
 import '../virtual_channel.dart';
 import '../virtual_channel_service.dart';
 import '../virtual_channels_provider.dart';
+import 'ztv_style.dart';
 
 /// Rows shown at once: the focused channel and two either side.
 const _visibleRows = 5;
@@ -210,7 +211,6 @@ class _MiniGuideState extends State<MiniGuide> {
   @override
   Widget build(BuildContext context) {
     final vc = t.virtualChannels;
-    final theme = Theme.of(context);
     final is24Hour = MediaQuery.alwaysUse24HourFormatOf(context);
     final now = widget.now();
     final n = _channels.length;
@@ -231,22 +231,35 @@ class _MiniGuideState extends State<MiniGuide> {
           liveRegion: true,
           label: focused == null ? null : _rowSemantics(focused, now, is24Hour),
           child: Container(
-            padding: const EdgeInsets.fromLTRB(22, 18, 22, 14),
-            decoration: const BoxDecoration(
-              color: Color(0xF5141519),
-              borderRadius: BorderRadius.all(Radius.circular(18)),
+            padding: const EdgeInsets.fromLTRB(16, 14, 16, 10),
+            decoration: BoxDecoration(
+              gradient: const LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                colors: [Color(0xF50B1650), Color(0xF5160E4A)],
+              ),
+              border: Border.all(color: Ztv.badgeLine, width: 3),
+              boxShadow: const [BoxShadow(color: Ztv.channelBottom, spreadRadius: 3)],
             ),
             child: DefaultTextStyle.merge(
-              style: const TextStyle(color: Color(0xFFF2F2F3)),
+              style: Ztv.text(18, color: Ztv.white),
               child: Column(
                 mainAxisSize: .min,
                 crossAxisAlignment: .stretch,
                 children: [
                   Padding(
-                    padding: const EdgeInsets.fromLTRB(6, 0, 6, 8),
-                    child: Text(
-                      vc.guideAt(time: formatClockTime(now, is24Hour: is24Hour)),
-                      style: theme.textTheme.titleMedium?.copyWith(color: Colors.white, fontWeight: .w700),
+                    padding: const EdgeInsets.only(bottom: 8),
+                    child: Row(
+                      children: [
+                        const ZtvBadge(size: 22),
+                        const SizedBox(width: 12),
+                        Text(vc.guide.toUpperCase(), style: Ztv.text(20, weight: FontWeight.w700, letterSpacing: 1)),
+                        const Spacer(),
+                        Text(
+                          '${ztvDay(now)}  ${ztvClock(now, is24Hour: is24Hour)}',
+                          style: Ztv.text(19, weight: FontWeight.w600, color: Ztv.sky),
+                        ),
+                      ],
                     ),
                   ),
                   for (final index in rows)
@@ -260,11 +273,9 @@ class _MiniGuideState extends State<MiniGuide> {
                       now: now,
                       is24Hour: is24Hour,
                     ),
-                  Container(
-                    margin: const EdgeInsets.only(top: 6),
-                    padding: const EdgeInsets.fromLTRB(6, 10, 6, 0),
-                    decoration: const BoxDecoration(border: Border(top: BorderSide(color: Color(0xFF2E2F35)))),
-                    child: Text(vc.miniGuideHint, style: const TextStyle(color: Color(0xFFA1A1AA), fontSize: 14)),
+                  Padding(
+                    padding: const EdgeInsets.only(top: 8),
+                    child: Text(vc.miniGuideHint, style: Ztv.text(16, weight: FontWeight.w500, color: Ztv.mist)),
                   ),
                 ],
               ),
@@ -312,124 +323,134 @@ class _GuideRow extends StatelessWidget {
   final DateTime now;
   final bool is24Hour;
 
-  static const _muted = Color(0xFFA1A1AA);
-
   @override
   Widget build(BuildContext context) {
     final vc = t.virtualChannels;
     final shown = later < programs.length ? programs[later] : null;
     final after = later + 1 < programs.length ? programs[later + 1] : null;
     final onNow = shown != null && !shown.start.isAfter(now);
-    String clock(DateTime time) => formatClockTime(time.toLocal(), is24Hour: is24Hour);
+    String clock(DateTime time) => ztvClock(time, is24Hour: is24Hour);
     final progress = shown != null && onNow
         ? (now.difference(shown.start).inSeconds / shown.end.difference(shown.start).inSeconds).clamp(0.0, 1.0)
         : null;
     final about = focused && shown != null ? matchSnippet(shown.item, around: 60) : null;
-    return Container(
-      margin: const EdgeInsets.symmetric(vertical: 2),
-      padding: EdgeInsets.symmetric(horizontal: 6, vertical: focused ? 12 : 9),
-      decoration: BoxDecoration(
-        color: focused ? const Color(0xFF2A2B31) : null,
-        borderRadius: const BorderRadius.all(Radius.circular(12)),
-        border: focused ? Border.all(color: const Color(0xFFE4E4E7), width: 2) : null,
-      ),
-      child: Row(
-        crossAxisAlignment: .center,
-        children: [
-          SizedBox(
-            width: 64,
-            child: Text(
-              '${channel.number}',
-              textAlign: TextAlign.end,
-              style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w700),
-            ),
-          ),
-          const SizedBox(width: 18),
-          SizedBox(
-            width: 170,
-            child: Column(
-              crossAxisAlignment: .start,
-              mainAxisSize: .min,
-              children: [
-                Text(
-                  channel.name,
-                  maxLines: 1,
-                  overflow: .ellipsis,
-                  style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w600),
-                ),
-                if (watching)
-                  Container(
-                    margin: const EdgeInsets.only(top: 3),
-                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
-                    decoration: const BoxDecoration(
-                      color: Color(0xFF3F3F46),
-                      borderRadius: BorderRadius.all(Radius.circular(4)),
-                    ),
-                    child: Text(vc.watching, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
-                  ),
-              ],
-            ),
-          ),
-          const SizedBox(width: 18),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: .stretch,
-              mainAxisSize: .min,
-              children: [
-                Row(
+    final muted = focused ? Ztv.badgeBottom : Ztv.sky;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 3),
+      child: IntrinsicHeight(
+        child: Row(
+          crossAxisAlignment: .stretch,
+          children: [
+            SizedBox(
+              width: 230,
+              child: ZtvBox(
+                tone: ZtvTone.channel,
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                child: Row(
                   children: [
+                    SizedBox(
+                      width: 56,
+                      child: Text('${channel.number}', style: Ztv.text(26, weight: FontWeight.w800)),
+                    ),
                     Expanded(
-                      child: Text(
-                        loading ? '…' : (shown == null ? vc.offAir : programTitle(shown.item)),
-                        maxLines: 1,
-                        overflow: .ellipsis,
-                        style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w600),
+                      child: Column(
+                        mainAxisAlignment: .center,
+                        crossAxisAlignment: .start,
+                        children: [
+                          Text(
+                            channel.name.toUpperCase(),
+                            maxLines: 1,
+                            overflow: .ellipsis,
+                            style: Ztv.text(17, weight: FontWeight.w700),
+                          ),
+                          if (watching)
+                            Text(
+                              vc.watching.toUpperCase(),
+                              style: Ztv.text(13, weight: FontWeight.w700, color: Ztv.yellow, letterSpacing: 1),
+                            ),
+                        ],
                       ),
                     ),
-                    if (shown != null) ...[
-                      const SizedBox(width: 12),
+                  ],
+                ),
+              ),
+            ),
+            const SizedBox(width: 3),
+            Expanded(
+              child: ZtvBox(
+                tone: shown == null ? ZtvTone.cell : toneFor(shown.item),
+                highlighted: focused,
+                padding: EdgeInsets.symmetric(horizontal: 14, vertical: focused ? 10 : 8),
+                child: Column(
+                  mainAxisAlignment: .center,
+                  crossAxisAlignment: .stretch,
+                  children: [
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            loading ? '…' : (shown == null ? vc.offAir : programTitle(shown.item)),
+                            maxLines: 1,
+                            overflow: .ellipsis,
+                            style: Ztv.text(19, weight: FontWeight.w600),
+                          ),
+                        ),
+                        if (shown != null) ...[
+                          const SizedBox(width: 12),
+                          Text(
+                            onNow ? vc.untilTime(time: clock(shown.end)) : '${clock(shown.start)}-${clock(shown.end)}',
+                            style: Ztv.text(17, weight: FontWeight.w500, color: muted),
+                          ),
+                        ],
+                      ],
+                    ),
+                    if (progress != null) ...[
+                      const SizedBox(height: 6),
+                      Container(
+                        height: 10,
+                        decoration: BoxDecoration(
+                          color: focused ? const Color(0xFFFFF6C2) : Ztv.navy,
+                          border: Border.all(color: focused ? Ztv.navy : Ztv.channelLine, width: 2),
+                        ),
+                        alignment: Alignment.centerLeft,
+                        child: FractionallySizedBox(
+                          widthFactor: progress.toDouble(),
+                          heightFactor: 1,
+                          child: ColoredBox(color: focused ? Ztv.channelBottom : Ztv.yellow),
+                        ),
+                      ),
+                    ],
+                    if (about != null) ...[
+                      const SizedBox(height: 6),
                       Text(
-                        onNow ? vc.untilTime(time: clock(shown.end)) : '${clock(shown.start)} – ${clock(shown.end)}',
-                        style: const TextStyle(fontSize: 15, color: _muted),
+                        about,
+                        maxLines: 2,
+                        overflow: .ellipsis,
+                        style: Ztv.text(16, weight: FontWeight.w500, color: Ztv.ink, height: 1.3),
                       ),
                     ],
                   ],
                 ),
-                if (progress != null) ...[
-                  const SizedBox(height: 6),
-                  ClipRRect(
-                    borderRadius: const BorderRadius.all(Radius.circular(2)),
-                    child: LinearProgressIndicator(
-                      value: progress,
-                      minHeight: 4,
-                      backgroundColor: const Color(0xFF3F3F46),
-                      color: const Color(0xFFE4E4E7),
-                    ),
-                  ),
-                ],
-                if (about != null) ...[
-                  const SizedBox(height: 6),
-                  Text(
-                    about,
-                    maxLines: 2,
+              ),
+            ),
+            const SizedBox(width: 3),
+            SizedBox(
+              width: 300,
+              child: ZtvBox(
+                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: Text(
+                    after == null ? '' : '${clock(after.start)}  ${programTitle(after.item)}',
+                    maxLines: 1,
                     overflow: .ellipsis,
-                    style: const TextStyle(fontSize: 15, color: Color(0xFFC4C4C8), height: 1.4),
+                    style: Ztv.text(17, weight: FontWeight.w500, color: Ztv.mist),
                   ),
-                ],
-              ],
+                ),
+              ),
             ),
-          ),
-          const SizedBox(width: 18),
-          SizedBox(
-            width: 300,
-            child: Text(
-              after == null ? '' : vc.nextAt(time: clock(after.start), title: programTitle(after.item)),
-              maxLines: 1,
-              overflow: .ellipsis,
-              style: const TextStyle(fontSize: 15, color: _muted),
-            ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }

@@ -4,106 +4,200 @@
 library;
 
 import 'package:flutter/material.dart';
-import 'package:material_symbols_icons/symbols.dart';
 
 import '../../i18n/strings.g.dart';
-import '../../media/media_server_client.dart';
-import '../../widgets/optimized_media_image.dart';
+import '../../media/media_item.dart';
 import '../channel_playback_controller.dart';
-import '../program_title.dart';
+import 'ztv_style.dart';
 
-/// Top-left card over the player for [peek]; [client] serves the program's
-/// poster.
+/// The Ztv info banner along the bottom of the picture for [peek].
 class ChannelChangeBanner extends StatelessWidget {
-  const ChannelChangeBanner({super.key, required this.peek, this.client});
+  const ChannelChangeBanner({super.key, required this.peek});
 
   final ChannelPeek peek;
-  final MediaServerClient? client;
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final muted = Colors.white.withValues(alpha: 0.7);
+    final vc = t.virtualChannels;
+    final is24Hour = MediaQuery.alwaysUse24HourFormatOf(context);
+    final now = DateTime.now();
     final onAir = peek.onAir;
-    final title = onAir == null ? null : programTitle(onAir);
+    final (title, detail) = onAir == null ? (null, null) : _titleAndDetail(onAir);
+    final start = peek.start;
+    final end = peek.end;
+    final double? progress = start == null || end == null || !end.isAfter(start)
+        ? null
+        : (now.difference(start).inSeconds / end.difference(start).inSeconds).clamp(0.0, 1.0).toDouble();
+    final next = peek.next;
+    final nextStart = peek.nextStart;
+
     return Positioned(
-      left: 32,
-      top: 32,
+      left: 48,
+      right: 48,
+      bottom: 40,
+      height: 124,
       child: IgnorePointer(
         child: Semantics(
           liveRegion: true,
-          label: [t.virtualChannels.channelSemantic(number: peek.number, name: peek.name), ?title].join(', '),
+          label: [vc.channelSemantic(number: peek.number, name: peek.name), ?title].join(', '),
           child: ExcludeSemantics(
-            child: Container(
-              constraints: const BoxConstraints(maxWidth: 520),
-              padding: const EdgeInsets.all(16),
+            child: DecoratedBox(
               decoration: BoxDecoration(
-                color: const Color(0xF21B1C20),
-                borderRadius: const BorderRadius.all(Radius.circular(18)),
-                border: Border.all(color: Colors.white.withValues(alpha: 0.12)),
+                gradient: const LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  colors: [Color(0xF51F31A0), Color(0xF50E1A5C)],
+                ),
+                border: Border.all(color: Ztv.badgeLine, width: 3),
+                boxShadow: const [BoxShadow(color: Ztv.channelBottom, spreadRadius: 3)],
               ),
-              child: Row(
-                mainAxisSize: .min,
-                children: [
-                  if (onAir != null) ...[
-                    ClipRRect(
-                      borderRadius: const BorderRadius.all(Radius.circular(8)),
-                      child: OptimizedMediaImage.poster(
-                        client: client,
-                        imagePath: onAir.posterThumb(),
-                        width: 60,
-                        height: 90,
-                        fallbackIcon: Symbols.live_tv_rounded,
-                      ),
-                    ),
-                    const SizedBox(width: 16),
-                  ],
-                  Flexible(
-                    child: Column(
-                      mainAxisSize: .min,
-                      crossAxisAlignment: .start,
-                      children: [
-                        Row(
-                          mainAxisSize: .min,
-                          crossAxisAlignment: .baseline,
-                          textBaseline: .alphabetic,
-                          children: [
-                            Text(
-                              '${peek.number}',
-                              style: theme.textTheme.headlineMedium?.copyWith(
-                                color: Colors.white,
-                                fontWeight: .w800,
-                              ),
-                            ),
-                            const SizedBox(width: 12),
-                            Flexible(
-                              child: Text(
-                                peek.name,
-                                maxLines: 1,
-                                overflow: .ellipsis,
-                                style: theme.textTheme.titleLarge?.copyWith(color: Colors.white, fontWeight: .w600),
-                              ),
-                            ),
-                          ],
+              child: DefaultTextStyle.merge(
+                style: Ztv.text(18, color: Ztv.white),
+                child: Row(
+                  crossAxisAlignment: .stretch,
+                  children: [
+                    // The channel.
+                    Container(
+                      width: 170,
+                      decoration: const BoxDecoration(
+                        gradient: LinearGradient(
+                          begin: Alignment.topCenter,
+                          end: Alignment.bottomCenter,
+                          colors: [Ztv.headerTop, Ztv.headerBottom],
                         ),
-                        if (title != null) ...[
+                        border: Border(right: BorderSide(color: Ztv.headerLine, width: 3)),
+                      ),
+                      padding: const EdgeInsets.symmetric(horizontal: 10),
+                      child: Column(
+                        mainAxisAlignment: .center,
+                        children: [
+                          Text(
+                            '${peek.number}',
+                            style: Ztv.text(
+                              52,
+                              weight: FontWeight.w800,
+                              height: 1,
+                              shadows: const [Shadow(color: Color(0xFF120A3A), offset: Offset(3, 3))],
+                            ),
+                          ),
                           const SizedBox(height: 4),
                           Text(
-                            title,
-                            maxLines: 2,
+                            peek.name.toUpperCase(),
+                            maxLines: 1,
                             overflow: .ellipsis,
-                            style: theme.textTheme.bodyLarge?.copyWith(color: muted),
+                            style: Ztv.text(18, weight: FontWeight.w700, letterSpacing: 1),
                           ),
                         ],
-                      ],
+                      ),
                     ),
-                  ),
-                ],
+                    // What is on.
+                    Expanded(
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 24),
+                        child: Column(
+                          mainAxisAlignment: .center,
+                          crossAxisAlignment: .stretch,
+                          children: [
+                            Text(
+                              title ?? peek.name,
+                              maxLines: 1,
+                              overflow: .ellipsis,
+                              style: Ztv.text(
+                                30,
+                                weight: FontWeight.w800,
+                                color: Ztv.yellow,
+                                shadows: Ztv.dropShadow,
+                              ),
+                            ),
+                            if (detail != null)
+                              Text(
+                                detail,
+                                maxLines: 1,
+                                overflow: .ellipsis,
+                                style: Ztv.text(20, weight: FontWeight.w500),
+                              ),
+                            if (progress != null) ...[
+                              const SizedBox(height: 6),
+                              Row(
+                                children: [
+                                  Expanded(
+                                    child: Container(
+                                      height: 12,
+                                      decoration: BoxDecoration(
+                                        color: Ztv.navy,
+                                        border: Border.all(color: Ztv.channelLine, width: 2),
+                                      ),
+                                      alignment: Alignment.centerLeft,
+                                      child: FractionallySizedBox(
+                                        widthFactor: progress,
+                                        heightFactor: 1,
+                                        child: const ColoredBox(color: Ztv.yellow),
+                                      ),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 14),
+                                  Text(
+                                    '${ztvClock(start!, is24Hour: is24Hour)}-${ztvClock(end!, is24Hour: is24Hour)}',
+                                    style: Ztv.text(18, color: Ztv.sky),
+                                  ),
+                                ],
+                              ),
+                            ],
+                          ],
+                        ),
+                      ),
+                    ),
+                    // The time, and what is next.
+                    Container(
+                      width: 240,
+                      decoration: const BoxDecoration(
+                        border: Border(left: BorderSide(color: Ztv.cellLine, width: 3)),
+                      ),
+                      padding: const EdgeInsets.symmetric(horizontal: 20),
+                      child: Column(
+                        mainAxisAlignment: .center,
+                        crossAxisAlignment: .start,
+                        children: [
+                          Text(ztvClock(now, is24Hour: is24Hour), style: Ztv.text(26, weight: FontWeight.w800)),
+                          if (next != null) ...[
+                            Text(
+                              nextStart == null
+                                  ? vc.listingNext.toUpperCase()
+                                  : '${vc.listingNext.toUpperCase()} ${ztvClock(nextStart, is24Hour: is24Hour)}',
+                              style: Ztv.text(17, color: Ztv.sky),
+                            ),
+                            Text(
+                              _titleAndDetail(next).$1,
+                              maxLines: 1,
+                              overflow: .ellipsis,
+                              style: Ztv.text(20, weight: FontWeight.w600),
+                            ),
+                          ],
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
               ),
             ),
           ),
         ),
       ),
     );
+  }
+
+  /// The big title and the line under it: the show and "Episode · S4E11"
+  /// for an episode, the title and year for anything else.
+  static (String, String?) _titleAndDetail(MediaItem item) {
+    final show = item.grandparentTitle?.trim();
+    if (show != null && show.isNotEmpty) {
+      final season = item.parentIndex;
+      final episode = item.index;
+      final code = season != null && episode != null ? 'S${season}E$episode' : null;
+      final name = item.title?.trim();
+      final detail = [if (name != null && name.isNotEmpty && name != show) '"$name"', ?code].join(' · ');
+      return (show, detail.isEmpty ? null : detail);
+    }
+    return (item.displayTitle, item.year?.toString());
   }
 }

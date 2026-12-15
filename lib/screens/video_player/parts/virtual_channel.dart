@@ -172,11 +172,17 @@ extension _VideoPlayerVirtualChannelMethods on VideoPlayerScreenState {
     return false;
   }
 
-  ChannelPeek _peekOf(ChannelTuneTarget target) => ChannelPeek(
-    number: target.controller.channelNumber,
-    name: target.controller.channelName,
-    onAir: target.item,
-  );
+  ChannelPeek _peekOf(ChannelTuneTarget target) {
+    final start = target.controller.startsAt ?? DateTime.now().subtract(target.offset);
+    final length = Duration(milliseconds: target.item.durationMs ?? 0);
+    return ChannelPeek(
+      number: target.controller.channelNumber,
+      name: target.controller.channelName,
+      onAir: target.item,
+      start: start,
+      end: length > Duration.zero ? start.add(length) : null,
+    );
+  }
 
   /// Open [target] in a new player screen in place of this one.
   Future<void> _openChannelTargetInNewPlayer(ChannelTuneTarget target) async {

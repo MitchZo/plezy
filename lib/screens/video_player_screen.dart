@@ -102,6 +102,7 @@ import '../virtual_channels/ui/channel_banner.dart';
 import '../virtual_channels/ui/coming_up_card.dart';
 import '../virtual_channels/ui/credits_prompt.dart';
 import '../virtual_channels/ui/mini_guide.dart';
+import '../virtual_channels/ui/ztv_style.dart' show ZtvBug;
 import '../virtual_channels/virtual_channel.dart' show VirtualChannel;
 import '../virtual_channels/virtual_channels_provider.dart' show VirtualChannelsProvider;
 import '../utils/android_exit_diagnostics.dart';

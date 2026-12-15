@@ -164,3 +164,7 @@ flutter:
     - family: Go Noto Current Hangul
       fonts:
         - asset: assets/go-noto-kurrent-hangul.ttf
+    # Ztv (virtual channels): a variable font, weights set on its wght axis.
+    - family: Roboto Condensed
+      fonts:
+        - asset: assets/fonts/RobotoCondensed-Variable.ttf

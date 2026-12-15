@@ -195,8 +195,8 @@ class Translations$virtualChannels$en {
 	/// en: 'No other channel is on the air'
 	String get noOtherChannel => 'No other channel is on the air';
 
-	/// en: 'Channels'
-	String get tabTitle => 'Channels';
+	/// en: 'Ztv'
+	String get tabTitle => 'Ztv';
 
 	/// en: 'New channel'
 	String get newChannel => 'New channel';
@@ -1445,6 +1445,21 @@ class Translations$virtualChannels$en {
 
 	/// en: 'That channel isn\'t on this TV'
 	String get roomChannelMissing => 'That channel isn\'t on this TV';
+
+	/// en: 'Channel'
+	String get listingChannel => 'Channel';
+
+	/// en: 'On now'
+	String get listingOnNow => 'On now';
+
+	/// en: 'Next'
+	String get listingNext => 'Next';
+
+	/// en: '${n} min'
+	String minutesShort({required Object n}) => '${n} min';
+
+	/// en: '▲▼◀▶ Browse    OK Watch    BACK Close'
+	String get guideKeys => '▲▼◀▶ Browse    OK Watch    BACK Close';
 }
 
 // Path: app
