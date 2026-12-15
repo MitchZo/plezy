@@ -57,9 +57,13 @@ class FakeHub implements HubTransport {
   @override
   Future<HubChanges> changes(int since, {Duration wait = Duration.zero}) async {
     _check();
-    // Never any news, so the watch loop idles.
-    await Future<void>.delayed(const Duration(milliseconds: 10));
-    return HubChanges(rev: rev, changes: const []);
+    final changed = [
+      for (final doc in docs.values)
+        if (doc.rev > since) HubChange(path: doc.path, rev: doc.rev),
+    ]..sort((a, b) => a.rev.compareTo(b.rev));
+    // Like the real hub's long poll: wait a little when there is no news.
+    if (changed.isEmpty) await Future<void>.delayed(const Duration(milliseconds: 10));
+    return HubChanges(rev: rev, changes: changed);
   }
 
   @override
