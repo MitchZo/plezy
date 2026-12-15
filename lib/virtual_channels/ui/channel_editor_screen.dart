@@ -1116,7 +1116,8 @@ class _ChannelEditorScreenState extends State<ChannelEditorScreen> {
   /// Pick one of the shows to change its seasons and episodes (or remove
   /// it), again until Back.
   Future<void> _manageShows() async {
-    while (mounted && _shows.isNotEmpty) {
+    while (true) {
+      if (!mounted || _shows.isEmpty) return;
       final chosen = await showChoiceDialog<int>(
         context,
         title: t.virtualChannels.showsCount(n: _shows.length),
