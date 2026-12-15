@@ -1,0 +1,110 @@
+name: Build tvOS IPA
+
+# Builds an unsigned Apple TV .ipa on a GitHub-hosted Mac.
+# Run it from the Actions tab (Build tvOS IPA -> Run workflow), then download
+# the "tvos-ipa" artifact from the finished run. Sign/sideload it with a tool
+# such as Sideloadly, which re-signs with your own Apple ID.
+
+on:
+  workflow_dispatch:
+    inputs:
+      runner:
+        description: "Mac to build on (macos-15 machines are easier to get)"
+        type: choice
+        default: macos-15
+        options:
+          - macos-15
+          - macos-26
+
+permissions:
+  contents: read
+
+env:
+  FLUTTER_VERSION: "3.47.1" # keep in sync with tvos/engine.version
+
+jobs:
+  build-tvos:
+    name: Build tvOS (unsigned IPA)
+    runs-on: ${{ inputs.runner || 'macos-15' }}
+    timeout-minutes: 60
+    steps:
+      # The tvOS 26 SDK comes with Xcode 26. macos-15 machines have it
+      # installed but default to Xcode 16, so pick the newest Xcode 26.
+      - name: Use Xcode 26
+        run: |
+          set -euo pipefail
+          XCODE="$(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V | tail -n 1 || true)"
+          if [[ -z "$XCODE" ]]; then
+            echo "No Xcode 26 on this runner. Installed:" >&2
+            ls -d /Applications/Xcode*.app >&2 || true
+            exit 1
+          fi
+          sudo xcode-select -s "$XCODE/Contents/Developer"
+          xcodebuild -version
+
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
+        with:
+          channel: "stable"
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          cache: true
+
+      - name: Cache tvOS Flutter engine
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: ~/.cache/flutter-tvos-engine
+          key: ${{ runner.os }}-flutter-tvos-engine-${{ hashFiles('tvos/engine.version', 'tvos/engine.sha256') }}
+
+      - name: Install Dart dependencies
+        run: flutter pub get --enforce-lockfile --no-example
+
+      - name: Fetch tvOS Flutter engine
+        run: tvos/scripts/fetch_engine.sh
+
+      - name: Install tvOS CocoaPods dependencies
+        run: tvos/scripts/pod_install.sh
+
+      - name: Build tvOS app (Release, no codesign)
+        run: |
+          set -o pipefail
+          xcodebuild build \
+            -workspace tvos/Runner.xcworkspace \
+            -scheme Runner \
+            -configuration Release \
+            -sdk appletvos \
+            -destination 'generic/platform=tvOS' \
+            -derivedDataPath build/tvos-derived \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            COMPILER_INDEX_STORE_ENABLE=NO
+
+      - name: Create IPA
+        run: |
+          set -euo pipefail
+          APP_PATH="$(find build/tvos-derived/Build/Products/Release-appletvos -maxdepth 1 -name '*.app' -type d | head -n 1)"
+          if [[ -z "$APP_PATH" ]]; then
+            echo "No .app found in build output" >&2
+            exit 1
+          fi
+          echo "Packaging $APP_PATH"
+          # Sanity check: the Flutter frameworks must be embedded.
+          test -d "$APP_PATH/Frameworks/App.framework"
+          test -d "$APP_PATH/Frameworks/Flutter.framework"
+          rm -rf Payload
+          mkdir Payload
+          cp -R "$APP_PATH" Payload/
+          zip -qry plezy-tvos.ipa Payload
+          ls -lh plezy-tvos.ipa
+
+      - name: Upload IPA
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        with:
+          name: tvos-ipa
+          path: plezy-tvos.ipa
+          if-no-files-found: error
