@@ -1,0 +1,70 @@
+# Codemagic build of the unsigned Apple TV .ipa: the same steps as
+# .github/workflows/build-tvos.yml, on Codemagic's Mac mini M2 machines
+# (500 free minutes a month on a personal account).
+#
+# Start it from codemagic.io: open the plezy app, Start new build, pick the
+# "Build tvOS IPA" workflow. When it finishes, download plezy-tvos.ipa from
+# the build's Artifacts and sideload it as before.
+
+workflows:
+  build-tvos:
+    name: Build tvOS IPA
+    instance_type: mac_mini_m2
+    max_build_duration: 60
+    environment:
+      flutter: 3.47.1 # keep in sync with tvos/engine.version
+      xcode: latest # the tvOS 26 SDK needs Xcode 26
+      cocoapods: default
+    cache:
+      cache_paths:
+        - ~/.cache/flutter-tvos-engine
+    # No triggering events: builds start only when you start one.
+    scripts:
+      - name: Show tool versions
+        script: |
+          xcodebuild -version
+          flutter --version
+
+      - name: Install Dart dependencies
+        script: flutter pub get --enforce-lockfile --no-example
+
+      - name: Fetch tvOS Flutter engine
+        script: tvos/scripts/fetch_engine.sh
+
+      - name: Install tvOS CocoaPods dependencies
+        script: tvos/scripts/pod_install.sh
+
+      - name: Build tvOS app (Release, no codesign)
+        script: |
+          set -o pipefail
+          xcodebuild build \
+            -workspace tvos/Runner.xcworkspace \
+            -scheme Runner \
+            -configuration Release \
+            -sdk appletvos \
+            -destination 'generic/platform=tvOS' \
+            -derivedDataPath build/tvos-derived \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            COMPILER_INDEX_STORE_ENABLE=NO
+
+      - name: Create IPA
+        script: |
+          set -euo pipefail
+          APP_PATH="$(find build/tvos-derived/Build/Products/Release-appletvos -maxdepth 1 -name '*.app' -type d | head -n 1)"
+          if [[ -z "$APP_PATH" ]]; then
+            echo "No .app found in build output" >&2
+            exit 1
+          fi
+          echo "Packaging $APP_PATH"
+          # Sanity check: the Flutter frameworks must be embedded.
+          test -d "$APP_PATH/Frameworks/App.framework"
+          test -d "$APP_PATH/Frameworks/Flutter.framework"
+          rm -rf Payload
+          mkdir Payload
+          cp -R "$APP_PATH" Payload/
+          zip -qry plezy-tvos.ipa Payload
+          ls -lh plezy-tvos.ipa
+    artifacts:
+      - plezy-tvos.ipa
