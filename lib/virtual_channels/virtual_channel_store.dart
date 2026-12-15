@@ -377,7 +377,8 @@ class VirtualChannelStore {
 /// The number for a new channel: one past the highest number in use, or
 /// [first] when there are no channels yet.
 int nextFreeChannelNumber(List<VirtualChannel> channels, {int first = 101}) {
-  var highest = first - 1;
+  if (channels.isEmpty) return first;
+  var highest = channels.first.number;
   for (final c in channels) {
     if (c.number > highest) highest = c.number;
   }

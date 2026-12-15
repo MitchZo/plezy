@@ -58,6 +58,7 @@ import 'services/account_preferences_repository.dart';
 import 'providers/multi_server_provider.dart';
 import 'providers/theme_provider.dart';
 import 'providers/download_provider.dart';
+import 'virtual_channels/ui/reminder_ui.dart' show showReminderDue;
 import 'virtual_channels/virtual_channels_provider.dart';
 import 'providers/offline_mode_provider.dart';
 import 'providers/offline_watch_provider.dart';
@@ -1717,7 +1718,16 @@ class _MainAppState extends State<MainApp> with WidgetsBindingObserver {
         ),
         // Virtual channels belong to the active profile.
         ChangeNotifierProxyProvider<ActiveProfileProvider, VirtualChannelsProvider>(
-          create: (context) => VirtualChannelsProvider(clients: () => _serverManager.visibleOnlineClients),
+          create: (context) {
+            final provider = VirtualChannelsProvider(clients: () => _serverManager.visibleOnlineClients);
+            // Reminders switch this TV to a program as it starts, from any screen.
+            provider.reminders.onDue = (reminder) {
+              final navigator = rootNavigatorKey.currentState;
+              if (navigator != null) unawaited(showReminderDue(navigator, reminder));
+            };
+            unawaited(provider.reminders.load());
+            return provider;
+          },
           update: (context, activeProfile, previous) {
             final provider = previous!;
             unawaited(provider.setActiveProfileId(activeProfile.activeId));

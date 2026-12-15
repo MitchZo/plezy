@@ -1212,8 +1212,8 @@ class Translations$virtualChannels$en {
 	/// en: 'until ${time}'
 	String untilTime({required Object time}) => 'until ${time}';
 
-	/// en: 'Up / Down to browse · Select to watch · Left / Right for later programs · Back to close'
-	String get miniGuideHint => 'Up / Down to browse · Select to watch · Left / Right for later programs · Back to close';
+	/// en: 'Up / Down to browse · Select to watch · Hold Select for details · Left / Right for later programs'
+	String get miniGuideHint => 'Up / Down to browse · Select to watch · Hold Select for details · Left / Right for later programs';
 
 	/// en: 'Leave out all shows'
 	String get leaveOutAllShows => 'Leave out all shows';
@@ -1460,6 +1460,93 @@ class Translations$virtualChannels$en {
 
 	/// en: '▲▼◀▶ Browse    OK Watch    BACK Close'
 	String get guideKeys => '▲▼◀▶ Browse    OK Watch    BACK Close';
+
+	/// en: 'Everything on this channel'
+	String get lineupTitle => 'Everything on this channel';
+
+	/// en: 'See every show, episode and movie, and take any off'
+	String get lineupRowHint => 'See every show, episode and movie, and take any off';
+
+	/// en: 'Movies'
+	String get lineupMovies => 'Movies';
+
+	/// en: 'Other'
+	String get lineupOther => 'Other';
+
+	/// en: '(one) {${n} episode} (other) {${n} episodes}'
+	String lineupEpisodes({required num n}) => (_root.$meta.cardinalResolver ?? PluralResolvers.cardinal('en'))(n,
+		one: '${n} episode',
+		other: '${n} episodes',
+	);
+
+	/// en: '(one) {${n} movie} (other) {${n} movies}'
+	String lineupMoviesCount({required num n}) => (_root.$meta.cardinalResolver ?? PluralResolvers.cardinal('en'))(n,
+		one: '${n} movie',
+		other: '${n} movies',
+	);
+
+	/// en: '(one) {${n} taken off} (other) {${n} taken off}'
+	String lineupTakenOff({required num n}) => (_root.$meta.cardinalResolver ?? PluralResolvers.cardinal('en'))(n,
+		one: '${n} taken off',
+		other: '${n} taken off',
+	);
+
+	/// en: 'Select takes a movie or episode off the channel, or puts it back'
+	String get lineupHint => 'Select takes a movie or episode off the channel, or puts it back';
+
+	/// en: 'Nothing plays on this channel yet'
+	String get lineupEmpty => 'Nothing plays on this channel yet';
+
+	/// en: 'Whole show taken off'
+	String get lineupShowOff => 'Whole show taken off';
+
+	/// en: 'Take the whole show off'
+	String get lineupTakeShowOff => 'Take the whole show off';
+
+	/// en: 'Put the whole show back'
+	String get lineupPutShowBack => 'Put the whole show back';
+
+	/// en: 'Applies to every episode, including ones added later'
+	String get lineupShowHint => 'Applies to every episode, including ones added later';
+
+	/// en: 'Up / Down to scroll · Select or Back to close'
+	String get detailsHint => 'Up / Down to scroll · Select or Back to close';
+
+	/// en: 'Season ${season} · Episode ${episode}'
+	String detailsSeasonEpisode({required Object season, required Object episode}) => 'Season ${season} · Episode ${episode}';
+
+	/// en: '${n} min'
+	String detailsMinutes({required Object n}) => '${n} min';
+
+	/// en: '${title} · ${time} on ${channel}'
+	String reminderAbout({required Object title, required Object time, required Object channel}) => '${title} · ${time} on ${channel}';
+
+	/// en: 'Remind me and switch to it at ${time}'
+	String reminderSet({required Object time}) => 'Remind me and switch to it at ${time}';
+
+	/// en: 'Cancel the reminder'
+	String get reminderCancel => 'Cancel the reminder';
+
+	/// en: 'Reminder set: this TV switches to ${channel} at ${time}'
+	String reminderSetDone({required Object channel, required Object time}) => 'Reminder set: this TV switches to ${channel} at ${time}';
+
+	/// en: 'Reminder cancelled'
+	String get reminderCancelled => 'Reminder cancelled';
+
+	/// en: 'Coming up on ${channel}'
+	String reminderDueHeading({required Object channel}) => 'Coming up on ${channel}';
+
+	/// en: '(one) {Switching in ${n} second} (other) {Switching in ${n} seconds}'
+	String reminderSwitchingIn({required num n}) => (_root.$meta.cardinalResolver ?? PluralResolvers.cardinal('en'))(n,
+		one: 'Switching in ${n} second',
+		other: 'Switching in ${n} seconds',
+	);
+
+	/// en: 'Watch now'
+	String get reminderWatchNow => 'Watch now';
+
+	/// en: 'Stay here'
+	String get reminderStay => 'Stay here';
 }
 
 // Path: app

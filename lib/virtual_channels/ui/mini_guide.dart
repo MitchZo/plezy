@@ -9,12 +9,16 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:material_symbols_icons/symbols.dart';
 
 import '../../focus/dpad_navigator.dart';
+import '../../focus/dpad_select_long_press_controller.dart';
 import '../../focus/key_event_utils.dart';
 import '../../i18n/strings.g.dart';
 import '../../media/media_item.dart';
+import '../../media/media_server_client.dart';
 import '../../utils/formatters.dart';
+import '../../widgets/optimized_media_image.dart';
 import '../program_title.dart';
 import '../seasons.dart';
 import '../virtual_channel.dart';
@@ -69,6 +73,13 @@ class _MiniGuideState extends State<MiniGuide> {
   Timer? _idle;
   Timer? _tick;
 
+  /// Holding Select opens the highlighted program's details.
+  final _selectPress = DpadSelectLongPressController();
+
+  /// The program whose details are open, over the guide.
+  ({VirtualChannel channel, GuideProgram program})? _details;
+  final _detailsScroll = ScrollController();
+
   static const _idleFor = Duration(seconds: 8);
 
   @override
@@ -92,6 +103,8 @@ class _MiniGuideState extends State<MiniGuide> {
   void dispose() {
     _idle?.cancel();
     _tick?.cancel();
+    _selectPress.dispose();
+    _detailsScroll.dispose();
     _inner.dispose();
     _scope.dispose();
     super.dispose();
@@ -168,11 +181,23 @@ class _MiniGuideState extends State<MiniGuide> {
   }
 
   KeyEventResult _onKey(FocusNode node, KeyEvent event) {
+    if (_details != null) return _onDetailsKey(event);
     if (handleBackKeyAction(event, _close) == KeyEventResult.handled) return KeyEventResult.handled;
-    if (event is! KeyDownEvent && event is! KeyRepeatEvent) return KeyEventResult.handled;
-    final key = event.logicalKey;
     final n = _channels.length;
     if (n == 0) return KeyEventResult.ignored;
+    // Select: a press tunes, holding it opens the program's details.
+    if (event.logicalKey.isSelectKey) {
+      _resetIdle();
+      final result = _selectPress.handleKeyEvent(
+        event,
+        isOwnerActive: () => mounted && _details == null,
+        onShortPress: _selectFocused,
+        onLongPress: _openDetails,
+      );
+      return result == KeyEventResult.ignored ? KeyEventResult.handled : result;
+    }
+    if (event is! KeyDownEvent && event is! KeyRepeatEvent) return KeyEventResult.handled;
+    final key = event.logicalKey;
     _resetIdle();
     if (key.isUpKey || key.isDownKey) {
       setState(() {
@@ -187,23 +212,60 @@ class _MiniGuideState extends State<MiniGuide> {
       setState(() => _later = (_later + (key.isRightKey ? 1 : -1)).clamp(0, count == 0 ? 0 : count - 1));
       return KeyEventResult.handled;
     }
+    return KeyEventResult.handled;
+  }
+
+  /// The program the highlighted row shows.
+  GuideProgram? get _shown {
+    final programs = _programsOf(_channels[_focus]);
+    return _later < programs.length ? programs[_later] : null;
+  }
+
+  void _selectFocused() {
+    if (!mounted || _channels.isEmpty) return;
+    final channel = _channels[_focus];
+    final shown = _shown;
+    if (shown != null && shown.start.isAfter(widget.now())) {
+      widget.onLater(channel, shown);
+      return;
+    }
+    _idle?.cancel();
+    _release();
+    if (channel.id == widget.currentChannelId) {
+      widget.onClose();
+    } else {
+      widget.onTune(channel);
+    }
+  }
+
+  void _openDetails() {
+    if (!mounted || _channels.isEmpty) return;
+    final shown = _shown;
+    if (shown == null) return;
+    // Reading takes a while: the guide stays up until the details close.
+    _idle?.cancel();
+    setState(() => _details = (channel: _channels[_focus], program: shown));
+  }
+
+  /// With the details open: Up and Down scroll them; Back or Select closes
+  /// them, back to the guide.
+  KeyEventResult _onDetailsKey(KeyEvent event) {
+    void close() {
+      _selectPress.reset();
+      setState(() => _details = null);
+      _resetIdle();
+    }
+
+    if (handleBackKeyAction(event, close) == KeyEventResult.handled) return KeyEventResult.handled;
+    final key = event.logicalKey;
+    // The release of the long press that opened them is not a close.
+    if (event is KeyUpEvent) return KeyEventResult.handled;
     if (key.isSelectKey && event is KeyDownEvent) {
-      final channel = _channels[_focus];
-      final programs = _programsOf(channel);
-      final shown = _later < programs.length ? programs[_later] : null;
-      final now = widget.now();
-      if (shown != null && shown.start.isAfter(now)) {
-        widget.onLater(channel, shown);
-        return KeyEventResult.handled;
-      }
-      _idle?.cancel();
-      _release();
-      if (channel.id == widget.currentChannelId) {
-        widget.onClose();
-      } else {
-        widget.onTune(channel);
-      }
-      return KeyEventResult.handled;
+      close();
+    } else if ((key.isUpKey || key.isDownKey) && _detailsScroll.hasClients) {
+      final position = _detailsScroll.position;
+      final target = (position.pixels + (key.isDownKey ? 80 : -80)).clamp(0.0, position.maxScrollExtent).toDouble();
+      unawaited(_detailsScroll.animateTo(target, duration: const Duration(milliseconds: 150), curve: Curves.easeOut));
     }
     return KeyEventResult.handled;
   }
@@ -231,7 +293,7 @@ class _MiniGuideState extends State<MiniGuide> {
           liveRegion: true,
           label: focused == null ? null : _rowSemantics(focused, now, is24Hour),
           child: Container(
-            padding: const EdgeInsets.fromLTRB(16, 14, 16, 10),
+            padding: const EdgeInsets.fromLTRB(12, 10, 12, 8),
             decoration: BoxDecoration(
               gradient: const LinearGradient(
                 begin: Alignment.topCenter,
@@ -248,34 +310,47 @@ class _MiniGuideState extends State<MiniGuide> {
                 crossAxisAlignment: .stretch,
                 children: [
                   Padding(
-                    padding: const EdgeInsets.only(bottom: 8),
+                    padding: const EdgeInsets.only(bottom: 6),
                     child: Row(
                       children: [
-                        const ZtvBadge(size: 22),
-                        const SizedBox(width: 12),
-                        Text(vc.guide.toUpperCase(), style: Ztv.text(20, weight: FontWeight.w700, letterSpacing: 1)),
+                        const ZtvBadge(size: 17),
+                        const SizedBox(width: 10),
+                        Text(vc.guide.toUpperCase(), style: Ztv.text(15, weight: FontWeight.w700, letterSpacing: 1)),
                         const Spacer(),
                         Text(
                           '${ztvDay(now)}  ${ztvClock(now, is24Hour: is24Hour)}',
-                          style: Ztv.text(19, weight: FontWeight.w600, color: Ztv.sky),
+                          style: Ztv.text(15, weight: FontWeight.w600, color: Ztv.sky),
                         ),
                       ],
                     ),
                   ),
-                  for (final index in rows)
-                    _GuideRow(
-                      channel: _channels[index],
-                      programs: _programsOf(_channels[index]),
-                      loading: !_runs.containsKey(_channels[index].id),
-                      watching: _channels[index].id == widget.currentChannelId,
-                      focused: index == _focus,
-                      later: index == _focus ? _later : 0,
+                  if (_details case final details?)
+                    _ProgramDetails(
+                      channel: details.channel,
+                      program: details.program,
                       now: now,
                       is24Hour: is24Hour,
-                    ),
+                      scroll: _detailsScroll,
+                      client: widget.provider.clientFor(details.program.item.serverId),
+                    )
+                  else
+                    for (final index in rows)
+                      _GuideRow(
+                        channel: _channels[index],
+                        programs: _programsOf(_channels[index]),
+                        loading: !_runs.containsKey(_channels[index].id),
+                        watching: _channels[index].id == widget.currentChannelId,
+                        focused: index == _focus,
+                        later: index == _focus ? _later : 0,
+                        now: now,
+                        is24Hour: is24Hour,
+                      ),
                   Padding(
-                    padding: const EdgeInsets.only(top: 8),
-                    child: Text(vc.miniGuideHint, style: Ztv.text(16, weight: FontWeight.w500, color: Ztv.mist)),
+                    padding: const EdgeInsets.only(top: 6),
+                    child: Text(
+                      _details == null ? vc.miniGuideHint : vc.detailsHint,
+                      style: Ztv.text(13, weight: FontWeight.w500, color: Ztv.mist),
+                    ),
                   ),
                 ],
               ),
@@ -342,15 +417,15 @@ class _GuideRow extends StatelessWidget {
           crossAxisAlignment: .stretch,
           children: [
             SizedBox(
-              width: 230,
+              width: 190,
               child: ZtvBox(
                 tone: ZtvTone.channel,
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
                 child: Row(
                   children: [
                     SizedBox(
-                      width: 56,
-                      child: Text('${channel.number}', style: Ztv.text(26, weight: FontWeight.w800)),
+                      width: 44,
+                      child: Text('${channel.number}', style: Ztv.text(20, weight: FontWeight.w800)),
                     ),
                     Expanded(
                       child: Column(
@@ -361,12 +436,12 @@ class _GuideRow extends StatelessWidget {
                             channel.name.toUpperCase(),
                             maxLines: 1,
                             overflow: .ellipsis,
-                            style: Ztv.text(17, weight: FontWeight.w700),
+                            style: Ztv.text(14, weight: FontWeight.w700),
                           ),
                           if (watching)
                             Text(
                               vc.watching.toUpperCase(),
-                              style: Ztv.text(13, weight: FontWeight.w700, color: Ztv.yellow, letterSpacing: 1),
+                              style: Ztv.text(11, weight: FontWeight.w700, color: Ztv.yellow, letterSpacing: 1),
                             ),
                         ],
                       ),
@@ -380,7 +455,7 @@ class _GuideRow extends StatelessWidget {
               child: ZtvBox(
                 tone: shown == null ? ZtvTone.cell : toneFor(shown.item),
                 highlighted: focused,
-                padding: EdgeInsets.symmetric(horizontal: 14, vertical: focused ? 10 : 8),
+                padding: EdgeInsets.symmetric(horizontal: 12, vertical: focused ? 7 : 5),
                 child: Column(
                   mainAxisAlignment: .center,
                   crossAxisAlignment: .stretch,
@@ -392,22 +467,22 @@ class _GuideRow extends StatelessWidget {
                             loading ? '…' : (shown == null ? vc.offAir : programTitle(shown.item)),
                             maxLines: 1,
                             overflow: .ellipsis,
-                            style: Ztv.text(19, weight: FontWeight.w600),
+                            style: Ztv.text(16, weight: FontWeight.w600),
                           ),
                         ),
                         if (shown != null) ...[
-                          const SizedBox(width: 12),
+                          const SizedBox(width: 10),
                           Text(
                             onNow ? vc.untilTime(time: clock(shown.end)) : '${clock(shown.start)}-${clock(shown.end)}',
-                            style: Ztv.text(17, weight: FontWeight.w500, color: muted),
+                            style: Ztv.text(14, weight: FontWeight.w500, color: muted),
                           ),
                         ],
                       ],
                     ),
                     if (progress != null) ...[
-                      const SizedBox(height: 6),
+                      const SizedBox(height: 4),
                       Container(
-                        height: 10,
+                        height: 8,
                         decoration: BoxDecoration(
                           color: focused ? const Color(0xFFFFF6C2) : Ztv.navy,
                           border: Border.all(color: focused ? Ztv.navy : Ztv.channelLine, width: 2),
@@ -421,12 +496,12 @@ class _GuideRow extends StatelessWidget {
                       ),
                     ],
                     if (about != null) ...[
-                      const SizedBox(height: 6),
+                      const SizedBox(height: 4),
                       Text(
                         about,
                         maxLines: 2,
                         overflow: .ellipsis,
-                        style: Ztv.text(16, weight: FontWeight.w500, color: Ztv.ink, height: 1.3),
+                        style: Ztv.text(14, weight: FontWeight.w500, color: Ztv.ink, height: 1.25),
                       ),
                     ],
                   ],
@@ -435,18 +510,122 @@ class _GuideRow extends StatelessWidget {
             ),
             const SizedBox(width: 3),
             SizedBox(
-              width: 300,
+              width: 250,
               child: ZtvBox(
-                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
                 child: Align(
                   alignment: Alignment.centerLeft,
                   child: Text(
                     after == null ? '' : '${clock(after.start)}  ${programTitle(after.item)}',
                     maxLines: 1,
                     overflow: .ellipsis,
-                    style: Ztv.text(17, weight: FontWeight.w500, color: Ztv.mist),
+                    style: Ztv.text(14, weight: FontWeight.w500, color: Ztv.mist),
                   ),
                 ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// A program's full details, opened by holding Select on its row: show,
+/// episode, season and number, run time, year, rating, genres, when and
+/// where it airs, and the whole description (Up and Down scroll it).
+class _ProgramDetails extends StatelessWidget {
+  const _ProgramDetails({
+    required this.channel,
+    required this.program,
+    required this.now,
+    required this.is24Hour,
+    required this.scroll,
+    this.client,
+  });
+
+  final VirtualChannel channel;
+  final GuideProgram program;
+  final DateTime now;
+  final bool is24Hour;
+  final ScrollController scroll;
+  final MediaServerClient? client;
+
+  @override
+  Widget build(BuildContext context) {
+    final vc = t.virtualChannels;
+    final item = program.item;
+    final show = item.grandparentTitle?.trim();
+    final isEpisode = show != null && show.isNotEmpty;
+    final title = show != null && show.isNotEmpty ? show : item.displayTitle;
+    final episodeName = isEpisode ? item.title?.trim() : null;
+    final season = item.parentIndex;
+    final episode = item.index;
+    final minutes = ((item.durationMs ?? program.end.difference(program.start).inMilliseconds) / 60000).round();
+    final facts = [
+      if (isEpisode && season != null && episode != null)
+        vc.detailsSeasonEpisode(season: season, episode: episode)
+      else if (isEpisode && season != null)
+        vc.season(n: season),
+      if (item.year != null) '${item.year}',
+      if (minutes > 0) vc.detailsMinutes(n: minutes),
+      if (item.contentRating?.trim() case final rating? when rating.isNotEmpty) rating,
+      if (item.genres case final genres? when genres.isNotEmpty) genres.take(3).join(', '),
+    ].join(' · ');
+    final airs = [
+      '${ztvClock(program.start, is24Hour: is24Hour)}-${ztvClock(program.end, is24Hour: is24Hour)}',
+      '${channel.number} ${channel.name.toUpperCase()}',
+    ].join(' · ');
+    final summary = item.summary?.trim();
+    return ZtvBox(
+      padding: const EdgeInsets.all(14),
+      child: SizedBox(
+        height: 220,
+        child: Row(
+          crossAxisAlignment: .start,
+          children: [
+            DecoratedBox(
+              decoration: BoxDecoration(border: Border.all(color: Ztv.badgeLine, width: 3)),
+              child: OptimizedMediaImage.poster(
+                client: client,
+                imagePath: item.posterThumb(),
+                width: 128,
+                height: 192,
+                fallbackIcon: Symbols.live_tv_rounded,
+              ),
+            ),
+            const SizedBox(width: 18),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: .start,
+                children: [
+                  Text(
+                    title,
+                    maxLines: 1,
+                    overflow: .ellipsis,
+                    style: Ztv.text(24, weight: FontWeight.w800, color: Ztv.yellow, shadows: Ztv.dropShadow),
+                  ),
+                  if (episodeName != null && episodeName.isNotEmpty && episodeName != show)
+                    Text(
+                      '"$episodeName"',
+                      maxLines: 1,
+                      overflow: .ellipsis,
+                      style: Ztv.text(18, weight: FontWeight.w600, color: Ztv.white),
+                    ),
+                  if (facts.isNotEmpty)
+                    Text(facts, maxLines: 1, overflow: .ellipsis, style: Ztv.text(15, color: Ztv.sky)),
+                  Text(airs, maxLines: 1, overflow: .ellipsis, style: Ztv.text(15, color: Ztv.sky)),
+                  const SizedBox(height: 8),
+                  Expanded(
+                    child: SingleChildScrollView(
+                      controller: scroll,
+                      child: Text(
+                        summary == null || summary.isEmpty ? vc.noDescription : summary,
+                        style: Ztv.text(15, weight: FontWeight.w400, color: Ztv.mist, height: 1.35),
+                      ),
+                    ),
+                  ),
+                ],
               ),
             ),
           ],

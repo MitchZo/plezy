@@ -29,6 +29,7 @@ import 'block_editor_screen.dart';
 import 'collection_choice.dart';
 import 'editor_widgets.dart';
 import 'library_browser_screen.dart';
+import 'lineup_screen.dart';
 import 'match_review_screen.dart';
 import 'season_screen.dart';
 import 'show_details_screen.dart';
@@ -129,6 +130,10 @@ class _ChannelEditorScreenState extends State<ChannelEditorScreen> {
   final Set<String> _serverIds = {};
 
   PoolOrder _order = PoolOrder.shuffle;
+
+  /// Movies, episodes and whole shows taken off the channel by hand.
+  List<String> _leftOut = const [];
+  List<String> _leftOutShows = const [];
   final List<ChannelBlock> _blocks = [];
 
   /// A seasonal channel's seasons and holidays.
@@ -173,6 +178,8 @@ class _ChannelEditorScreenState extends State<ChannelEditorScreen> {
       _name = channel.name;
       _nameEdited = true;
       _order = channel.lineup.order;
+      _leftOut = channel.lineup.leftOut;
+      _leftOutShows = channel.lineup.leftOutShows;
       _blocks.addAll(channel.blocks);
       var hasMovieRule = false;
       for (final source in channel.lineup.sources) {
@@ -281,7 +288,12 @@ class _ChannelEditorScreenState extends State<ChannelEditorScreen> {
       ..._otherSources,
     ];
     final orders = ordersFor(kind);
-    return ContentPool(sources: sources, order: orders.contains(_order) ? _order : orders.first);
+    return ContentPool(
+      sources: sources,
+      order: orders.contains(_order) ? _order : orders.first,
+      leftOut: _leftOut,
+      leftOutShows: _leftOutShows,
+    );
   }
 
   String get _suggestedName {
@@ -479,6 +491,15 @@ class _ChannelEditorScreenState extends State<ChannelEditorScreen> {
       builder: (_) => _SectionPage(title: title, revision: _revision, rows: rows),
     ),
   );
+
+  Future<void> _openLineup() async {
+    final choices = await showLineup(context, _pool());
+    if (choices == null || !mounted) return;
+    _update(() {
+      _leftOut = choices.leftOut;
+      _leftOutShows = choices.leftOutShows;
+    });
+  }
 
   List<Widget> _howItPlays(ChannelKind kind) {
     final vc = t.virtualChannels;
@@ -1161,6 +1182,17 @@ class _ChannelEditorScreenState extends State<ChannelEditorScreen> {
           autofocus: !_isNew,
           onSelect: () => _openSection(vc.sectionWhatPlays, () => _whatPlays(kind, add)),
         ),
+        // Every show, episode and movie the channel plays, to take any off.
+        if (kind != ChannelKind.seasonal)
+          SettingRow(
+            title: vc.lineupTitle,
+            value: _leftOut.isEmpty && _leftOutShows.isEmpty
+                ? null
+                : vc.lineupTakenOff(n: _leftOut.length + _leftOutShows.length),
+            subtitle: vc.lineupRowHint,
+            icon: Symbols.format_list_bulleted_rounded,
+            onSelect: () => unawaited(_openLineup()),
+          ),
         SettingRow(
           title: vc.sectionHowItPlays,
           value: _orderLabel(_pool().order),

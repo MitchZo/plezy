@@ -384,20 +384,51 @@ enum PoolOrder {
 
 /// What a lineup or a time slot draws from.
 class ContentPool {
-  const ContentPool({this.sources = const [], this.order = PoolOrder.shuffle});
+  const ContentPool({
+    this.sources = const [],
+    this.order = PoolOrder.shuffle,
+    this.leftOut = const [],
+    this.leftOutShows = const [],
+  });
 
   final List<PoolSource> sources;
   final PoolOrder order;
 
+  /// Movies and episodes taken off the channel by hand, whatever source
+  /// brings them in, by their leave-out key (see `leaveOutKey`).
+  final List<String> leftOut;
+
+  /// Whole shows taken off the channel, by show key (see `showKeyOf`).
+  final List<String> leftOutShows;
+
   bool get isEmpty => sources.isEmpty;
+
+  ContentPool copyWith({
+    List<PoolSource>? sources,
+    PoolOrder? order,
+    List<String>? leftOut,
+    List<String>? leftOutShows,
+  }) => ContentPool(
+    sources: sources ?? this.sources,
+    order: order ?? this.order,
+    leftOut: leftOut ?? this.leftOut,
+    leftOutShows: leftOutShows ?? this.leftOutShows,
+  );
 
   Map<String, Object?> toJson() => {
     'sources': [for (final s in sources) s.toJson()],
     'order': order.id,
+    if (leftOut.isNotEmpty) 'leftOut': leftOut,
+    if (leftOutShows.isNotEmpty) 'leftOutShows': leftOutShows,
   };
 
   factory ContentPool.fromJson(Map<String, Object?> json) {
     final raw = json['sources'];
+    List<String> strings(Object? value) => [
+      if (value is List)
+        for (final v in value)
+          if (v is String) v,
+    ];
     return ContentPool(
       sources: [
         if (raw is List)
@@ -405,6 +436,8 @@ class ContentPool {
             ?PoolSource.fromJson(_map(s)),
       ],
       order: PoolOrder.fromId(json['order'] as String?),
+      leftOut: strings(json['leftOut']),
+      leftOutShows: strings(json['leftOutShows']),
     );
   }
 }

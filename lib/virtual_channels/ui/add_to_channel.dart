@@ -55,7 +55,7 @@ VirtualChannel? withTitle(VirtualChannel channel, MediaItem item) {
   final kind = channel.effectiveKind == ChannelKind.oneShow ? ChannelKind.shows : channel.effectiveKind;
   return channel.copyWith(
     kind: kind,
-    lineup: ContentPool(sources: [...channel.lineup.sources, source], order: channel.lineup.order),
+    lineup: channel.lineup.copyWith(sources: [...channel.lineup.sources, source]),
   );
 }
 

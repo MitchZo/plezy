@@ -18,6 +18,7 @@ import 'hub/hub_client.dart';
 import 'hub/rooms.dart';
 import 'lineup_resolver.dart';
 import 'program_title.dart';
+import 'reminders.dart';
 import 'seasons.dart';
 import 'server_preference.dart';
 import 'virtual_channel.dart';
@@ -44,6 +45,21 @@ class VirtualChannelsProvider extends ChangeNotifier {
 
   /// What every TV in the house has on, through the channel hub.
   late final HouseholdRooms rooms = HouseholdRooms(_hub);
+
+  /// Reminders to switch this TV to a program when it starts. Made on first
+  /// use (the app sets [ChannelReminders.onDue]).
+  late final ChannelReminders reminders = () {
+    _remindersMade = true;
+    return ChannelReminders(now: _now)..addListener(notifyListeners);
+  }();
+  bool _remindersMade = false;
+
+  /// The channel playing on this TV now, if any.
+  String? get watchingChannelId => _watchingChannelId;
+  String? _watchingChannelId;
+
+  /// The channel with [id], if it is still there.
+  VirtualChannel? channelById(String id) => _channels.where((c) => c.id == id).firstOrNull;
 
   final Map<String, MediaServerClient> Function() _clients;
   late final VirtualChannelStore _store;
@@ -151,6 +167,11 @@ class VirtualChannelsProvider extends ChangeNotifier {
     rooms
       ..removeListener(notifyListeners)
       ..dispose();
+    if (_remindersMade) {
+      reminders
+        ..removeListener(notifyListeners)
+        ..dispose();
+    }
     if (_ownsHub) _hub.dispose();
     super.dispose();
   }
@@ -313,6 +334,10 @@ class VirtualChannelsProvider extends ChangeNotifier {
 
   /// The playable items [pool] would air, for the editor's preview.
   Future<List<MediaItem>> preview(ContentPool pool) => _resolver.resolvePool(pool);
+
+  /// Everything [pool] can play, the movies and episodes taken off by hand
+  /// included, for the screen that lists a channel's lineup.
+  Future<List<MediaItem>> lineupOf(ContentPool pool) => _resolver.resolvePool(pool, keepTakenOff: true);
 
   /// Forget cached lineups, e.g. after a library changed.
   void clearCache() {
@@ -545,6 +570,7 @@ class _ChannelController implements ChannelPlaybackController {
 
   @override
   void watching(MediaItem item, {VoidCallback? stop}) {
+    _provider._watchingChannelId = _channel.id;
     final length = Duration(milliseconds: item.durationMs ?? 0);
     unawaited(
       _provider.rooms.watching(
@@ -560,7 +586,10 @@ class _ChannelController implements ChannelPlaybackController {
   }
 
   @override
-  void stopped() => unawaited(_provider.rooms.stopped());
+  void stopped() {
+    if (_provider._watchingChannelId == _channel.id) _provider._watchingChannelId = null;
+    unawaited(_provider.rooms.stopped());
+  }
 
   @override
   bool get keepDisplayMode => _provider.keepDisplayMode;

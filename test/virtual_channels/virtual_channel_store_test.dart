@@ -68,7 +68,7 @@ void main() {
   test('nextFreeChannelNumber counts up from the highest channel', () {
     expect(nextFreeChannelNumber(const []), 101);
     expect(nextFreeChannelNumber([channel('a', 101), channel('b', 103)]), 104);
-    expect(nextFreeChannelNumber([channel('a', 7)]), 101);
+    expect(nextFreeChannelNumber([channel('a', 7)]), 8);
     expect(nextFreeChannelNumber([channel('a', 250), channel('b', 102)]), 251);
   });
 }

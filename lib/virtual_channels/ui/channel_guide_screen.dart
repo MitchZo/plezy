@@ -17,6 +17,7 @@ import '../channel_schedule.dart';
 import '../program_title.dart';
 import '../virtual_channel.dart';
 import '../virtual_channels_provider.dart';
+import 'reminder_ui.dart';
 import 'ztv_style.dart';
 
 /// How far ahead the guide shows.
@@ -54,9 +55,9 @@ typedef _Highlight = ({VirtualChannel channel, ScheduledProgram program, MediaIt
 
 class _ChannelGuideScreenState extends State<ChannelGuideScreen> {
   static const _minuteWidth = 6.0;
-  static const _rowHeight = 56.0;
-  static const _labelWidth = 220.0;
-  static const _headerHeight = 38.0;
+  static const _rowHeight = 42.0;
+  static const _labelWidth = 180.0;
+  static const _headerHeight = 30.0;
   static const _gap = 3.0;
 
   late DateTime _from = guideStart(DateTime.now());
@@ -123,22 +124,24 @@ class _ChannelGuideScreenState extends State<ChannelGuideScreen> {
       if (!tuned && mounted) showErrorSnackBar(context, t.virtualChannels.nothingOnNow(channel: channel.name));
       return;
     }
+    if (program.start.isAfter(now)) {
+      // Later: offer a reminder that switches to it when it starts.
+      await offerReminder(context, channel, item: item, start: program.start);
+      return;
+    }
     final is24Hour = MediaQuery.alwaysUse24HourFormatOf(context);
     final title = programTitle(item);
     final time = formatClockTime(program.start.toLocal(), is24Hour: is24Hour);
     final where = '${channel.number} ${channel.name}';
-    showAppSnackBar(
-      context,
-      program.end.isAfter(now)
-          ? t.virtualChannels.programStarts(title: title, time: time, channel: where)
-          : t.virtualChannels.programAired(title: title, time: time, channel: where),
-    );
+    showAppSnackBar(context, t.virtualChannels.programAired(title: title, time: time, channel: where));
   }
 
   @override
   Widget build(BuildContext context) {
     final vc = t.virtualChannels;
-    final channels = context.watch<VirtualChannelsProvider>().channels;
+    final provider = context.watch<VirtualChannelsProvider>();
+    final channels = provider.channels;
+    final reminders = provider.reminders;
     final is24Hour = MediaQuery.alwaysUse24HourFormatOf(context);
     final width = guideSpan.inMinutes * _minuteWidth;
     final now = DateTime.now();
@@ -177,7 +180,7 @@ class _ChannelGuideScreenState extends State<ChannelGuideScreen> {
                                           padding: const EdgeInsets.symmetric(horizontal: 12),
                                           child: Align(
                                             alignment: Alignment.centerLeft,
-                                            child: Text(ztvDay(_from), style: Ztv.text(19, weight: FontWeight.w700)),
+                                            child: Text(ztvDay(_from), style: Ztv.text(15, weight: FontWeight.w700)),
                                           ),
                                         ),
                                       ),
@@ -192,10 +195,10 @@ class _ChannelGuideScreenState extends State<ChannelGuideScreen> {
                                               child: Row(
                                                 children: [
                                                   SizedBox(
-                                                    width: 56,
+                                                    width: 42,
                                                     child: Text(
                                                       '${channel.number}',
-                                                      style: Ztv.text(25, weight: FontWeight.w800),
+                                                      style: Ztv.text(19, weight: FontWeight.w800),
                                                     ),
                                                   ),
                                                   Expanded(
@@ -203,7 +206,7 @@ class _ChannelGuideScreenState extends State<ChannelGuideScreen> {
                                                       channel.name.toUpperCase(),
                                                       maxLines: 2,
                                                       overflow: .ellipsis,
-                                                      style: Ztv.text(17, weight: FontWeight.w700, height: 1.05),
+                                                      style: Ztv.text(13, weight: FontWeight.w700, height: 1.05),
                                                     ),
                                                   ),
                                                 ],
@@ -244,7 +247,7 @@ class _ChannelGuideScreenState extends State<ChannelGuideScreen> {
                                                               _from.add(Duration(minutes: m)),
                                                               is24Hour: is24Hour,
                                                             ),
-                                                            style: Ztv.text(19, weight: FontWeight.w700),
+                                                            style: Ztv.text(15, weight: FontWeight.w700),
                                                           ),
                                                         ),
                                                       ),
@@ -271,6 +274,7 @@ class _ChannelGuideScreenState extends State<ChannelGuideScreen> {
                                                                 child: _ProgramCell(
                                                                   width: cell.length * _minuteWidth,
                                                                   item: item,
+                                                                  reminder: reminders.has(channel.id, program.start),
                                                                   continued: program.start.isBefore(_from),
                                                                   onAir: program.airsAt(now),
                                                                   onFocus: () => setState(
@@ -288,7 +292,7 @@ class _ChannelGuideScreenState extends State<ChannelGuideScreen> {
                                                     : ZtvBox(
                                                         child: Align(
                                                           alignment: Alignment.centerLeft,
-                                                          child: Text(vc.loading, style: Ztv.text(18, color: Ztv.sky)),
+                                                          child: Text(vc.loading, style: Ztv.text(14, color: Ztv.sky)),
                                                         ),
                                                       ),
                                               ),
@@ -304,7 +308,7 @@ class _ChannelGuideScreenState extends State<ChannelGuideScreen> {
                   ),
                   // The remote's keys, like a set-top box's help bar.
                   Container(
-                    height: 44,
+                    height: 34,
                     padding: const EdgeInsets.symmetric(horizontal: 40),
                     decoration: const BoxDecoration(
                       gradient: LinearGradient(
@@ -315,7 +319,7 @@ class _ChannelGuideScreenState extends State<ChannelGuideScreen> {
                       border: Border(top: BorderSide(color: Ztv.headerBottom, width: 2)),
                     ),
                     alignment: Alignment.centerLeft,
-                    child: Text(vc.guideKeys, style: Ztv.text(18, weight: FontWeight.w500, color: Ztv.mist)),
+                    child: Text(vc.guideKeys, style: Ztv.text(14, weight: FontWeight.w500, color: Ztv.mist)),
                   ),
                 ],
               ),
@@ -357,9 +361,9 @@ class _Details extends StatelessWidget {
     final summary = item?.summary?.trim();
     final client = item == null ? null : context.read<VirtualChannelsProvider>().clientFor(item.serverId);
     return SizedBox(
-      height: 300,
+      height: 270,
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(40, 24, 40, 20),
+        padding: const EdgeInsets.fromLTRB(40, 18, 40, 14),
         child: Row(
           crossAxisAlignment: .stretch,
           children: [
@@ -369,26 +373,26 @@ class _Details extends StatelessWidget {
                 children: [
                   Row(
                     children: [
-                      const ZtvBadge(size: 26),
-                      const SizedBox(width: 14),
-                      Text(vc.guide.toUpperCase(), style: Ztv.text(22, weight: FontWeight.w700, letterSpacing: 1.5)),
+                      const ZtvBadge(size: 20),
+                      const SizedBox(width: 12),
+                      Text(vc.guide.toUpperCase(), style: Ztv.text(17, weight: FontWeight.w700, letterSpacing: 1.5)),
                       const Spacer(),
                       Text(
                         '${ztvDay(now)}  ${ztvClock(now, is24Hour: is24Hour)}',
-                        style: Ztv.text(20, weight: FontWeight.w600, color: Ztv.sky),
+                        style: Ztv.text(16, weight: FontWeight.w600, color: Ztv.sky),
                       ),
                     ],
                   ),
                   if (h != null && item != null) ...[
-                    const SizedBox(height: 14),
+                    const SizedBox(height: 10),
                     Text(
                       title,
                       maxLines: 1,
                       overflow: .ellipsis,
-                      style: Ztv.text(36, weight: FontWeight.w800, color: Ztv.yellow, shadows: Ztv.dropShadow),
+                      style: Ztv.text(28, weight: FontWeight.w800, color: Ztv.yellow, shadows: Ztv.dropShadow),
                     ),
                     if (detail != null && detail.isNotEmpty)
-                      Text(detail, maxLines: 1, overflow: .ellipsis, style: Ztv.text(21, weight: FontWeight.w500)),
+                      Text(detail, maxLines: 1, overflow: .ellipsis, style: Ztv.text(17, weight: FontWeight.w500)),
                     Text(
                       [
                         [
@@ -397,16 +401,16 @@ class _Details extends StatelessWidget {
                         ].join('-'),
                         '${h.channel.number} ${h.channel.name.toUpperCase()}',
                       ].join(' · '),
-                      style: Ztv.text(19, weight: FontWeight.w600, color: Ztv.sky),
+                      style: Ztv.text(15, weight: FontWeight.w600, color: Ztv.sky),
                     ),
                     if (summary != null && summary.isNotEmpty) ...[
                       const SizedBox(height: 6),
                       Expanded(
                         child: Text(
                           summary,
-                          maxLines: 3,
+                          maxLines: 5,
                           overflow: .ellipsis,
-                          style: Ztv.text(19, weight: FontWeight.w400, color: Ztv.mist, height: 1.3),
+                          style: Ztv.text(15, weight: FontWeight.w400, color: Ztv.mist, height: 1.3),
                         ),
                       ),
                     ],
@@ -416,7 +420,7 @@ class _Details extends StatelessWidget {
                         child: ZtvBox(
                           tone: ZtvTone.badge,
                           padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 1),
-                          child: Text(rating, style: Ztv.text(15, weight: FontWeight.w700)),
+                          child: Text(rating, style: Ztv.text(13, weight: FontWeight.w700)),
                         ),
                       ),
                   ],
@@ -433,8 +437,8 @@ class _Details extends StatelessWidget {
                 child: OptimizedMediaImage.poster(
                   client: client,
                   imagePath: item.posterThumb(),
-                  width: 168,
-                  height: 248,
+                  width: 152,
+                  height: 228,
                   fallbackIcon: Symbols.live_tv_rounded,
                 ),
               ),
@@ -450,6 +454,7 @@ class _ProgramCell extends StatelessWidget {
   const _ProgramCell({
     required this.width,
     required this.item,
+    required this.reminder,
     required this.continued,
     required this.onAir,
     required this.onFocus,
@@ -459,6 +464,9 @@ class _ProgramCell extends StatelessWidget {
   /// The cell's width in the grid; very short programs get no text.
   final double width;
   final MediaItem item;
+
+  /// A reminder is set for it.
+  final bool reminder;
 
   /// It began before the guide's first half hour.
   final bool continued;
@@ -484,17 +492,24 @@ class _ProgramCell extends StatelessWidget {
           onTap: onSelect,
           child: ZtvBox(
             tone: toneFor(item),
-            padding: const EdgeInsets.symmetric(horizontal: 10),
-            child: width < 48
+            padding: const EdgeInsets.symmetric(horizontal: 8),
+            child: width < 40
                 ? const SizedBox.expand()
-                : Align(
-                    alignment: Alignment.centerLeft,
-                    child: Text(
-                      continued ? '◀ $title' : title,
-                      maxLines: 1,
-                      overflow: .ellipsis,
-                      style: Ztv.text(19, weight: FontWeight.w600),
-                    ),
+                : Row(
+                    children: [
+                      if (reminder) ...[
+                        const Icon(Symbols.notifications_active_rounded, size: 15),
+                        const SizedBox(width: 4),
+                      ],
+                      Expanded(
+                        child: Text(
+                          continued ? '◀ $title' : title,
+                          maxLines: 1,
+                          overflow: .ellipsis,
+                          style: Ztv.text(15, weight: FontWeight.w600),
+                        ),
+                      ),
+                    ],
                   ),
           ),
         ),

@@ -11,6 +11,7 @@ import '../media/media_server_client.dart';
 import '../services/plex_client.dart';
 import '../utils/app_logger.dart';
 import 'channel_schedule.dart';
+import 'seasons.dart' show isTakenOff;
 import 'server_preference.dart';
 import 'virtual_channel.dart';
 
@@ -51,8 +52,10 @@ class LineupResolver {
   /// server order. Sources are resolved a few at a time, keeping their order.
   /// [PoolOrder.alternateShows] interleaves the groups; the other orders
   /// concatenate them (a shuffled pool is reordered by the playout). A movie
-  /// that both a rule and a pick bring in airs once.
-  Future<List<MediaItem>> resolvePool(ContentPool pool) async {
+  /// that both a rule and a pick bring in airs once. Movies, episodes and
+  /// shows taken off by hand are left out, unless [keepTakenOff] (for the
+  /// screen that lists them, so they can be put back).
+  Future<List<MediaItem>> resolvePool(ContentPool pool, {bool keepTakenOff = false}) async {
     final groups = <List<MediaItem>>[
       for (final sourceGroups in await _mapInBatches(pool.sources, _groupsFor)) ...sourceGroups,
     ];
@@ -65,6 +68,7 @@ class LineupResolver {
     return [
       for (final item in ordered)
         if (isSchedulable(item) &&
+            (keepTakenOff || !isTakenOff(pool, item)) &&
             seen.add(item.kind == MediaKind.movie ? 'movie|${_copyKey(item)}' : item.globalKey))
           item,
     ];

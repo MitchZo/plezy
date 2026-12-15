@@ -340,17 +340,11 @@ extension _VideoPlayerVirtualChannelMethods on VideoPlayerScreenState {
     }
   }
 
-  /// A later program was chosen in the mini guide: say when it starts.
+  /// A later program was chosen in the mini guide: offer a reminder that
+  /// switches to it when it starts.
   void _announceLaterProgram(VirtualChannel channel, GuideProgram program) {
-    final is24Hour = MediaQuery.alwaysUse24HourFormatOf(context);
-    showAppSnackBar(
-      context,
-      t.virtualChannels.programStarts(
-        title: programTitle(program.item),
-        time: formatClockTime(program.start.toLocal(), is24Hour: is24Hour),
-        channel: '${channel.number} · ${channel.name}',
-      ),
-    );
+    _closeMiniGuide();
+    unawaited(offerReminder(context, channel, item: program.item, start: program.start));
   }
 
   /// A late stage of a channel program start: the first frame, or playback

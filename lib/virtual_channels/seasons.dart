@@ -211,6 +211,26 @@ String? showKeyOf(MediaItem item) {
   return title == null || title.isEmpty ? null : title;
 }
 
+/// The key a channel leaves [item] out by, the same for its copy on any
+/// server: a movie by title and year, an episode by show, season and number
+/// (anything else by its own key).
+String leaveOutKey(MediaItem item) {
+  if (item.kind == MediaKind.movie) return 'movie:${sameTitleKey(item)}';
+  final show = showKeyOf(item);
+  final season = item.parentIndex;
+  final episode = item.index;
+  if (show != null && season != null && episode != null) return 'episode:$show|$season|$episode';
+  return item.globalKey;
+}
+
+/// Whether [pool] has [item] taken off by hand, alone or with its show.
+bool isTakenOff(ContentPool pool, MediaItem item) {
+  if (pool.leftOut.isEmpty && pool.leftOutShows.isEmpty) return false;
+  if (pool.leftOut.contains(leaveOutKey(item))) return true;
+  final show = showKeyOf(item);
+  return show != null && pool.leftOutShows.contains(show);
+}
+
 /// Whether [item] is left out: by its own key in [excluded], or, for an
 /// episode, by its show in [excludedShows].
 bool isLeftOut(MediaItem item, {required Iterable<String> excluded, required Iterable<String> excludedShows}) {

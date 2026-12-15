@@ -197,10 +197,10 @@ class ChannelsTabState extends State<ChannelsTab> with WidgetsBindingObserver, L
       // What the other TVs in the house have on (with a channel hub).
       if (rooms.isNotEmpty) ...[
         Padding(
-          padding: const EdgeInsets.fromLTRB(4, 18, 4, 6),
+          padding: const EdgeInsets.fromLTRB(4, 14, 4, 4),
           child: Text(
             vc.inOtherRooms.toUpperCase(),
-            style: Ztv.text(17, weight: FontWeight.w700, color: Ztv.headerLine, letterSpacing: 1),
+            style: Ztv.text(14, weight: FontWeight.w700, color: Ztv.headerLine, letterSpacing: 1),
           ),
         ),
         for (final room in rooms)
@@ -219,7 +219,7 @@ class ChannelsTabState extends State<ChannelsTab> with WidgetsBindingObserver, L
       if (channels.isEmpty)
         Padding(
           padding: const EdgeInsets.all(8),
-          child: Text(vc.intro, style: Ztv.text(20, weight: FontWeight.w500, color: Ztv.mist)),
+          child: Text(vc.intro, style: Ztv.text(16, weight: FontWeight.w500, color: Ztv.mist)),
         )
       else ...[
         _ListingHeader(showNext: showNext),
@@ -253,13 +253,13 @@ class ChannelsTabState extends State<ChannelsTab> with WidgetsBindingObserver, L
               crossAxisAlignment: .start,
               children: [
                 SizedBox(
-                  width: 320,
-                  child: ListView(padding: const EdgeInsets.fromLTRB(32, 20, 0, 24), children: actions),
+                  width: 270,
+                  child: ListView(padding: const EdgeInsets.fromLTRB(32, 16, 0, 24), children: actions),
                 ),
-                const SizedBox(width: 28),
+                const SizedBox(width: 20),
                 Expanded(
                   child: ListView(
-                    padding: const EdgeInsets.fromLTRB(0, 20, 32, 24),
+                    padding: const EdgeInsets.fromLTRB(0, 16, 32, 24),
                     children: listing(showNext: constraints.maxWidth >= 1200),
                   ),
                 ),
@@ -300,7 +300,7 @@ class _ActionRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.only(bottom: 6),
+      padding: const EdgeInsets.only(bottom: 4),
       child: FocusableWrapper(
         focusNode: focusNode,
         autoScroll: true,
@@ -314,22 +314,22 @@ class _ActionRow extends StatelessWidget {
           onTap: onSelect,
           child: ZtvBox(
             tone: tone,
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 11),
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
             child: Row(
               children: [
-                if (icon case final icon?) ...[Icon(icon, size: 24), const SizedBox(width: 14)],
+                if (icon case final icon?) ...[Icon(icon, size: 20), const SizedBox(width: 10)],
                 Expanded(
                   child: Column(
                     crossAxisAlignment: .start,
                     children: [
-                      Text(label, maxLines: 1, overflow: .ellipsis, style: Ztv.text(21, weight: FontWeight.w600)),
-                      if (subtitle case final text?) _Muted(text, size: 16),
+                      Text(label, maxLines: 1, overflow: .ellipsis, style: Ztv.text(17, weight: FontWeight.w600)),
+                      if (subtitle case final text?) _Muted(text, size: 14),
                     ],
                   ),
                 ),
                 if (value case final text?) ...[
                   const SizedBox(width: 12),
-                  Text(text, style: Ztv.text(21, weight: FontWeight.w700)),
+                  Text(text, style: Ztv.text(17, weight: FontWeight.w700)),
                 ],
               ],
             ),
@@ -356,9 +356,9 @@ class _Muted extends StatelessWidget {
   );
 }
 
-const _channelWidth = 230.0;
-const _nextWidth = 300.0;
-const _rowHeight = 76.0;
+const _channelWidth = 190.0;
+const _nextWidth = 250.0;
+const _rowHeight = 54.0;
 const _gap = 3.0;
 
 /// The purple heading over the listings: Channel, On now, Next.
@@ -372,8 +372,8 @@ class _ListingHeader extends StatelessWidget {
     final vc = t.virtualChannels;
     Widget heading(String text) => ZtvBox(
       tone: ZtvTone.header,
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
-      child: Text(text.toUpperCase(), maxLines: 1, style: Ztv.text(18, weight: FontWeight.w700)),
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
+      child: Text(text.toUpperCase(), maxLines: 1, style: Ztv.text(14, weight: FontWeight.w700)),
     );
     return Padding(
       padding: const EdgeInsets.only(bottom: _gap),
@@ -390,7 +390,7 @@ class _ListingHeader extends StatelessWidget {
   }
 }
 
-const _editWidth = 64.0;
+const _editWidth = 48.0;
 
 class _ChannelRow extends StatelessWidget {
   const _ChannelRow({
@@ -447,19 +447,19 @@ class _ChannelRow extends StatelessWidget {
               width: _channelWidth,
               child: ZtvBox(
                 tone: ZtvTone.channel,
-                padding: const EdgeInsets.symmetric(horizontal: 12),
+                padding: const EdgeInsets.symmetric(horizontal: 10),
                 child: Row(
                   children: [
                     SizedBox(
-                      width: 60,
-                      child: Text('${channel.number}', style: Ztv.text(30, weight: FontWeight.w800)),
+                      width: 46,
+                      child: Text('${channel.number}', style: Ztv.text(22, weight: FontWeight.w800)),
                     ),
                     Expanded(
                       child: Text(
                         channel.name.toUpperCase(),
                         maxLines: 2,
                         overflow: .ellipsis,
-                        style: Ztv.text(18, weight: FontWeight.w700, height: 1.05),
+                        style: Ztv.text(14, weight: FontWeight.w700, height: 1.05),
                       ),
                     ),
                   ],
@@ -482,7 +482,7 @@ class _ChannelRow extends StatelessWidget {
                   onLongPress: onEdit,
                   child: ZtvBox(
                     tone: nowItem == null ? ZtvTone.cell : toneFor(nowItem),
-                    padding: const EdgeInsets.symmetric(horizontal: 16),
+                    padding: const EdgeInsets.symmetric(horizontal: 12),
                     child: Column(
                       mainAxisAlignment: .center,
                       crossAxisAlignment: .stretch,
@@ -494,14 +494,14 @@ class _ChannelRow extends StatelessWidget {
                                 nowTitle,
                                 maxLines: 1,
                                 overflow: .ellipsis,
-                                style: Ztv.text(21, weight: FontWeight.w600),
+                                style: Ztv.text(17, weight: FontWeight.w600),
                               ),
                             ),
-                            if (left != null) ...[const SizedBox(width: 12), _Muted(left, size: 18)],
+                            if (left != null) ...[const SizedBox(width: 10), _Muted(left, size: 14)],
                           ],
                         ),
-                        if (progress != null) ...[const SizedBox(height: 8), _Progress(progress)],
-                        if (!showNext && nextLine != null) ...[const SizedBox(height: 4), _Muted(nextLine, size: 16)],
+                        if (progress != null) ...[const SizedBox(height: 5), _Progress(progress)],
+                        if (!showNext && nextLine != null) ...[const SizedBox(height: 2), _Muted(nextLine, size: 13)],
                       ],
                     ),
                   ),
@@ -513,14 +513,14 @@ class _ChannelRow extends StatelessWidget {
               SizedBox(
                 width: _nextWidth,
                 child: ZtvBox(
-                  padding: const EdgeInsets.symmetric(horizontal: 14),
+                  padding: const EdgeInsets.symmetric(horizontal: 10),
                   child: Align(
                     alignment: Alignment.centerLeft,
                     child: Text(
                       nextLine ?? '',
                       maxLines: 2,
                       overflow: .ellipsis,
-                      style: Ztv.text(19, weight: FontWeight.w500, color: Ztv.mist),
+                      style: Ztv.text(15, weight: FontWeight.w500, color: Ztv.mist),
                     ),
                   ),
                 ),
@@ -540,7 +540,7 @@ class _ChannelRow extends StatelessWidget {
                   child: const ZtvBox(
                     tone: ZtvTone.bare,
                     padding: EdgeInsets.zero,
-                    child: Center(child: Icon(Symbols.edit_rounded, size: 24)),
+                    child: Center(child: Icon(Symbols.edit_rounded, size: 20)),
                   ),
                 ),
               ),
@@ -562,7 +562,7 @@ class _Progress extends StatelessWidget {
   Widget build(BuildContext context) {
     final focused = ZtvFocus.of(context);
     return Container(
-      height: 10,
+      height: 8,
       decoration: BoxDecoration(
         color: focused ? const Color(0xFFFFF6C2) : Ztv.navy,
         border: Border.all(color: focused ? Ztv.navy : Ztv.channelLine, width: 2),
