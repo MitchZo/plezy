@@ -84,7 +84,7 @@ class _MiniGuideState extends State<MiniGuide> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) _inner.requestFocus();
     });
-    unawaited(_loadRuns());
+    _loadAround(_focus);
   }
 
   @override
@@ -96,26 +96,48 @@ class _MiniGuideState extends State<MiniGuide> {
     super.dispose();
   }
 
-  /// Schedules of the channels nearest the focus first (those worked out
-  /// ahead come back at once), then the rest.
-  Future<void> _loadRuns() async {
-    final order = [..._channels]
-      ..sort((a, b) => _distance(_channels.indexOf(a)).compareTo(_distance(_channels.indexOf(b))));
-    for (final channel in order) {
-      if (!mounted) return;
-      try {
-        final run = await widget.provider.scheduleNow(channel);
-        if (mounted) setState(() => _runs[channel.id] = run);
-      } catch (_) {
-        if (mounted) setState(() => _runs[channel.id] = null);
+  /// How far from the highlighted row schedules are worked out: the rows on
+  /// screen and a couple beyond, so scrolling finds them ready.
+  static const _loadRadius = 4;
+
+  final Set<String> _requested = {};
+  final List<VirtualChannel> _queue = [];
+  bool _loading = false;
+
+  /// Queue the schedules of the channels within [_loadRadius] rows of
+  /// [center], nearest first. Channels far away are only worked out when
+  /// the highlight gets near them.
+  void _loadAround(int center) {
+    final n = _channels.length;
+    if (n == 0) return;
+    for (var d = 0; d <= _loadRadius && d <= n ~/ 2; d++) {
+      for (final index in {(center + d) % n, (center - d) % n}) {
+        final channel = _channels[index];
+        if (_requested.add(channel.id)) _queue.add(channel);
       }
     }
+    unawaited(_pump());
   }
 
-  int _distance(int index) {
-    final n = _channels.length;
-    final d = (index - _focus).abs();
-    return d < n - d ? d : n - d;
+  /// Work out the queued schedules one at a time (those worked out ahead
+  /// come back at once).
+  Future<void> _pump() async {
+    if (_loading) return;
+    _loading = true;
+    try {
+      while (_queue.isNotEmpty && mounted) {
+        final channel = _queue.removeAt(0);
+        ChannelRun? run;
+        try {
+          run = await widget.provider.scheduleNow(channel);
+        } catch (_) {
+          run = null;
+        }
+        if (mounted) setState(() => _runs[channel.id] = run);
+      }
+    } finally {
+      _loading = false;
+    }
   }
 
   void _resetIdle() {
@@ -156,6 +178,7 @@ class _MiniGuideState extends State<MiniGuide> {
         _focus = (_focus + (key.isUpKey ? -1 : 1)) % n;
         _later = 0;
       });
+      _loadAround(_focus);
       return KeyEventResult.handled;
     }
     if (key.isRightKey || key.isLeftKey) {

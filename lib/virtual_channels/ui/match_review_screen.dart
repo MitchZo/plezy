@@ -80,6 +80,12 @@ class MatchReviewScreen extends StatefulWidget {
 }
 
 class _MatchReviewScreenState extends State<MatchReviewScreen> {
+  // What found each item and its description piece don't change while the
+  // screen is open: worked out once, not on every press.
+  final Map<String, String?> _details = {};
+  final Map<String, String?> _reasons = {};
+
+  String? _detail(MediaItem item) => _details.putIfAbsent(item.globalKey, () => matchDetail(item, widget.reasonFor));
   late final GroupedMatches _groups = groupMatches(widget.matches);
   late final MatchChoices _choices = MatchChoices(excluded: widget.excluded, excludedShows: widget.excludedShows);
   bool _changed = false;
@@ -140,7 +146,9 @@ class _MatchReviewScreenState extends State<MatchReviewScreen> {
   }
 
   /// What found a show's episodes, most common first: "“christmas”, “santa claus”".
-  String? _showReasons(ShowMatches show) {
+  String? _showReasons(ShowMatches show) => _reasons.putIfAbsent(show.key, () => _workOutShowReasons(show));
+
+  String? _workOutShowReasons(ShowMatches show) {
     final reasonFor = widget.reasonFor;
     if (reasonFor == null) return null;
     final counts = <String, int>{};
@@ -163,12 +171,7 @@ class _MatchReviewScreenState extends State<MatchReviewScreen> {
     final others = _groups.others;
     final playing = widget.matches.where(_choices.plays).length;
     final showsOut = shows.where(_choices.isShowLeftOut).length;
-    return PopScope(
-      canPop: false,
-      onPopInvokedWithResult: (didPop, _) {
-        if (!didPop) _close();
-      },
-      child: EditorPage(
+    return EditorPage(
         title: widget.title,
         onBack: _close,
         body: ListView(
@@ -218,7 +221,7 @@ class _MatchReviewScreenState extends State<MatchReviewScreen> {
                   subtitle: show.episodes.length == 1
                       ? [
                           programTitle(show.episodes.single),
-                          ?matchDetail(show.episodes.single, widget.reasonFor),
+                          ?_detail(show.episodes.single),
                         ].join(' — ')
                       : [
                           vc.episodesMatchCount(n: show.episodes.length),
@@ -264,7 +267,7 @@ class _MatchReviewScreenState extends State<MatchReviewScreen> {
               for (final item in others)
                 SettingRow(
                   title: _itemLabel(item),
-                  subtitle: matchDetail(item, widget.reasonFor),
+                  subtitle: _detail(item),
                   icon: _choices.plays(item) ? Symbols.check_circle_rounded : Symbols.block_rounded,
                   value: _choices.plays(item) ? vc.plays : vc.leftOutLabel,
                   onSelect: () => _change(() => _choices.toggle(item)),
@@ -272,8 +275,7 @@ class _MatchReviewScreenState extends State<MatchReviewScreen> {
             ],
           ],
         ),
-      ),
-    );
+      );
   }
 }
 
@@ -324,6 +326,7 @@ class _EpisodePickScreen extends StatefulWidget {
 }
 
 class _EpisodePickScreenState extends State<_EpisodePickScreen> {
+  final Map<String, String?> _details = {};
   late final Set<String> _playing = {...widget.playing};
 
   void _close() => Navigator.of(context).pop<Set<String>>(_playing);
@@ -337,12 +340,7 @@ class _EpisodePickScreenState extends State<_EpisodePickScreen> {
   Widget build(BuildContext context) {
     final vc = t.virtualChannels;
     final episodes = widget.episodes;
-    return PopScope(
-      canPop: false,
-      onPopInvokedWithResult: (didPop, _) {
-        if (!didPop) _close();
-      },
-      child: EditorPage(
+    return EditorPage(
         title: widget.title,
         onBack: _close,
         body: ListView.builder(
@@ -386,7 +384,7 @@ class _EpisodePickScreenState extends State<_EpisodePickScreen> {
             final plays = _playing.contains(key);
             return SettingRow(
               title: widget.labelOf(episode),
-              subtitle: matchDetail(episode, widget.reasonFor),
+              subtitle: _details.putIfAbsent(key, () => matchDetail(episode, widget.reasonFor)),
               icon: plays ? Symbols.check_circle_rounded : Symbols.block_rounded,
               value: plays ? vc.plays : vc.leftOutLabel,
               onSelect: () => setState(() {
@@ -395,7 +393,6 @@ class _EpisodePickScreenState extends State<_EpisodePickScreen> {
             );
           },
         ),
-      ),
-    );
+      );
   }
 }

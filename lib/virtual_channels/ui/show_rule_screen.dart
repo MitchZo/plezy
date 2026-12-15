@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:material_symbols_icons/symbols.dart';
@@ -67,11 +68,22 @@ class _ShowRuleScreenState extends State<ShowRuleScreen> {
   int _matchGeneration = 0;
   Timer? _debounce;
 
+  /// The rule as the screen opened, to tell whether Back has anything to keep.
+  late final String _initialJson;
+
   @override
   void initState() {
     super.initState();
+    _initialJson = jsonEncode(_source().toJson());
     unawaited(_loadFacets());
     _scheduleMatch();
+  }
+
+  /// Back keeps the changes, like Done; with none, nothing is returned (a
+  /// new rule left as it came is not added).
+  void _back() {
+    final changed = jsonEncode(_source().toJson()) != _initialJson;
+    Navigator.of(context).pop<ShowRuleResult>(changed ? (source: _source()) : null);
   }
 
   @override
@@ -265,9 +277,17 @@ class _ShowRuleScreenState extends State<ShowRuleScreen> {
 
     return EditorPage(
       title: widget.source == null ? t.virtualChannels.showsByRule : showRuleSummary(_rule()),
+      onBack: _back,
       body: ListView(
         padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
         children: [
+          SettingRow(
+            title: t.virtualChannels.done,
+            icon: Symbols.check_rounded,
+            emphasized: true,
+            autofocus: true,
+            onSelect: () => Navigator.of(context).pop<ShowRuleResult>((source: _source())),
+          ),
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
             child: Text(
@@ -285,7 +305,6 @@ class _ShowRuleScreenState extends State<ShowRuleScreen> {
             title: t.virtualChannels.genres,
             value: _namesValue(_genres, t.virtualChannels.any),
             onSelect: () => _chooseFacet(tags: false),
-            autofocus: true,
           ),
           SettingRow(
             title: t.virtualChannels.tags,
@@ -331,12 +350,6 @@ class _ShowRuleScreenState extends State<ShowRuleScreen> {
             onSelect: () => _update(() => _includeSpecials = !_includeSpecials),
           ),
           const SizedBox(height: 8),
-          SettingRow(
-            title: t.virtualChannels.done,
-            icon: Symbols.check_rounded,
-            emphasized: true,
-            onSelect: () => Navigator.of(context).pop<ShowRuleResult>((source: _source())),
-          ),
           if (widget.source != null)
             SettingRow(
               title: t.virtualChannels.remove,

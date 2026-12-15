@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:material_symbols_icons/symbols.dart';
@@ -57,10 +58,21 @@ class _ShowDetailsScreenState extends State<ShowDetailsScreen> {
   Map<int, List<MediaItem>>? _seasons;
   String? _error;
 
+  late final String _initialJson = jsonEncode(widget.show.episodes.toJson());
+
   @override
   void initState() {
     super.initState();
     unawaited(_load());
+  }
+
+  /// Back keeps the changes, like Done; with none (or before the episodes
+  /// load), the show stays as it was.
+  void _back() {
+    final changed = _seasons != null && jsonEncode(_filter.toJson()) != _initialJson;
+    Navigator.of(
+      context,
+    ).pop<ShowDetailsResult>(changed ? (show: widget.show.withEpisodes(_filter)) : null);
   }
 
   Future<void> _load() async {
@@ -203,6 +215,7 @@ class _ShowDetailsScreenState extends State<ShowDetailsScreen> {
 
     return EditorPage(
       title: widget.show.title,
+      onBack: _back,
       body: switch ((_seasons, _error)) {
         (_, final String error) => ListView(
           padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
@@ -232,12 +245,18 @@ class _ShowDetailsScreenState extends State<ShowDetailsScreen> {
               ),
             ),
             SettingRow(
+              title: t.virtualChannels.done,
+              icon: Symbols.check_rounded,
+              emphasized: true,
+              autofocus: true,
+              onSelect: () => Navigator.of(context).pop<ShowDetailsResult>((show: widget.show.withEpisodes(_filter))),
+            ),
+            SettingRow(
               title: t.virtualChannels.firstSeason,
               value: _filter.seasonFrom == null
                   ? t.virtualChannels.first
                   : t.virtualChannels.season(n: _filter.seasonFrom!),
               onSelect: _chooseFrom,
-              autofocus: true,
             ),
             SettingRow(
               title: t.virtualChannels.lastSeason,
@@ -260,12 +279,6 @@ class _ShowDetailsScreenState extends State<ShowDetailsScreen> {
                 onSelect: () => _chooseEpisodes(season, episodes),
               ),
             const SizedBox(height: 8),
-            SettingRow(
-              title: t.virtualChannels.done,
-              icon: Symbols.check_rounded,
-              emphasized: true,
-              onSelect: () => Navigator.of(context).pop<ShowDetailsResult>((show: widget.show.withEpisodes(_filter))),
-            ),
             SettingRow(
               title: t.virtualChannels.removeShow,
               icon: Symbols.delete_rounded,

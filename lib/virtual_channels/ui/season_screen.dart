@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
@@ -57,10 +58,19 @@ class _SeasonScreenState extends State<SeasonScreen> {
   Timer? _debounce;
   bool _loadingCollections = false;
 
+  late final String _initialJson = jsonEncode(widget.entry.toJson());
+
   @override
   void initState() {
     super.initState();
     _scheduleMatch();
+  }
+
+  /// Back keeps the changes, like Done; with none, nothing is returned (a
+  /// new season or holiday left as it came is not added).
+  void _back() {
+    final changed = jsonEncode(_entry.toJson()) != _initialJson;
+    Navigator.of(context).pop<SeasonResult>(changed ? (entry: _entry) : null);
   }
 
   @override
@@ -259,10 +269,18 @@ class _SeasonScreenState extends State<SeasonScreen> {
     final leftOut = (matches?.length ?? 0) - airing.length;
     return EditorPage(
       title: entry.name,
+      onBack: _back,
       body: ListView(
         padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
         children: [
-          SettingRow(title: vc.name, value: entry.name, onSelect: _editName, autofocus: true),
+          SettingRow(
+            title: vc.done,
+            icon: Symbols.check_rounded,
+            emphasized: true,
+            autofocus: true,
+            onSelect: () => Navigator.of(context).pop<SeasonResult>((entry: _entry)),
+          ),
+          SettingRow(title: vc.name, value: entry.name, onSelect: _editName),
           SectionLabel(vc.when),
           SettingRow(title: vc.from, value: monthDayLabel(entry.fromMonth, entry.fromDay), onSelect: _chooseFrom),
           SettingRow(title: vc.through, value: monthDayLabel(entry.toMonth, entry.toDay), onSelect: _chooseThrough),
@@ -343,12 +361,6 @@ class _SeasonScreenState extends State<SeasonScreen> {
             ),
           ],
           const SizedBox(height: 12),
-          SettingRow(
-            title: vc.done,
-            icon: Symbols.check_rounded,
-            emphasized: true,
-            onSelect: () => Navigator.of(context).pop<SeasonResult>((entry: _entry)),
-          ),
           SettingRow(
             title: entry.holiday ? vc.deleteHoliday : vc.deleteSeason,
             icon: Symbols.delete_rounded,

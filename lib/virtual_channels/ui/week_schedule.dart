@@ -126,11 +126,15 @@ class WeekScheduleRow extends StatelessWidget {
     super.key,
     required this.blocks,
     required this.lengths,
+    required this.overlaps,
     required this.onSelect,
   });
 
   final List<ChannelBlock> blocks;
   final Map<String, Duration> lengths;
+
+  /// [overlapsOf] the blocks, worked out once by the caller.
+  final List<BlockOverlap> overlaps;
   final VoidCallback onSelect;
 
   @override
@@ -141,7 +145,7 @@ class WeekScheduleRow extends StatelessWidget {
     final once = blocks.where((b) => b.recurrence.isOnce).length;
     final summary = vc.blocksSummary(weekly: blocks.length - once, once: once);
     final overlapping = {
-      for (final o in overlapsOf(blocks, lengths)) ...[o.first.id, o.later.id],
+      for (final o in overlaps) ...[o.first.id, o.later.id],
     };
     return FocusableWrapper(
       autoScroll: true,
@@ -319,12 +323,7 @@ class _WeekScheduleScreenState extends State<WeekScheduleScreen> {
       for (final block in _blocks)
         if (block.recurrence.isOnce) block,
     ];
-    return PopScope(
-      canPop: false,
-      onPopInvokedWithResult: (didPop, _) {
-        if (!didPop) _close();
-      },
-      child: EditorPage(
+    return EditorPage(
         title: vc.weekScheduleOf(name: widget.channelName),
         onBack: _close,
         body: ListView(
@@ -380,8 +379,7 @@ class _WeekScheduleScreenState extends State<WeekScheduleScreen> {
             SettingRow(title: vc.addMarathon, icon: Symbols.add_rounded, onSelect: () => _edit(null, marathon: true)),
           ],
         ),
-      ),
-    );
+      );
   }
 }
 

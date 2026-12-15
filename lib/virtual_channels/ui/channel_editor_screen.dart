@@ -16,6 +16,7 @@ import '../../utils/app_logger.dart';
 import '../../utils/dialogs.dart';
 import '../../utils/formatters.dart';
 import '../../utils/snackbar_helper.dart';
+import '../block_overlaps.dart';
 import '../block_times.dart';
 import '../channel_schedule.dart';
 import '../program_title.dart';
@@ -1003,6 +1004,7 @@ class _ChannelEditorScreenState extends State<ChannelEditorScreen> {
     final vc = t.virtualChannels;
     final kind = _kind;
     final add = Symbols.add_rounded;
+    final overlaps = _blocks.isEmpty ? const <BlockOverlap>[] : overlapsOf(_blocks, _blockLengths);
     return [
       // 1 · Kind
       if (kind == null) ...[
@@ -1048,9 +1050,8 @@ class _ChannelEditorScreenState extends State<ChannelEditorScreen> {
         // Optional and seldom used, so it stays small: a week strip row
         // that opens the week schedule, and any overlap in its own row.
         if (_blocks.isNotEmpty) ...[
-          WeekScheduleRow(blocks: _blocks, lengths: _blockLengths, onSelect: _openWeekSchedule),
-          if (overlapsOf(_blocks, _blockLengths) case final overlaps when overlaps.isNotEmpty)
-            OverlapRow(overlaps: overlaps, onSelect: _openWeekSchedule),
+          WeekScheduleRow(blocks: _blocks, lengths: _blockLengths, overlaps: overlaps, onSelect: _openWeekSchedule),
+          if (overlaps.isNotEmpty) OverlapRow(overlaps: overlaps, onSelect: _openWeekSchedule),
         ],
         SettingRow(title: vc.addTimeSlot, icon: add, onSelect: () => _editBlock(null)),
         SettingRow(title: vc.addMarathon, icon: add, onSelect: () => _editBlock(null, marathon: true)),

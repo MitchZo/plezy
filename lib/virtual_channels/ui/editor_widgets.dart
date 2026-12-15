@@ -14,8 +14,10 @@ import '../../utils/dialogs.dart';
 
 /// A page of the channel screens: a title bar over [body], with the remote's
 /// Back button (and Escape) closing the page like every other Plezy screen.
-/// [onBack], when given, runs instead of closing, e.g. to ask about unsaved
-/// changes.
+/// [onBack], when given, runs instead of closing, for the remote's Back and
+/// the system back gesture alike. The rule on every channel screen: Back
+/// keeps what was changed, like Done; only the channel editor itself asks
+/// before saving.
 class EditorPage extends StatelessWidget {
   const EditorPage({super.key, required this.title, required this.body, this.onBack});
 
@@ -25,16 +27,23 @@ class EditorPage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Focus(
+    final back = onBack;
+    final page = Focus(
       canRequestFocus: false,
-      onKeyEvent: (_, event) {
-        final back = onBack;
-        return back == null ? handleBackKeyNavigation(context, event) : handleBackKeyAction(event, back);
-      },
+      onKeyEvent: (_, event) =>
+          back == null ? handleBackKeyNavigation(context, event) : handleBackKeyAction(event, back),
       child: Scaffold(
         appBar: AppBar(title: Text(title)),
         body: body,
       ),
+    );
+    if (back == null) return page;
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) back();
+      },
+      child: page,
     );
   }
 }
@@ -318,12 +327,7 @@ class _ChoiceListPageState<T> extends State<_ChoiceListPage<T>> {
       section = next;
       rows.add(option);
     }
-    return PopScope(
-      canPop: false,
-      onPopInvokedWithResult: (didPop, _) {
-        if (!didPop) _close();
-      },
-      child: EditorPage(
+    return EditorPage(
         title: widget.title,
         onBack: _close,
         body: Column(
@@ -392,8 +396,7 @@ class _ChoiceListPageState<T> extends State<_ChoiceListPage<T>> {
             ),
           ],
         ),
-      ),
-    );
+      );
   }
 }
 

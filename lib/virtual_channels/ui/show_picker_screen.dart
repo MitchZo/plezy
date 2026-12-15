@@ -153,6 +153,16 @@ class _ShowPickerScreenState extends State<ShowPickerScreen> {
 
     return EditorPage(
       title: widget.movies ? t.virtualChannels.addMovies : t.virtualChannels.addShows,
+      // Back adds what's marked, like the Add row; with nothing marked it
+      // just closes.
+      onBack: () {
+        if (_choosing) return;
+        if (_marked.isEmpty) {
+          Navigator.of(context).pop();
+        } else {
+          unawaited(_add(serverId));
+        }
+      },
       body: Column(
         children: [
           Padding(

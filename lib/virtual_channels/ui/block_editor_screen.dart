@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
@@ -407,25 +408,28 @@ class _BlockEditorScreenState extends State<BlockEditorScreen> {
 
   // --- Save ---------------------------------------------------------------
 
-  void _done() {
+  /// The block as set on this screen, or null (saying what's missing when
+  /// [report]) while it is incomplete.
+  ChannelBlock? _build({required bool report}) {
+    String? missing;
     if (!_once && _weekdays.isEmpty) {
-      showErrorSnackBar(context, t.virtualChannels.chooseDay);
-      return;
+      missing = t.virtualChannels.chooseDay;
+    } else if (_once && _date == null) {
+      missing = t.virtualChannels.chooseDate;
+    } else if (_isMarathon && _collection == null) {
+      missing = t.virtualChannels.chooseCollection;
+    } else if (!_isMarathon && _pool.isEmpty) {
+      missing = t.virtualChannels.addShowOrMovie;
     }
-    if (_once && _date == null) {
-      showErrorSnackBar(context, t.virtualChannels.chooseDate);
-      return;
+    if (missing != null) {
+      if (report) showErrorSnackBar(context, missing);
+      return null;
     }
     final id = widget.block?.id ?? const Uuid().v4();
     final title = _title.isEmpty ? _defaultTitle : _title;
-    final ChannelBlock block;
-    if (_isMarathon) {
-      final collection = _collection;
-      if (collection == null) {
-        showErrorSnackBar(context, t.virtualChannels.chooseCollection);
-        return;
-      }
-      block = MarathonBlock(
+    final collection = _collection;
+    if (_isMarathon && collection != null) {
+      return MarathonBlock(
         id: id,
         title: title,
         recurrence: _recurrence,
@@ -434,14 +438,23 @@ class _BlockEditorScreenState extends State<BlockEditorScreen> {
         fromIndex: _fromIndex,
         toIndex: _toIndex,
       );
-    } else {
-      if (_pool.isEmpty) {
-        showErrorSnackBar(context, t.virtualChannels.addShowOrMovie);
-        return;
-      }
-      block = TimeSlotBlock(id: id, title: title, recurrence: _recurrence, pool: _pool, lengthMinutes: _lengthMinutes);
     }
-    Navigator.of(context).pop<BlockEditorResult>((block: block));
+    return TimeSlotBlock(id: id, title: title, recurrence: _recurrence, pool: _pool, lengthMinutes: _lengthMinutes);
+  }
+
+  void _done() {
+    final block = _build(report: true);
+    if (block != null) Navigator.of(context).pop<BlockEditorResult>((block: block));
+  }
+
+  /// Back keeps the changes, like Done. An incomplete block (say, a new one
+  /// nothing was added to) is left as it was: not added, or not changed.
+  void _back() {
+    final block = _build(report: false);
+    final original = widget.block;
+    final unchanged =
+        block == null || (original != null && jsonEncode(block.toJson()) == jsonEncode(original.toJson()));
+    Navigator.of(context).pop<BlockEditorResult>(unchanged ? null : (block: block));
   }
 
   @override
@@ -468,14 +481,21 @@ class _BlockEditorScreenState extends State<BlockEditorScreen> {
 
     return EditorPage(
       title: _screenTitle,
+      onBack: _back,
       body: ListView(
         padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
         children: [
           SettingRow(
+            title: t.virtualChannels.done,
+            icon: Symbols.check_rounded,
+            emphasized: true,
+            autofocus: true,
+            onSelect: _done,
+          ),
+          SettingRow(
             title: t.virtualChannels.name,
             value: _title.isEmpty ? _defaultTitle : _title,
             onSelect: _editTitle,
-            autofocus: true,
           ),
           SectionLabel(t.virtualChannels.when),
           SettingRow(
@@ -585,7 +605,6 @@ class _BlockEditorScreenState extends State<BlockEditorScreen> {
             SettingRow(title: t.virtualChannels.order, value: _orderLabel(_order), onSelect: _chooseOrder),
           ],
           const SizedBox(height: 8),
-          SettingRow(title: t.virtualChannels.done, icon: Symbols.check_rounded, emphasized: true, onSelect: _done),
           if (widget.block != null)
             SettingRow(
               title: _isMarathon ? t.virtualChannels.deleteMarathon : t.virtualChannels.deleteTimeSlot,
