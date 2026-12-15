@@ -58,6 +58,11 @@ abstract interface class ChannelPlaybackController {
   /// Whether watching reports progress to the server and scrobbles.
   bool get countsTowardHistory;
 
+  /// Whether the TV keeps its current display mode while on channels instead
+  /// of switching to match each program (Apple TV Match Content), so channel
+  /// changes are not held up by the TV's switch.
+  bool get keepDisplayMode;
+
   /// When the program this controller was tuned to begins, if that was still
   /// ahead at the time (the channel was off air until then); null when it
   /// was already on. The player waits for it rather than starting early, so

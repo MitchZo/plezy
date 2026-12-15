@@ -2727,6 +2727,8 @@
     "leaveOutAllShowsHint": "Episodes of these shows found later stay out too",
     "playAllShows": "Play all shows",
     "leaveOutAllMovies": "Leave out all movies",
-    "playAllMovies": "Play all movies"
+    "playAllMovies": "Play all movies",
+    "keepDisplayMode": "Keep display mode",
+    "keepDisplayModeDescription": "Channels change instantly: the TV stays in its current mode instead of switching to match each program's frame rate and HDR (Match Content). The picture may judder a little on some programs."
   }
 }

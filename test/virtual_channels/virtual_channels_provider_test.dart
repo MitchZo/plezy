@@ -249,4 +249,21 @@ void main() {
     await other.setActiveProfileId('p2');
     expect(other.quickStart, isTrue);
   });
+
+  test('keep display mode reaches the player and is remembered on the device', () async {
+    final p = provider({
+      'a': [episode('A0', 30)],
+    });
+    await p.setActiveProfileId('p1');
+    await p.save(channel('a', 101));
+    expect(p.keepDisplayMode, isFalse);
+    expect((await p.tune(p.channels.single))!.controller.keepDisplayMode, isFalse);
+
+    await p.setKeepDisplayMode(true);
+    expect((await p.tune(p.channels.single))!.controller.keepDisplayMode, isTrue);
+
+    final other = provider(const {});
+    await other.setActiveProfileId('p2');
+    expect(other.keepDisplayMode, isTrue);
+  });
 }

@@ -1229,6 +1229,12 @@ class Translations$virtualChannels$en {
 
 	/// en: 'Play all movies'
 	String get playAllMovies => 'Play all movies';
+
+	/// en: 'Keep display mode'
+	String get keepDisplayMode => 'Keep display mode';
+
+	/// en: 'Channels change instantly: the TV stays in its current mode instead of switching to match each program\'s frame rate and HDR (Match Content). The picture may judder a little on some programs.'
+	String get keepDisplayModeDescription => 'Channels change instantly: the TV stays in its current mode instead of switching to match each program\'s frame rate and HDR (Match Content). The picture may judder a little on some programs.';
 }
 
 // Path: app

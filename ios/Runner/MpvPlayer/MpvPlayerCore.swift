@@ -339,6 +339,13 @@ class MpvPlayerCore: MpvPlayerCoreBase {
         clearDisplayCriteria(displayManager, reason: "matching disabled")
         return false
       }
+      // Turned off by the app (channels): leave the TV in its menu mode.
+      // Clearing only writes when criteria were set, so a TV already in its
+      // menu mode does not switch at all.
+      guard displayMatchingEnabled else {
+        clearDisplayCriteria(displayManager, reason: "matching off in the app")
+        return false
+      }
       guard #available(tvOS 17.0, *) else {
         clearDisplayCriteria(displayManager, reason: "display criteria unavailable")
         return false

@@ -12,6 +12,7 @@ import '../../screens/livetv/live_tv_refresh_mixin.dart';
 import '../../theme/mono_tokens.dart';
 import '../../utils/app_logger.dart';
 import '../../utils/formatters.dart';
+import '../../utils/platform_detector.dart';
 import '../../utils/snackbar_helper.dart';
 import '../channel_launcher.dart';
 import '../channel_schedule.dart';
@@ -165,6 +166,15 @@ class ChannelsTabState extends State<ChannelsTab> with WidgetsBindingObserver, L
             value: provider.quickStart ? t.virtualChannels.on : t.virtualChannels.off,
             description: t.virtualChannels.quickStartDescription,
             onSelect: () => unawaited(provider.setQuickStart(!provider.quickStart)),
+            onBack: widget.onBack,
+          ),
+        if (channels.isNotEmpty && PlatformDetector.isAppleTV())
+          _ActionRow(
+            icon: Symbols.tv_rounded,
+            label: t.virtualChannels.keepDisplayMode,
+            value: provider.keepDisplayMode ? t.virtualChannels.on : t.virtualChannels.off,
+            description: t.virtualChannels.keepDisplayModeDescription,
+            onSelect: () => unawaited(provider.setKeepDisplayMode(!provider.keepDisplayMode)),
             onBack: widget.onBack,
           ),
         const SizedBox(height: 8),

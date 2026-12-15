@@ -50,6 +50,7 @@ class VirtualChannelsProvider extends ChangeNotifier {
   String? _profileId;
   List<VirtualChannel> _channels = const [];
   bool _quickStart = false;
+  bool _keepDisplayMode = false;
 
   /// Schedules worked out ahead (by a tune, or [prepareNeighbors]), by
   /// channel id, so the next tune to the channel needs no work.
@@ -69,6 +70,18 @@ class VirtualChannelsProvider extends ChangeNotifier {
     clearCache();
     notifyListeners();
     await _store.saveQuickStart(value);
+  }
+
+  /// Whether the TV stays in its current display mode on channels rather
+  /// than switching to match each program. Changes take effect the next time
+  /// a channel is opened.
+  bool get keepDisplayMode => _keepDisplayMode;
+
+  Future<void> setKeepDisplayMode(bool value) async {
+    if (value == _keepDisplayMode) return;
+    _keepDisplayMode = value;
+    notifyListeners();
+    await _store.saveKeepDisplayMode(value);
   }
 
   List<VirtualChannel> get channels => _channels;
@@ -99,6 +112,7 @@ class VirtualChannelsProvider extends ChangeNotifier {
       _quickStart = quickStart;
       _service.clearCache();
     }
+    _keepDisplayMode = await _store.loadKeepDisplayMode();
     final loaded = await _store.load(profileId);
     if (_profileId != profileId) return;
     _channels = loaded;
@@ -422,6 +436,9 @@ class _ChannelController implements ChannelPlaybackController {
   // the credits prompt does that when the viewer asks.
   @override
   bool get countsTowardHistory => false;
+
+  @override
+  bool get keepDisplayMode => _provider.keepDisplayMode;
 
   @override
   Future<ChannelTuneTarget?> afterProgram(MediaItem finished) => _provider._afterProgram(_channel, finished);

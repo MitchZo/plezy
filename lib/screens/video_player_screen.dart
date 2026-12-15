@@ -1896,6 +1896,12 @@ class VideoPlayerScreenState extends State<VideoPlayerScreen>
       if (Platform.isIOS || Platform.isMacOS) {
         await currentPlayer.setProperty('dv-conversion-log', debugLoggingEnabled ? 'yes' : 'no');
       }
+      // Written every time, not only for channels: the native core may outlive
+      // this screen, and ordinary playback must always match the content.
+      if (PlatformDetector.isAppleTV()) {
+        final keep = _channel?.keepDisplayMode ?? false;
+        await currentPlayer.setProperty('display-matching', keep ? 'no' : 'yes');
+      }
       // Android demuxer memory is owned natively: MpvPlayerCore caps its
       // demuxer cache off the device heap class at init (DemuxerBudget), and
       // ExoPlayer's LoadControlPolicy derives its own target the same way.

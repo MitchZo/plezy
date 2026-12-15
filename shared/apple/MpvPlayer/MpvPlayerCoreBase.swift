@@ -154,6 +154,11 @@ class MpvPlayerCoreBase: NSObject {
   private let lifecycleLock = NSLock()
   private var lifecycleState = LifecycleState()
   private var cachedHDREnabled = true
+  /// Whether the tvOS core asks the TV to match the stream (Match Content).
+  /// Off, the TV stays in its menu mode: no HDMI switch, no blank screen,
+  /// at the cost of frame rate and HDR matching. Channels turn it off so a
+  /// channel change is instant. Set through the `display-matching` property.
+  private var cachedDisplayMatchingEnabled = true
   private var cachedLastSigPeak = 0.0
   private var cachedDoviProfile: Int64 = 0
   private var cachedDoviLevel: Int64 = 0
@@ -176,6 +181,11 @@ class MpvPlayerCoreBase: NSObject {
     cacheLock.lock()
     defer { cacheLock.unlock() }
     return cachedHDREnabled
+  }
+  var displayMatchingEnabled: Bool {
+    cacheLock.lock()
+    defer { cacheLock.unlock() }
+    return cachedDisplayMatchingEnabled
   }
   var lastSigPeak: Double {
     cacheLock.lock()
@@ -635,6 +645,12 @@ class MpvPlayerCoreBase: NSObject {
       return
     }
 
+    if name == "display-matching" {
+      setDisplayMatchingEnabled(parseBoolProperty(value))
+      completeOnMain { completion(.success(())) }
+      return
+    }
+
     if name == "dv-conversion-log" {
       setDvConversionLogEnabled(parseBoolProperty(value))
       completeOnMain { completion(.success(())) }
@@ -726,6 +742,18 @@ class MpvPlayerCoreBase: NSObject {
     }
   }
 
+  func setDisplayMatchingEnabled(_ enabled: Bool) {
+    cacheLock.lock()
+    let changed = cachedDisplayMatchingEnabled != enabled
+    cachedDisplayMatchingEnabled = enabled
+    cacheLock.unlock()
+    guard changed else { return }
+    MpvLog.debug("[MpvPlayerCore] Display matching enabled: \(enabled)")
+    #if os(tvOS)
+      scheduleDisplayCriteriaUpdate()
+    #endif
+  }
+
   func setHDREnabled(_ enabled: Bool, completion: ((Result<Void, Error>) -> Void)? = nil) {
     cacheLock.lock()
     cachedHDREnabled = enabled
@@ -780,6 +808,11 @@ class MpvPlayerCoreBase: NSObject {
 
     if name == "dv-conversion-log" {
       completeOnMain { completion(.success(self.getDvConversionLogEnabled() ? "yes" : "no")) }
+      return
+    }
+
+    if name == "display-matching" {
+      completeOnMain { completion(.success(self.displayMatchingEnabled ? "yes" : "no")) }
       return
     }
 

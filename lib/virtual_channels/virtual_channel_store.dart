@@ -96,6 +96,16 @@ class VirtualChannelStore {
   Future<void> saveQuickStart(bool value) async {
     await (await _prefs()).setBool(_quickStartKey, value);
   }
+
+  static const _keepDisplayModeKey = 'virtual_channels.v1.keep_display_mode';
+
+  /// Whether the TV keeps its display mode on channels. Kept for the whole
+  /// device: it is about this device's TV.
+  Future<bool> loadKeepDisplayMode() async => (await _prefs()).getBool(_keepDisplayModeKey) ?? false;
+
+  Future<void> saveKeepDisplayMode(bool value) async {
+    await (await _prefs()).setBool(_keepDisplayModeKey, value);
+  }
 }
 
 /// The number for a new channel: one past the highest number in use, or
