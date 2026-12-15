@@ -24,7 +24,7 @@ class FakeResolver extends LineupResolver {
   int poolCalls = 0;
 
   @override
-  Future<List<MediaItem>> resolvePool(ContentPool pool) async {
+  Future<List<MediaItem>> resolvePool(ContentPool pool, {bool keepTakenOff = false}) async {
     poolCalls++;
     return lineupItems;
   }

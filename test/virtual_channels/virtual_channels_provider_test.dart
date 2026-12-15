@@ -20,7 +20,7 @@ class ShowsResolver extends LineupResolver {
   final Map<String, List<MediaItem>> shows;
 
   @override
-  Future<List<MediaItem>> resolvePool(ContentPool pool) async => [
+  Future<List<MediaItem>> resolvePool(ContentPool pool, {bool keepTakenOff = false}) async => [
     for (final source in pool.sources)
       if (source is ShowSource) ...?shows[source.showId],
   ];
