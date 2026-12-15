@@ -2684,6 +2684,44 @@
     "foundByTerms": "found by ${terms}",
     "noDescription": "No description",
     "playAllEpisodes": "Play them all",
-    "leaveOutAllEpisodes": "Leave them all out"
+    "leaveOutAllEpisodes": "Leave them all out",
+    "chosenOfTotal": "${n} of ${total} chosen",
+    "filterList": "Filter",
+    "chooseAll": "Choose all",
+    "chooseAllShown": "Choose all ${n} shown",
+    "clearChoices": "Clear all",
+    "clearShown": "Clear the ones shown",
+    "nothingMatchesFilter": "Nothing matches the filter",
+    "manage": "Manage",
+    "moviesCount": {
+      "one": "${n} movie",
+      "other": "${n} movies"
+    },
+    "pickedTitlesCount": {
+      "one": "${n} picked title",
+      "other": "${n} picked titles"
+    },
+    "untickToRemove": "Untick any to take them off. Back keeps your changes.",
+    "chooseShowToEdit": "Choose a show to change its seasons and episodes, or to remove it.",
+    "weekSchedule": "Week schedule",
+    "weekScheduleOf": "Week schedule · ${name}",
+    "weekScheduleHint": "Blocks at set times; the lineup pauses while one airs. Select a block to change it.",
+    "blocksSummary": "${weekly} weekly, ${once} one-time",
+    "viewAndEdit": "View and edit",
+    "overlapCount": {
+      "one": "${n} overlap",
+      "other": "${n} overlaps"
+    },
+    "overlapTitle": "${later} overlaps ${first}",
+    "overlapExplain": "${later} can't start until ${first} ends at ${time}, so it airs late or is cut short.",
+    "moveItTo": "Move it to ${time}",
+    "fix": "Fix",
+    "overlapLabel": "Overlap",
+    "oneTime": "One-time",
+    "pastMidnight": "continues past midnight",
+    "watching": "Watching",
+    "guideAt": "Guide · ${time}",
+    "untilTime": "until ${time}",
+    "miniGuideHint": "Up / Down to browse · Select to watch · Left / Right for later programs · Back to close"
   }
 }

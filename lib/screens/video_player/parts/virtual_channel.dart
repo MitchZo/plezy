@@ -265,6 +265,71 @@ extension _VideoPlayerVirtualChannelMethods on VideoPlayerScreenState {
     if (currentPlayer != null && !currentPlayer.state.playing) unawaited(_playWithPlaybackIntent(currentPlayer));
   }
 
+  /// Open the mini guide (Up with the controls hidden); false when there is
+  /// no channel or no other channel to show.
+  bool _openMiniGuide() {
+    if (_channel == null || _miniGuideOpen) return false;
+    if (Provider.of<VirtualChannelsProvider>(context, listen: false).channels.isEmpty) return false;
+    _hideChannelBanner();
+    _setPlayerState(() => _miniGuideOpen = true);
+    return true;
+  }
+
+  void _closeMiniGuide() {
+    if (_miniGuideOpen) _setPlayerState(() => _miniGuideOpen = false);
+  }
+
+  /// Tune to [channel], chosen in the mini guide: like a channel change,
+  /// in this player, with the banner.
+  Future<void> _tuneFromMiniGuide(VirtualChannel channel) async {
+    _closeMiniGuide();
+    if (_channelChanging || !mounted) return;
+    final provider = Provider.of<VirtualChannelsProvider>(context, listen: false);
+    _showChannelBanner(ChannelPeek(number: channel.number, name: channel.name));
+    _channelChanging = true;
+    try {
+      _setPlayerState(() {
+        _episode.isLoadingNext = true;
+      });
+      ChannelTuneTarget? target;
+      try {
+        target = await provider.tune(channel);
+      } catch (e, st) {
+        appLogger.w('Virtual channel: could not tune from the guide', error: e, stackTrace: st);
+      }
+      if (!mounted || _shuttingDown) return;
+      if (target == null) {
+        _hideChannelBanner();
+        showAppSnackBar(context, t.virtualChannels.nothingOnNow(channel: channel.name));
+        return;
+      }
+      _showChannelBanner(_peekOf(target));
+      await _playChannelTarget(target);
+    } finally {
+      _channelChanging = false;
+      if (mounted) _clearEpisodeLoadingFlags();
+    }
+    // Channel presses that came in meanwhile.
+    final pending = _pendingChannelDelta;
+    if (mounted && pending != 0) {
+      _pendingChannelDelta = 0;
+      unawaited(_tuneVirtualChannel(pending));
+    }
+  }
+
+  /// A later program was chosen in the mini guide: say when it starts.
+  void _announceLaterProgram(VirtualChannel channel, GuideProgram program) {
+    final is24Hour = MediaQuery.alwaysUse24HourFormatOf(context);
+    showAppSnackBar(
+      context,
+      t.virtualChannels.programStarts(
+        title: programTitle(program.item),
+        time: formatClockTime(program.start.toLocal(), is24Hour: is24Hour),
+        channel: '${channel.number} · ${channel.name}',
+      ),
+    );
+  }
+
   /// Once a channel's program is playing, work out what the channels either
   /// side of it air, after a moment so it does not slow this start.
   void _prepareChannelNeighbors() {

@@ -11,6 +11,7 @@ import '../../utils/app_logger.dart';
 import '../virtual_channel.dart';
 import '../virtual_channels_provider.dart';
 import 'editor_widgets.dart';
+import 'match_review_screen.dart';
 
 /// What the show settings screen decided: the show with its new episode
 /// filter, or null when the show was removed from the channel.
@@ -146,16 +147,17 @@ class _ShowDetailsScreenState extends State<ShowDetailsScreen> {
       for (final e in episodes)
         if (!skippedSeason && !excluded.contains(e.id)) e.id,
     };
-    final chosen = await showChoiceDialog<String>(
+    final chosen = await showEpisodePicker(
       context,
       title: season == 0 ? t.virtualChannels.specialsThatAir : t.virtualChannels.seasonEpisodesThatAir(n: season),
-      options: [for (final e in episodes) (e.id, _episodeLabel(e))],
-      // A skipped season opens with every episode ticked, so ticking nothing
-      // more and choosing Done brings the whole season back.
-      selected: skippedSeason ? {for (final e in episodes) e.id} : airing,
-      multiple: true,
+      episodes: episodes,
+      // A skipped season opens with every episode on, so choosing Done
+      // straight away brings the whole season back.
+      playing: skippedSeason ? {for (final e in episodes) e.id} : airing,
+      keyOf: (e) => e.id,
+      labelOf: _episodeLabel,
     );
-    if (chosen == null) return;
+    if (chosen == null || !mounted) return;
     final ids = {for (final e in episodes) e.id};
     final otherExcluded = [
       for (final id in _filter.excludedEpisodeIds)

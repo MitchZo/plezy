@@ -91,13 +91,18 @@ import '../utils/player_utils.dart';
 import '../utils/orientation_helper.dart';
 import '../utils/platform_detector.dart';
 import '../utils/provider_extensions.dart';
+import '../utils/formatters.dart' show formatClockTime;
 import '../utils/snackbar_helper.dart';
 import '../utils/stream_buffer_sizing.dart';
 import '../utils/video_player_navigation.dart';
 import '../virtual_channels/channel_playback_controller.dart';
+import '../virtual_channels/program_title.dart' show programTitle;
 import '../virtual_channels/ui/channel_banner.dart';
 import '../virtual_channels/ui/coming_up_card.dart';
 import '../virtual_channels/ui/credits_prompt.dart';
+import '../virtual_channels/ui/mini_guide.dart';
+import '../virtual_channels/virtual_channel.dart' show VirtualChannel;
+import '../virtual_channels/virtual_channels_provider.dart' show VirtualChannelsProvider;
 import '../utils/android_exit_diagnostics.dart';
 import 'video_player/completion_latch.dart';
 import 'video_player/episode_session_state.dart';
@@ -754,6 +759,9 @@ class VideoPlayerScreenState extends State<VideoPlayerScreen>
   /// held paused, then played on time.
   ({DateTime startsAt, ChannelPeek peek})? _channelComingUp;
   Timer? _channelHoldTimer;
+
+  /// Whether the channel's mini guide is up over the picture.
+  bool _miniGuideOpen = false;
 
   /// Whether the channel's current program is open in the player, and
   /// whether its start came while it was still opening (so it plays once

@@ -648,6 +648,10 @@ class PlexVideoControls extends StatefulWidget {
   /// here (the credits prompt takes focus); true when it was taken.
   final bool Function()? onBroadcastDown;
 
+  /// On a broadcast channel with the chrome hidden, Up first offers itself
+  /// here (the channel's mini guide opens); true when it was taken.
+  final bool Function()? onBroadcastUp;
+
   /// Capture buffer for live TV time-shift (null = no time-shift support)
   final CaptureBuffer? captureBuffer;
 
@@ -746,6 +750,7 @@ class PlexVideoControls extends StatefulWidget {
     this.liveChannelName,
     this.isBroadcast = false,
     this.onBroadcastDown,
+    this.onBroadcastUp,
     this.captureBuffer,
     this.isAtLiveEdge = true,
     this.liveEpochForPosition,

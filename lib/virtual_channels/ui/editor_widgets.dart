@@ -5,6 +5,7 @@ library;
 import 'package:flutter/material.dart';
 import 'package:material_symbols_icons/symbols.dart';
 
+import '../../focus/focusable_text_field.dart';
 import '../../focus/focusable_wrapper.dart';
 import '../../focus/key_event_utils.dart';
 import '../../i18n/strings.g.dart';
@@ -136,15 +137,48 @@ class SettingRow extends StatelessWidget {
   }
 }
 
-/// A list of options in a dialog. Returns the chosen values (one, unless
-/// [multiple]), or null when dismissed. With [multiple], a Done row confirms.
+/// Multiple-choice lists longer than this open full screen, with a filter.
+const longChoiceList = 12;
+
+/// Single-choice lists (which close as soon as one is picked) open full
+/// screen only past this many, so hours or days of a month stay a dialog.
+const longSingleChoiceList = 40;
+
+/// A list of options to choose from. Returns the chosen values (one, unless
+/// [multiple]), or null when dismissed. With [multiple], Done (the first
+/// row, with a count) confirms, and Choose all / Clear are offered.
+///
+/// A short list is a dialog. A long one (more than [longChoiceList] options
+/// to tick, more than [longSingleChoiceList] to pick one from, or with
+/// [fullScreen] or [sectionOf]) opens as a page with a filter at the top;
+/// there, Back keeps a multiple choice like Done. [sectionOf] puts options
+/// under headings (give the options already in that order), and [hint] adds
+/// a line of explanation.
 Future<Set<T>?> showChoiceDialog<T>(
   BuildContext context, {
   required String title,
   required List<(T, String)> options,
   required Set<T> selected,
   bool multiple = false,
+  String? Function(T value)? sectionOf,
+  String? hint,
+  bool fullScreen = false,
 }) {
+  final long = options.length > (multiple ? longChoiceList : longSingleChoiceList);
+  if (fullScreen || sectionOf != null || long) {
+    return Navigator.of(context).push<Set<T>>(
+      MaterialPageRoute(
+        builder: (_) => _ChoiceListPage<T>(
+          title: title,
+          options: options,
+          initial: selected,
+          multiple: multiple,
+          sectionOf: sectionOf,
+          hint: hint,
+        ),
+      ),
+    );
+  }
   return showScopedDialog<Set<T>>(
     context: context,
     builder: (dialogContext) => _ChoiceDialog<T>(title: title, options: options, initial: selected, multiple: multiple),
@@ -176,6 +210,7 @@ class _ChoiceDialogState<T> extends State<_ChoiceDialog<T>> {
 
   @override
   Widget build(BuildContext context) {
+    final vc = t.virtualChannels;
     return AlertDialog(
       title: Text(widget.title),
       content: SizedBox(
@@ -184,21 +219,178 @@ class _ChoiceDialogState<T> extends State<_ChoiceDialog<T>> {
           child: Column(
             mainAxisSize: .min,
             children: [
+              if (widget.multiple)
+                SettingRow(
+                  title: vc.done,
+                  value: vc.chosenOfTotal(n: _selected.length, total: widget.options.length),
+                  icon: Symbols.check_rounded,
+                  emphasized: true,
+                  autofocus: true,
+                  onSelect: () => Navigator.of(context).pop(_selected),
+                ),
               for (final (index, (value, label)) in widget.options.indexed)
                 SettingRow(
                   title: label,
                   icon: _selected.contains(value) ? Symbols.check_rounded : null,
-                  autofocus: index == 0,
+                  autofocus: !widget.multiple && index == 0,
                   onSelect: () => _toggle(value),
-                ),
-              if (widget.multiple)
-                SettingRow(
-                  title: t.virtualChannels.done,
-                  emphasized: true,
-                  onSelect: () => Navigator.of(context).pop(_selected),
                 ),
             ],
           ),
+        ),
+      ),
+    );
+  }
+}
+
+/// A long [showChoiceDialog] list as a page: a filter, then (for a multiple
+/// choice) Done with a count, Choose all and Clear, then the options.
+class _ChoiceListPage<T> extends StatefulWidget {
+  const _ChoiceListPage({
+    required this.title,
+    required this.options,
+    required this.initial,
+    required this.multiple,
+    this.sectionOf,
+    this.hint,
+  });
+
+  final String title;
+  final List<(T, String)> options;
+  final Set<T> initial;
+  final bool multiple;
+  final String? Function(T value)? sectionOf;
+  final String? hint;
+
+  @override
+  State<_ChoiceListPage<T>> createState() => _ChoiceListPageState<T>();
+}
+
+class _ChoiceListPageState<T> extends State<_ChoiceListPage<T>> {
+  late final Set<T> _selected = {...widget.initial};
+  final _filter = TextEditingController();
+
+  @override
+  void initState() {
+    super.initState();
+    _filter.addListener(() => setState(() {}));
+  }
+
+  @override
+  void dispose() {
+    _filter.dispose();
+    super.dispose();
+  }
+
+  void _close() => Navigator.of(context).pop<Set<T>>(widget.multiple ? _selected : null);
+
+  void _toggle(T value) {
+    if (!widget.multiple) {
+      Navigator.of(context).pop<Set<T>>({value});
+      return;
+    }
+    setState(() => _selected.contains(value) ? _selected.remove(value) : _selected.add(value));
+  }
+
+  /// The options the filter lets through, by label or section, ignoring case.
+  List<(T, String)> get _visible {
+    final query = _filter.text.trim().toLowerCase();
+    if (query.isEmpty) return widget.options;
+    return [
+      for (final option in widget.options)
+        if (option.$2.toLowerCase().contains(query) ||
+            (widget.sectionOf?.call(option.$1)?.toLowerCase().contains(query) ?? false))
+          option,
+    ];
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final vc = t.virtualChannels;
+    final visible = _visible;
+    final filtered = visible.length != widget.options.length;
+    // Rows: section headings where the section changes, then each option.
+    final rows = <Object>[];
+    String? section;
+    for (final option in visible) {
+      final next = widget.sectionOf?.call(option.$1);
+      if (next != null && next != section) rows.add(next);
+      section = next;
+      rows.add(option);
+    }
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) _close();
+      },
+      child: EditorPage(
+        title: widget.title,
+        onBack: _close,
+        body: Column(
+          children: [
+            if (widget.hint case final hint?)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(40, 12, 40, 0),
+                child: Align(
+                  alignment: .centerLeft,
+                  child: Text(hint, style: TextStyle(color: tokens(context).textMuted)),
+                ),
+              ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(40, 12, 40, 4),
+              child: FocusableTextField(
+                controller: _filter,
+                decoration: InputDecoration(
+                  labelText: vc.filterList,
+                  prefixIcon: const Icon(Symbols.search_rounded),
+                ),
+              ),
+            ),
+            if (widget.multiple)
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 24),
+                child: Column(
+                  children: [
+                    SettingRow(
+                      title: vc.done,
+                      value: vc.chosenOfTotal(n: _selected.length, total: widget.options.length),
+                      icon: Symbols.check_rounded,
+                      emphasized: true,
+                      autofocus: true,
+                      onSelect: _close,
+                    ),
+                    SettingRow(
+                      title: filtered ? vc.chooseAllShown(n: visible.length) : vc.chooseAll,
+                      icon: Symbols.done_all_rounded,
+                      onSelect: () => setState(() => _selected.addAll(visible.map((o) => o.$1))),
+                    ),
+                    SettingRow(
+                      title: filtered ? vc.clearShown : vc.clearChoices,
+                      icon: Symbols.remove_done_rounded,
+                      onSelect: () => setState(() => _selected.removeAll(visible.map((o) => o.$1))),
+                    ),
+                  ],
+                ),
+              ),
+            Expanded(
+              child: rows.isEmpty
+                  ? Center(child: Text(vc.nothingMatchesFilter))
+                  : ListView.builder(
+                      padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 8),
+                      itemCount: rows.length,
+                      itemBuilder: (context, index) => switch (rows[index]) {
+                        final String heading => SectionLabel(heading),
+                        final (T, String) option => SettingRow(
+                          title: option.$2,
+                          icon: _selected.contains(option.$1) ? Symbols.check_rounded : null,
+                          autofocus: !widget.multiple && index == 0,
+                          onSelect: () => _toggle(option.$1),
+                        ),
+                        _ => const SizedBox.shrink(),
+                      },
+                    ),
+            ),
+          ],
         ),
       ),
     );

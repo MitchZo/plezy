@@ -337,6 +337,11 @@ extension _PlexVideoControlsKeyEventMethods on _PlexVideoControlsState {
             event is KeyDownEvent &&
             (widget.onBroadcastDown?.call() ?? false)) {
           // Down moved focus into the channel's credits prompt.
+        } else if (key.isUpKey &&
+            widget.isBroadcast &&
+            event is KeyDownEvent &&
+            (widget.onBroadcastUp?.call() ?? false)) {
+          // Up opened the channel's mini guide.
         } else {
           _flushHiddenDirectionalSeek();
           _showControlsWithFocus();

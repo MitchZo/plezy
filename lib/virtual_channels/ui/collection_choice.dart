@@ -31,21 +31,23 @@ Future<CollectionSource?> chooseCollection(
   }
   final servers = {for (final c in collections) c.server};
   String key(CollectionSource c) => '${c.serverId}|${c.isPlaylist}|${c.itemId}';
+  // By server (when there are several), then title: the list has headings
+  // per server and a filter, as it can run to hundreds.
+  final sorted = [...collections]
+    ..sort((a, b) {
+      final byServer = servers.length > 1 ? a.server.compareTo(b.server) : 0;
+      return byServer != 0 ? byServer : a.source.title.toLowerCase().compareTo(b.source.title.toLowerCase());
+    });
+  final serverOf = {for (final c in sorted) key(c.source): c.server};
   final chosen = await showChoiceDialog<String>(
     context,
     title: t.virtualChannels.collectionOrPlaylist,
     options: [
-      for (final c in collections)
-        (
-          key(c.source),
-          [
-            c.source.title,
-            if (c.source.isPlaylist) t.virtualChannels.playlistTag,
-            if (servers.length > 1) c.server,
-          ].join(' · '),
-        ),
+      for (final c in sorted)
+        (key(c.source), [c.source.title, if (c.source.isPlaylist) t.virtualChannels.playlistTag].join(' · ')),
     ],
     selected: {if (current != null) key(current)},
+    sectionOf: servers.length > 1 ? (k) => serverOf[k] : null,
   );
   if (chosen == null || chosen.isEmpty) return null;
   return collections.firstWhere((c) => key(c.source) == chosen.first).source;

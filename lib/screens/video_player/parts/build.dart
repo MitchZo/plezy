@@ -348,6 +348,7 @@ extension _VideoPlayerBuildMethods on VideoPlayerScreenState {
                         isLive: widget.isLive || _channel != null,
                         isBroadcast: _channel != null,
                         onBroadcastDown: _channel != null ? _focusChannelCreditsPrompt : null,
+                        onBroadcastUp: _channel != null ? _openMiniGuide : null,
                         liveChannelName: switch (_channel) {
                           final channel? => '${channel.channelNumber} · ${channel.channelName}',
                           null => _live.channelName,
@@ -385,6 +386,15 @@ extension _VideoPlayerBuildMethods on VideoPlayerScreenState {
                   peek: comingUp.peek,
                   startsAt: comingUp.startsAt,
                   client: _onlineClientFor(comingUp.peek.onAir?.serverId),
+                ),
+              // The channel's mini guide, over the picture.
+              if (_miniGuideOpen && _channel != null)
+                MiniGuide(
+                  provider: Provider.of<VirtualChannelsProvider>(context, listen: false),
+                  currentChannelId: _channel!.channelId,
+                  onTune: _tuneFromMiniGuide,
+                  onLater: _announceLaterProgram,
+                  onClose: _closeMiniGuide,
                 ),
               // The channel banner, shown as soon as a channel button is pressed.
               if (_channelBanner case final banner?)

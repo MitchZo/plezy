@@ -31,6 +31,7 @@ import 'season_screen.dart';
 import 'show_details_screen.dart';
 import 'show_picker_screen.dart';
 import 'show_rule_screen.dart';
+import 'week_schedule.dart';
 
 /// Genres offered for movie channels. Plex, Jellyfin and Emby use these names.
 const movieGenres = [
@@ -196,6 +197,36 @@ class _ChannelEditorScreenState extends State<ChannelEditorScreen> {
     }
     _initialJson = _draftJson();
     _schedulePreview();
+    unawaited(_countBlockLengths());
+  }
+
+  /// How long each special programming block airs, by block id, for the
+  /// week strip and overlap warnings (a marathon's movies are counted).
+  Map<String, Duration> _blockLengths = const {};
+
+  Future<void> _countBlockLengths() async {
+    if (_blocks.isEmpty) return;
+    try {
+      final lengths = await context.read<VirtualChannelsProvider>().blockLengths(List.of(_blocks));
+      if (mounted) setState(() => _blockLengths = lengths);
+    } catch (e, st) {
+      appLogger.w('Virtual channels: could not work out block lengths', error: e, stackTrace: st);
+    }
+  }
+
+  Future<void> _openWeekSchedule() async {
+    final result = await showWeekSchedule(
+      context,
+      channelName: _effectiveName.isEmpty ? t.virtualChannels.newChannel : _effectiveName,
+      blocks: _blocks,
+    );
+    if (result == null || !mounted) return;
+    _update(() {
+      _blocks
+        ..clear()
+        ..addAll(result);
+    });
+    unawaited(_countBlockLengths());
   }
 
   @override
@@ -562,6 +593,7 @@ class _ChannelEditorScreenState extends State<ChannelEditorScreen> {
         _blocks[index] = block;
       }
     });
+    unawaited(_countBlockLengths());
   }
 
   Future<void> _chooseServers(List<({String id, String name})> servers) async {
@@ -970,7 +1002,6 @@ class _ChannelEditorScreenState extends State<ChannelEditorScreen> {
   List<Widget> _form(BuildContext context) {
     final vc = t.virtualChannels;
     final kind = _kind;
-    final is24Hour = MediaQuery.alwaysUse24HourFormatOf(context);
     final add = Symbols.add_rounded;
     return [
       // 1 · Kind
@@ -1014,13 +1045,13 @@ class _ChannelEditorScreenState extends State<ChannelEditorScreen> {
         // 4 · Special programming
         SectionLabel('4 · ${vc.sectionSpecial}'),
         _Caption(vc.specialHint),
-        for (final (index, block) in _blocks.indexed)
-          SettingRow(
-            title: block.title,
-            value: _blockLabel(block, is24Hour: is24Hour),
-            icon: block is MarathonBlock ? Symbols.movie_rounded : Symbols.schedule_rounded,
-            onSelect: () => _editBlock(index),
-          ),
+        // Optional and seldom used, so it stays small: a week strip row
+        // that opens the week schedule, and any overlap in its own row.
+        if (_blocks.isNotEmpty) ...[
+          WeekScheduleRow(blocks: _blocks, lengths: _blockLengths, onSelect: _openWeekSchedule),
+          if (overlapsOf(_blocks, _blockLengths) case final overlaps when overlaps.isNotEmpty)
+            OverlapRow(overlaps: overlaps, onSelect: _openWeekSchedule),
+        ],
         SettingRow(title: vc.addTimeSlot, icon: add, onSelect: () => _editBlock(null)),
         SettingRow(title: vc.addMarathon, icon: add, onSelect: () => _editBlock(null, marathon: true)),
 
@@ -1042,27 +1073,105 @@ class _ChannelEditorScreenState extends State<ChannelEditorScreen> {
     ];
   }
 
+  /// Picked titles beyond this many show as one Manage row, so the page
+  /// stays short however many there are.
+  static const _inlineLimit = 5;
+
+  /// Choose which of the picked movies stay, from a list with a filter.
+  Future<void> _manageMovies() async {
+    String key(MovieSource m) => '${m.serverId}|${m.movieId}';
+    final kept = await showChoiceDialog<String>(
+      context,
+      title: t.virtualChannels.moviesCount(n: _movies.length),
+      hint: t.virtualChannels.untickToRemove,
+      options: [for (final m in _movies) (key(m), m.title)],
+      selected: {for (final m in _movies) key(m)},
+      multiple: true,
+      fullScreen: true,
+    );
+    if (kept == null || !mounted) return;
+    _update(() => _movies.removeWhere((m) => !kept.contains(key(m))));
+  }
+
+  /// Choose which of the picked collections and playlists stay.
+  Future<void> _manageCollections() async {
+    String key(CollectionPoolSource s) =>
+        '${s.collection.serverId}|${s.collection.isPlaylist}|${s.collection.itemId}';
+    final kept = await showChoiceDialog<String>(
+      context,
+      title: t.virtualChannels.collectionsCount(n: _collections.length),
+      hint: t.virtualChannels.untickToRemove,
+      options: [
+        for (final s in _collections)
+          (key(s), [s.collection.title, if (s.collection.isPlaylist) t.virtualChannels.playlistTag].join(' · ')),
+      ],
+      selected: {for (final s in _collections) key(s)},
+      multiple: true,
+      fullScreen: true,
+    );
+    if (kept == null || !mounted) return;
+    _update(() => _collections.removeWhere((s) => !kept.contains(key(s))));
+  }
+
+  /// Pick one of the shows to change its seasons and episodes (or remove
+  /// it), again until Back.
+  Future<void> _manageShows() async {
+    while (mounted && _shows.isNotEmpty) {
+      final chosen = await showChoiceDialog<int>(
+        context,
+        title: t.virtualChannels.showsCount(n: _shows.length),
+        hint: t.virtualChannels.chooseShowToEdit,
+        options: [
+          for (final (index, show) in _shows.indexed)
+            (index, '${show.title} · ${episodeFilterSummary(show.episodes)}'),
+        ],
+        selected: const {},
+        fullScreen: true,
+      );
+      if (chosen == null || chosen.isEmpty || !mounted) return;
+      await _editShow(chosen.first);
+    }
+  }
+
   List<Widget> _whatPlays(ChannelKind kind, IconData add) {
     final vc = t.virtualChannels;
-    final collections = [
-      for (final source in _collections)
-        SettingRow(
-          title: source.collection.title,
-          subtitle: source.collection.isPlaylist ? vc.playlistTag : vc.collection,
-          value: vc.remove,
-          icon: Symbols.close_rounded,
-          onSelect: () => _update(() => _collections.remove(source)),
-        ),
-    ];
-    final movies = [
-      for (final movie in _movies)
-        SettingRow(
-          title: movie.title,
-          value: vc.remove,
-          icon: Symbols.close_rounded,
-          onSelect: () => _update(() => _movies.remove(movie)),
-        ),
-    ];
+    final collections = _collections.length > _inlineLimit
+        ? [
+            SettingRow(
+              title: vc.collectionsCount(n: _collections.length),
+              value: vc.manage,
+              icon: Symbols.video_library_rounded,
+              onSelect: _manageCollections,
+            ),
+          ]
+        : [
+            for (final source in _collections)
+              SettingRow(
+                title: source.collection.title,
+                subtitle: source.collection.isPlaylist ? vc.playlistTag : vc.collection,
+                value: vc.remove,
+                icon: Symbols.close_rounded,
+                onSelect: () => _update(() => _collections.remove(source)),
+              ),
+          ];
+    final movies = _movies.length > _inlineLimit
+        ? [
+            SettingRow(
+              title: vc.moviesCount(n: _movies.length),
+              value: vc.manage,
+              icon: Symbols.movie_rounded,
+              onSelect: _manageMovies,
+            ),
+          ]
+        : [
+            for (final movie in _movies)
+              SettingRow(
+                title: movie.title,
+                value: vc.remove,
+                icon: Symbols.close_rounded,
+                onSelect: () => _update(() => _movies.remove(movie)),
+              ),
+          ];
     final addCollection = SettingRow(
       title: _loadingCollections ? vc.loadingCollections : vc.addCollectionShort,
       icon: add,
@@ -1090,13 +1199,21 @@ class _ChannelEditorScreenState extends State<ChannelEditorScreen> {
       case ChannelKind.shows:
         return [
           _Caption(vc.showsYouPick),
-          for (final (index, show) in _shows.indexed)
+          if (_shows.length > _inlineLimit)
             SettingRow(
-              title: show.title,
-              value: episodeFilterSummary(show.episodes),
-              icon: Symbols.tune_rounded,
-              onSelect: () => _editShow(index),
-            ),
+              title: vc.showsCount(n: _shows.length),
+              value: vc.manage,
+              icon: Symbols.tv_rounded,
+              onSelect: _manageShows,
+            )
+          else
+            for (final (index, show) in _shows.indexed)
+              SettingRow(
+                title: show.title,
+                value: episodeFilterSummary(show.episodes),
+                icon: Symbols.tune_rounded,
+                onSelect: () => _editShow(index),
+              ),
           SettingRow(title: vc.addShows, icon: add, onSelect: _addShows),
           _Caption(vc.showsByRuleHint),
           for (final (index, rule) in _showRules.indexed)
@@ -1379,15 +1496,6 @@ String _orderHint(PoolOrder order, ChannelKind kind) => switch (order) {
   PoolOrder.alternateShows => t.virtualChannels.orderAlternateHint,
   PoolOrder.releaseDate => t.virtualChannels.orderReleaseHint,
 };
-
-/// When [block] airs and what it is, for its row: "Sat · 6:00 AM · 4 h".
-String _blockLabel(ChannelBlock block, {required bool is24Hour}) {
-  final kind = switch (block) {
-    TimeSlotBlock(:final lengthMinutes) => durationLabel(lengthMinutes),
-    MarathonBlock() => t.virtualChannels.marathonTag,
-  };
-  return '${recurrenceLabel(block.recurrence, is24Hour: is24Hour)} · $kind';
-}
 
 String _ratingLabel(double rating) => rating == rating.roundToDouble() ? '${rating.toInt()}' : '$rating';
 

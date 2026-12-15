@@ -124,18 +124,16 @@ class _MatchReviewScreenState extends State<MatchReviewScreen> {
   }
 
   Future<void> _pickEpisodes(ShowMatches show) async {
-    final playing = await Navigator.of(context).push<Set<String>>(
-      MaterialPageRoute(
-        builder: (_) => _EpisodePickScreen(
-          show: show,
-          playing: {
-            if (!_choices.isShowLeftOut(show))
-              for (final episode in show.episodes)
-                if (_choices.plays(episode)) episode.globalKey,
-          },
-          reasonFor: widget.reasonFor,
-        ),
-      ),
+    final playing = await showEpisodePicker(
+      context,
+      title: show.title,
+      episodes: show.episodes,
+      playing: {
+        if (!_choices.isShowLeftOut(show))
+          for (final episode in show.episodes)
+            if (_choices.plays(episode)) episode.globalKey,
+      },
+      reasonFor: widget.reasonFor,
     );
     if (!mounted || playing == null) return;
     _change(() => _choices.chooseEpisodes(show, playing));
@@ -237,14 +235,46 @@ class _MatchReviewScreenState extends State<MatchReviewScreen> {
   }
 }
 
-/// Choosing which of a show's matching episodes play: one row per episode,
-/// with what found it and a piece of its description. Back keeps the
-/// choice.
-class _EpisodePickScreen extends StatefulWidget {
-  const _EpisodePickScreen({required this.show, required this.playing, this.reasonFor});
+/// Opens a list of [episodes] to choose which play, each with a piece of
+/// its description (and, with [reasonFor], what found it). [playing] and
+/// the result are keys by [keyOf] (the item key unless given). Back keeps
+/// the choice, like Done.
+Future<Set<String>?> showEpisodePicker(
+  BuildContext context, {
+  required String title,
+  required List<MediaItem> episodes,
+  required Set<String> playing,
+  MatchReasonFor? reasonFor,
+  String Function(MediaItem episode)? keyOf,
+  String Function(MediaItem episode)? labelOf,
+}) => Navigator.of(context).push<Set<String>>(
+  MaterialPageRoute(
+    builder: (_) => _EpisodePickScreen(
+      title: title,
+      episodes: episodes,
+      playing: playing,
+      reasonFor: reasonFor,
+      keyOf: keyOf ?? ((episode) => episode.globalKey),
+      labelOf: labelOf ?? programTitle,
+    ),
+  ),
+);
 
-  final ShowMatches show;
+class _EpisodePickScreen extends StatefulWidget {
+  const _EpisodePickScreen({
+    required this.title,
+    required this.episodes,
+    required this.playing,
+    required this.keyOf,
+    required this.labelOf,
+    this.reasonFor,
+  });
+
+  final String title;
+  final List<MediaItem> episodes;
   final Set<String> playing;
+  final String Function(MediaItem episode) keyOf;
+  final String Function(MediaItem episode) labelOf;
   final MatchReasonFor? reasonFor;
 
   @override
@@ -258,56 +288,70 @@ class _EpisodePickScreenState extends State<_EpisodePickScreen> {
 
   void _setAll(bool play) => setState(() {
     _playing.clear();
-    if (play) _playing.addAll(widget.show.episodes.map((e) => e.globalKey));
+    if (play) _playing.addAll(widget.episodes.map(widget.keyOf));
   });
 
   @override
   Widget build(BuildContext context) {
     final vc = t.virtualChannels;
-    final episodes = widget.show.episodes;
+    final episodes = widget.episodes;
     return PopScope(
       canPop: false,
       onPopInvokedWithResult: (didPop, _) {
         if (!didPop) _close();
       },
       child: EditorPage(
-        title: widget.show.title,
+        title: widget.title,
         onBack: _close,
-        body: ListView(
+        body: ListView.builder(
           padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
-              child: Text(
-                vc.playingOfTotal(n: _playing.length, total: episodes.length),
-                style: Theme.of(context).textTheme.titleMedium,
-              ),
-            ),
-            SettingRow(
-              title: vc.done,
-              icon: Symbols.check_rounded,
-              emphasized: true,
-              autofocus: true,
-              onSelect: _close,
-            ),
-            SettingRow(title: vc.playAllEpisodes, icon: Symbols.done_all_rounded, onSelect: () => _setAll(true)),
-            SettingRow(
-              title: vc.leaveOutAllEpisodes,
-              icon: Symbols.remove_done_rounded,
-              onSelect: () => _setAll(false),
-            ),
-            SectionLabel(vc.episodes),
-            for (final episode in episodes)
-              SettingRow(
-                title: programTitle(episode),
-                subtitle: matchDetail(episode, widget.reasonFor),
-                icon: _playing.contains(episode.globalKey) ? Symbols.check_circle_rounded : Symbols.block_rounded,
-                value: _playing.contains(episode.globalKey) ? vc.plays : vc.leftOutLabel,
-                onSelect: () => setState(() {
-                  if (!_playing.remove(episode.globalKey)) _playing.add(episode.globalKey);
-                }),
-              ),
-          ],
+          itemCount: episodes.length + 5,
+          itemBuilder: (context, index) {
+            switch (index) {
+              case 0:
+                return Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+                  child: Text(
+                    vc.playingOfTotal(n: _playing.length, total: episodes.length),
+                    style: Theme.of(context).textTheme.titleMedium,
+                  ),
+                );
+              case 1:
+                return SettingRow(
+                  title: vc.done,
+                  icon: Symbols.check_rounded,
+                  emphasized: true,
+                  autofocus: true,
+                  onSelect: _close,
+                );
+              case 2:
+                return SettingRow(
+                  title: vc.playAllEpisodes,
+                  icon: Symbols.done_all_rounded,
+                  onSelect: () => _setAll(true),
+                );
+              case 3:
+                return SettingRow(
+                  title: vc.leaveOutAllEpisodes,
+                  icon: Symbols.remove_done_rounded,
+                  onSelect: () => _setAll(false),
+                );
+              case 4:
+                return SectionLabel(vc.episodes);
+            }
+            final episode = episodes[index - 5];
+            final key = widget.keyOf(episode);
+            final plays = _playing.contains(key);
+            return SettingRow(
+              title: widget.labelOf(episode),
+              subtitle: matchDetail(episode, widget.reasonFor),
+              icon: plays ? Symbols.check_circle_rounded : Symbols.block_rounded,
+              value: plays ? vc.plays : vc.leftOutLabel,
+              onSelect: () => setState(() {
+                if (!_playing.remove(key)) _playing.add(key);
+              }),
+            );
+          },
         ),
       ),
     );

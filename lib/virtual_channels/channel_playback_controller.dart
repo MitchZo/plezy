@@ -48,6 +48,9 @@ class ChannelPeek {
 /// Lets the video player act as a channel: when a program ends it moves on to
 /// what the channel airs next, and next/previous change channel.
 abstract interface class ChannelPlaybackController {
+  /// The channel's id, as the channel list knows it.
+  String get channelId;
+
   String get channelName;
 
   int get channelNumber;

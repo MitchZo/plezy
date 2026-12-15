@@ -146,6 +146,43 @@ class VirtualChannelsProvider extends ChangeNotifier {
     return order == MarathonOrder.releaseDate ? sortByRelease(items) : items;
   }
 
+  final Map<String, Duration> _marathonLengths = {};
+
+  /// How long each of [blocks] airs, by block id: a time slot's window, a
+  /// marathon's movies added up (worked out once per collection and range).
+  /// A marathon that can't be counted (its server offline) is left out.
+  Future<Map<String, Duration>> blockLengths(List<ChannelBlock> blocks) async {
+    final lengths = <String, Duration>{};
+    for (final block in blocks) {
+      switch (block) {
+        case final TimeSlotBlock slot:
+          lengths[block.id] = slot.length;
+        case final MarathonBlock marathon:
+          final key = [
+            marathon.source.serverId,
+            marathon.source.itemId,
+            marathon.source.isPlaylist,
+            marathon.order.id,
+            marathon.fromIndex,
+            marathon.toIndex,
+          ].join('|');
+          try {
+            final known = _marathonLengths[key];
+            if (known != null) {
+              lengths[block.id] = known;
+              continue;
+            }
+            final movies = await _resolver.resolveMarathon(marathon);
+            final total = Duration(milliseconds: movies.fold<int>(0, (sum, m) => sum + (m.durationMs ?? 0)));
+            if (total > Duration.zero) lengths[block.id] = _marathonLengths[key] = total;
+          } catch (e, st) {
+            appLogger.d('Virtual channels: could not count ${marathon.title}', error: e, stackTrace: st);
+          }
+      }
+    }
+    return lengths;
+  }
+
   /// Every episode of [show], specials included, ignoring its episode filter.
   Future<List<MediaItem>> allEpisodes(ShowSource show) => _resolver.allEpisodes(show);
 
@@ -171,6 +208,7 @@ class VirtualChannelsProvider extends ChangeNotifier {
   /// Forget cached lineups, e.g. after a library changed.
   void clearCache() {
     _service.clearCache();
+    _marathonLengths.clear();
     _forgetReady();
   }
 
@@ -370,6 +408,9 @@ class _ChannelController implements ChannelPlaybackController {
 
   @override
   final DateTime? startsAt;
+
+  @override
+  String get channelId => _channel.id;
 
   @override
   String get channelName => _channel.name;

@@ -1118,6 +1118,102 @@ class Translations$virtualChannels$en {
 
 	/// en: 'Leave them all out'
 	String get leaveOutAllEpisodes => 'Leave them all out';
+
+	/// en: '${n} of ${total} chosen'
+	String chosenOfTotal({required Object n, required Object total}) => '${n} of ${total} chosen';
+
+	/// en: 'Filter'
+	String get filterList => 'Filter';
+
+	/// en: 'Choose all'
+	String get chooseAll => 'Choose all';
+
+	/// en: 'Choose all ${n} shown'
+	String chooseAllShown({required Object n}) => 'Choose all ${n} shown';
+
+	/// en: 'Clear all'
+	String get clearChoices => 'Clear all';
+
+	/// en: 'Clear the ones shown'
+	String get clearShown => 'Clear the ones shown';
+
+	/// en: 'Nothing matches the filter'
+	String get nothingMatchesFilter => 'Nothing matches the filter';
+
+	/// en: 'Manage'
+	String get manage => 'Manage';
+
+	/// en: '(one) {${n} movie} (other) {${n} movies}'
+	String moviesCount({required num n}) => (_root.$meta.cardinalResolver ?? PluralResolvers.cardinal('en'))(n,
+		one: '${n} movie',
+		other: '${n} movies',
+	);
+
+	/// en: '(one) {${n} picked title} (other) {${n} picked titles}'
+	String pickedTitlesCount({required num n}) => (_root.$meta.cardinalResolver ?? PluralResolvers.cardinal('en'))(n,
+		one: '${n} picked title',
+		other: '${n} picked titles',
+	);
+
+	/// en: 'Untick any to take them off. Back keeps your changes.'
+	String get untickToRemove => 'Untick any to take them off. Back keeps your changes.';
+
+	/// en: 'Choose a show to change its seasons and episodes, or to remove it.'
+	String get chooseShowToEdit => 'Choose a show to change its seasons and episodes, or to remove it.';
+
+	/// en: 'Week schedule'
+	String get weekSchedule => 'Week schedule';
+
+	/// en: 'Week schedule · ${name}'
+	String weekScheduleOf({required Object name}) => 'Week schedule · ${name}';
+
+	/// en: 'Blocks at set times; the lineup pauses while one airs. Select a block to change it.'
+	String get weekScheduleHint => 'Blocks at set times; the lineup pauses while one airs. Select a block to change it.';
+
+	/// en: '${weekly} weekly, ${once} one-time'
+	String blocksSummary({required Object weekly, required Object once}) => '${weekly} weekly, ${once} one-time';
+
+	/// en: 'View and edit'
+	String get viewAndEdit => 'View and edit';
+
+	/// en: '(one) {${n} overlap} (other) {${n} overlaps}'
+	String overlapCount({required num n}) => (_root.$meta.cardinalResolver ?? PluralResolvers.cardinal('en'))(n,
+		one: '${n} overlap',
+		other: '${n} overlaps',
+	);
+
+	/// en: '${later} overlaps ${first}'
+	String overlapTitle({required Object later, required Object first}) => '${later} overlaps ${first}';
+
+	/// en: '${later} can\'t start until ${first} ends at ${time}, so it airs late or is cut short.'
+	String overlapExplain({required Object later, required Object first, required Object time}) => '${later} can\'t start until ${first} ends at ${time}, so it airs late or is cut short.';
+
+	/// en: 'Move it to ${time}'
+	String moveItTo({required Object time}) => 'Move it to ${time}';
+
+	/// en: 'Fix'
+	String get fix => 'Fix';
+
+	/// en: 'Overlap'
+	String get overlapLabel => 'Overlap';
+
+	/// en: 'One-time'
+	String get oneTime => 'One-time';
+
+	/// en: 'continues past midnight'
+	String get pastMidnight => 'continues past midnight';
+
+	/// en: 'Watching'
+	String get watching => 'Watching';
+
+	/// en: 'Guide · ${time}'
+	String guideAt({required Object time}) => 'Guide · ${time}';
+
+	/// en: 'until ${time}'
+	String untilTime({required Object time}) => 'until ${time}';
+
+	/// en: 'Up / Down to browse · Select to watch · Left / Right for later programs · Back to close'
+	String get miniGuideHint => 'Up / Down to browse · Select to watch · Left / Right for later programs · Back to close';
 }
 
 // Path: app

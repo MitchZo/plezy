@@ -201,6 +201,36 @@ class _SeasonScreenState extends State<SeasonScreen> {
     );
   }
 
+  String _sourceLabel(PoolSource source) => switch (source) {
+    CollectionPoolSource(:final collection) => collection.title,
+    MovieSource(:final title) => title,
+    _ => t.virtualChannels.otherSources(n: 1),
+  };
+
+  /// Choose which picked collections and movies stay, from a list with a
+  /// filter.
+  Future<void> _manageSources() async {
+    final sources = _entry.sources;
+    final kept = await showChoiceDialog<int>(
+      context,
+      title: t.virtualChannels.pickedTitlesCount(n: sources.length),
+      hint: t.virtualChannels.untickToRemove,
+      options: [for (final (index, source) in sources.indexed) (index, _sourceLabel(source))],
+      selected: {for (var i = 0; i < sources.length; i++) i},
+      multiple: true,
+      fullScreen: true,
+    );
+    if (kept == null || !mounted) return;
+    _update(
+      _entry.copyWith(
+        sources: [
+          for (final (index, source) in sources.indexed)
+            if (kept.contains(index)) source,
+        ],
+      ),
+    );
+  }
+
   Future<void> _review() async {
     final matches = _matches;
     if (matches == null || matches.isEmpty) return;
@@ -267,17 +297,21 @@ class _SeasonScreenState extends State<SeasonScreen> {
             value: entry.words.isEmpty ? vc.none : entry.words.join(', '),
             onSelect: _editWords,
           ),
-          for (final source in entry.sources)
+          if (entry.sources.length > 5)
             SettingRow(
-              title: switch (source) {
-                CollectionPoolSource(:final collection) => collection.title,
-                MovieSource(:final title) => title,
-                _ => vc.otherSources(n: 1),
-              },
-              value: vc.remove,
-              icon: Symbols.close_rounded,
-              onSelect: () => _update(entry.copyWith(sources: [...entry.sources]..remove(source))),
-            ),
+              title: vc.pickedTitlesCount(n: entry.sources.length),
+              value: vc.manage,
+              icon: Symbols.video_library_rounded,
+              onSelect: _manageSources,
+            )
+          else
+            for (final source in entry.sources)
+              SettingRow(
+                title: _sourceLabel(source),
+                value: vc.remove,
+                icon: Symbols.close_rounded,
+                onSelect: () => _update(entry.copyWith(sources: [...entry.sources]..remove(source))),
+              ),
           SettingRow(
             title: _loadingCollections ? vc.loadingCollections : vc.addCollectionShort,
             icon: Symbols.add_rounded,
