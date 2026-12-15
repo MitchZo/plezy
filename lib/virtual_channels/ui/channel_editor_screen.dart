@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
@@ -642,8 +643,9 @@ class _ChannelEditorScreenState extends State<ChannelEditorScreen> {
       picked = await pickTitles(context, movies: true);
     }
     if (picked == null || !mounted) return;
+    final movies = picked;
     _update(() {
-      for (final movie in picked) {
+      for (final movie in movies) {
         final serverId = movie.serverId;
         if (serverId == null || _movies.any((m) => m.serverId == serverId && m.movieId == movie.id)) continue;
         final year = movie.year == null ? '' : ' (${movie.year})';
@@ -962,7 +964,7 @@ class _ChannelEditorScreenState extends State<ChannelEditorScreen> {
       _update(() => _seasonal = _seasonal.copyWith(shows: const []));
       return;
     }
-    final picked = await _pick();
+    final picked = await pickTitles(context);
     if (picked == null || picked.isEmpty || !mounted) return;
     _update(() {
       _seasonal = _seasonal.copyWith(

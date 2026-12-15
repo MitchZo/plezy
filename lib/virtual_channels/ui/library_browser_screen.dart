@@ -127,7 +127,7 @@ const _serverGroups = {BrowserGroup.genre, BrowserGroup.tag, BrowserGroup.collec
 
 /// What is ticked for one title.
 class _Pick {
-  _Pick(this.title, {this.copy, this.episodes});
+  _Pick(this.title);
 
   final _Title title;
 

@@ -1376,6 +1376,9 @@ class Translations$virtualChannels$en {
 
 	/// en: '(one) {${on} of ${n} episode} (other) {${on} of ${n} episodes}'
 	String browseEpisodesOf({required num n, required Object on}) => (_root.$meta.cardinalResolver ?? PluralResolvers.cardinal('en'))(n,
+		one: '${on} of ${n} episode',
+		other: '${on} of ${n} episodes',
+	);
 
 	/// en: 'every movie that is ${rule}'
 	String everyMovieThatIs({required Object rule}) => 'every movie that is ${rule}';
@@ -1427,6 +1430,9 @@ class Translations$virtualChannels$en {
 
 	/// en: '(one) {${n} season or holiday} (other) {${n} seasons and holidays}'
 	String seasonEntriesCount({required num n}) => (_root.$meta.cardinalResolver ?? PluralResolvers.cardinal('en'))(n,
+		one: '${n} season or holiday',
+		other: '${n} seasons and holidays',
+	);
 
 	/// en: 'In other rooms'
 	String get inOtherRooms => 'In other rooms';
@@ -1439,12 +1445,6 @@ class Translations$virtualChannels$en {
 
 	/// en: 'That channel isn\'t on this TV'
 	String get roomChannelMissing => 'That channel isn\'t on this TV';
-		one: '${n} season or holiday',
-		other: '${n} seasons and holidays',
-	);
-		one: '${on} of ${n} episode',
-		other: '${on} of ${n} episodes',
-	);
 }
 
 // Path: app
