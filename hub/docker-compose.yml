@@ -5,6 +5,6 @@ services:
     container_name: plezy-hub
     restart: unless-stopped
     ports:
-      - "32600:32600"
+      - "32700:32700"
     volumes:
       - ./data:/data

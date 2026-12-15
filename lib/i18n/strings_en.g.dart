@@ -1266,11 +1266,11 @@ class Translations$virtualChannels$en {
 	/// en: 'Hub address'
 	String get hubAddressLabel => 'Hub address';
 
-	/// en: 'Enter an address like 192.168.1.20 or 192.168.1.20:32600'
-	String get hubAddressInvalid => 'Enter an address like 192.168.1.20 or 192.168.1.20:32600';
+	/// en: 'Enter an address like 192.168.1.20 or 192.168.1.20:32700'
+	String get hubAddressInvalid => 'Enter an address like 192.168.1.20 or 192.168.1.20:32700';
 
-	/// en: 'No channel hub answered. Check that it is running on port 32600.'
-	String get hubNotFoundDetail => 'No channel hub answered. Check that it is running on port 32600.';
+	/// en: 'No channel hub answered. Check that it is running on port 32700.'
+	String get hubNotFoundDetail => 'No channel hub answered. Check that it is running on port 32700.';
 }
 
 // Path: app

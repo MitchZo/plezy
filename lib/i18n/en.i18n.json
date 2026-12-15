@@ -2740,7 +2740,7 @@
     "hubEnterAddress": "Enter its address",
     "hubTurnOff": "Off: keep channels on this TV",
     "hubAddressLabel": "Hub address",
-    "hubAddressInvalid": "Enter an address like 192.168.1.20 or 192.168.1.20:32600",
-    "hubNotFoundDetail": "No channel hub answered. Check that it is running on port 32600."
+    "hubAddressInvalid": "Enter an address like 192.168.1.20 or 192.168.1.20:32700",
+    "hubNotFoundDetail": "No channel hub answered. Check that it is running on port 32700."
   }
 }

@@ -8,7 +8,7 @@ import 'dart:convert';
 import 'package:http/http.dart' as http;
 
 /// The port the hub listens on unless told otherwise.
-const defaultHubPort = 32600;
+const defaultHubPort = 32700;
 
 /// A document read from the hub.
 class HubDoc {
@@ -90,7 +90,7 @@ abstract interface class HubTransport {
 class HttpHubTransport implements HubTransport {
   HttpHubTransport(this.base, {http.Client? client}) : _client = client ?? http.Client();
 
-  /// e.g. `http://192.168.1.20:32600`.
+  /// e.g. `http://192.168.1.20:32700`.
   final Uri base;
   final http.Client _client;
 

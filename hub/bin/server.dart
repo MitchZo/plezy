@@ -2,7 +2,7 @@
 /// lineups for every TV in the house.
 ///
 /// Settings, from the environment:
-/// - `PORT` (default 32600)
+/// - `PORT` (default 32700)
 /// - `DATA_DIR` (default /data): where documents are kept
 /// - `PLEZY_HUB_TOKEN` (optional): a shared secret the apps must send
 library;
@@ -15,7 +15,7 @@ import 'package:plezy_hub/hub_store.dart';
 
 Future<void> main() async {
   final env = Platform.environment;
-  final port = int.tryParse(env['PORT'] ?? '') ?? 32600;
+  final port = int.tryParse(env['PORT'] ?? '') ?? 32700;
   final dataDir = env['DATA_DIR'] ?? '/data';
   final token = env['PLEZY_HUB_TOKEN'];
 

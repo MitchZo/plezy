@@ -10,6 +10,6 @@ RUN dart compile exe bin/server.dart -o bin/plezy-hub
 FROM scratch
 COPY --from=build /runtime/ /
 COPY --from=build /app/bin/plezy-hub /app/plezy-hub
-EXPOSE 32600
+EXPOSE 32700
 VOLUME ["/data"]
 ENTRYPOINT ["/app/plezy-hub"]

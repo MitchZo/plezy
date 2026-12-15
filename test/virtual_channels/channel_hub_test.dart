@@ -151,7 +151,7 @@ void main() {
       ]),
       ['192.168.1.20', 'nas.local'],
     );
-    expect(HubAddress('192.168.1.20').uri.toString(), 'http://192.168.1.20:32600');
+    expect(HubAddress('192.168.1.20').uri.toString(), 'http://192.168.1.20:32700');
     expect(HubAddress('http://hub.lan:8000').uri.toString(), 'http://hub.lan:8000');
   });
 }

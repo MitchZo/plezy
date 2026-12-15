@@ -16,16 +16,16 @@ On the Plex machine, with Docker installed:
 git clone https://github.com/MitchZo/plezy.git
 cd plezy/hub
 docker compose up -d --build
-curl http://localhost:32600/health
+curl http://localhost:32700/health
 ```
 
-The last line should print `{"app":"plezy-hub",...}`. Data is kept in `plezy/hub/data`. If the machine runs a firewall, open port 32600 (for ufw: `sudo ufw allow 32600/tcp`).
+The last line should print `{"app":"plezy-hub",...}`. Data is kept in `plezy/hub/data`. If the machine runs a firewall, open port 32700 (for ufw: `sudo ufw allow 32700/tcp`).
 
 To update: `git pull && docker compose up -d --build` in the same folder.
 
 ## Connect the TVs
 
-Nothing to set. Plezy looks for the hub on port 32600 of the machine your media server is on, and **Live TV → Channels → Channel hub** shows "Shared · <address>" once it is found. If the hub runs somewhere else, choose **Enter its address** there.
+Nothing to set. Plezy looks for the hub on port 32700 (Plex itself uses 32600) of the machine your media server is on, and **Live TV → Channels → Channel hub** shows "Shared · <address>" once it is found. If the hub runs somewhere else, choose **Enter its address** there.
 
 The first TV to find the hub gives it the channels it already has. Every TV then shows the hub's channels. If the hub stops answering, each TV keeps playing from its last copy and catches up when the hub is back. Edits made in the meantime are sent then, unless another TV changed the channels first.
 
