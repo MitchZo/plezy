@@ -372,6 +372,14 @@ class VirtualChannelStore {
   Future<void> saveKeepDisplayMode(bool value) async {
     await (await _prefs()).setBool(_keepDisplayModeKey, value);
   }
+
+  static const _openToGuideKey = 'virtual_channels.v1.open_to_guide';
+
+  Future<bool> loadOpenToGuide() async => (await _prefs()).getBool(_openToGuideKey) ?? false;
+
+  Future<void> saveOpenToGuide(bool value) async {
+    await (await _prefs()).setBool(_openToGuideKey, value);
+  }
 }
 
 /// The number for a new channel: one past the highest number in use, or

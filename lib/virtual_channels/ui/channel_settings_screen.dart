@@ -98,6 +98,13 @@ class _ChannelSettingsScreenState extends State<ChannelSettingsScreen> {
             subtitle: vc.quickStartDescription,
             onSelect: () => unawaited(provider.setQuickStart(!provider.quickStart)),
           ),
+          SettingRow(
+            icon: Symbols.calendar_view_week_rounded,
+            title: vc.openToGuide,
+            value: provider.openToGuide ? vc.on : vc.off,
+            subtitle: vc.openToGuideDescription,
+            onSelect: () => unawaited(provider.setOpenToGuide(!provider.openToGuide)),
+          ),
           if (PlatformDetector.isAppleTV())
             SettingRow(
               icon: Symbols.tv_rounded,

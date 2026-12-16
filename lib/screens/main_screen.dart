@@ -71,6 +71,8 @@ import 'explore_screen.dart';
 import 'libraries/library_quick_picker_sheet.dart';
 import 'libraries/libraries_screen.dart';
 import 'livetv/live_tv_screen.dart';
+import '../virtual_channels/ui/channel_guide_screen.dart';
+import '../virtual_channels/virtual_channels_provider.dart';
 import 'search_screen.dart';
 import 'downloads/downloads_screen.dart';
 import 'settings/settings_screen.dart';
@@ -557,6 +559,9 @@ class _MainScreenState extends State<MainScreen>
         });
       });
     }
+
+    // Open to the channel guide, when this TV is set to.
+    if (!_isOffline) WidgetsBinding.instance.addPostFrameCallback((_) => unawaited(_openGuideAtStart()));
 
     // Set up Watch Together callbacks immediately (must be synchronous to catch early messages)
     if (!_isOffline) {
@@ -1265,6 +1270,16 @@ class _MainScreenState extends State<MainScreen>
     final tabs = _getVisibleTabs(isOffline);
     if (tabs.any((t) => t.id == currentTab)) return currentTab;
     return _defaultTabForMode(isOffline);
+  }
+
+  /// Open the channel guide over the home screen when the app starts, if the
+  /// "Start in the guide" setting is on (Back leaves it).
+  Future<void> _openGuideAtStart() async {
+    if (!mounted) return;
+    final navigator = Navigator.of(context, rootNavigator: true);
+    final open = await context.read<VirtualChannelsProvider>().takeStartupGuide();
+    if (!open || !mounted) return;
+    await navigator.push(MaterialPageRoute<void>(builder: (_) => const ChannelGuideScreen()));
   }
 
   NavigationTabId _defaultTabForMode(bool isOffline) => NavigationTab.resolveDefaultTab(

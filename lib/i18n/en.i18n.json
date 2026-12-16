@@ -2830,7 +2830,7 @@
     "listingOnNow": "On now",
     "listingNext": "Next",
     "minutesShort": "${n} min",
-    "guideKeys": "▲▼◀▶ Browse    OK Watch    BACK Close",
+    "guideKeys": "▲▼◀▶ Browse    OK Watch    HOLD OK Options    BACK Close",
     "lineupTitle": "Everything on this channel",
     "lineupRowHint": "See every show, episode and movie, and take any off",
     "lineupMovies": "Movies",
@@ -2867,6 +2867,16 @@
       "other": "Switching in ${n} seconds"
     },
     "reminderWatchNow": "Watch now",
-    "reminderStay": "Stay here"
+    "reminderStay": "Stay here",
+    "openToGuide": "Start in the guide",
+    "openToGuideDescription": "Plezy opens to the channel guide on this TV. Back leaves it.",
+    "watchChannel": "Watch ${channel}",
+    "remindMeAt": "Remind me at ${time}",
+    "starsOutOfFive": "${stars} of 5 stars",
+    "starsKeys": "Left / Right by half a star · Select to save",
+    "watchedBeforeOn": "You've watched this · last ${date}",
+    "watchedBefore": "You've watched this",
+    "yourRating": "Your rating · Select to change it",
+    "rateItOnly": "Rate it"
   }
 }

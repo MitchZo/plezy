@@ -1458,8 +1458,8 @@ class Translations$virtualChannels$en {
 	/// en: '${n} min'
 	String minutesShort({required Object n}) => '${n} min';
 
-	/// en: '▲▼◀▶ Browse    OK Watch    BACK Close'
-	String get guideKeys => '▲▼◀▶ Browse    OK Watch    BACK Close';
+	/// en: '▲▼◀▶ Browse    OK Watch    HOLD OK Options    BACK Close'
+	String get guideKeys => '▲▼◀▶ Browse    OK Watch    HOLD OK Options    BACK Close';
 
 	/// en: 'Everything on this channel'
 	String get lineupTitle => 'Everything on this channel';
@@ -1547,6 +1547,36 @@ class Translations$virtualChannels$en {
 
 	/// en: 'Stay here'
 	String get reminderStay => 'Stay here';
+
+	/// en: 'Start in the guide'
+	String get openToGuide => 'Start in the guide';
+
+	/// en: 'Plezy opens to the channel guide on this TV. Back leaves it.'
+	String get openToGuideDescription => 'Plezy opens to the channel guide on this TV. Back leaves it.';
+
+	/// en: 'Watch ${channel}'
+	String watchChannel({required Object channel}) => 'Watch ${channel}';
+
+	/// en: 'Remind me at ${time}'
+	String remindMeAt({required Object time}) => 'Remind me at ${time}';
+
+	/// en: '${stars} of 5 stars'
+	String starsOutOfFive({required Object stars}) => '${stars} of 5 stars';
+
+	/// en: 'Left / Right by half a star · Select to save'
+	String get starsKeys => 'Left / Right by half a star · Select to save';
+
+	/// en: 'You\'ve watched this · last ${date}'
+	String watchedBeforeOn({required Object date}) => 'You\'ve watched this · last ${date}';
+
+	/// en: 'You\'ve watched this'
+	String get watchedBefore => 'You\'ve watched this';
+
+	/// en: 'Your rating · Select to change it'
+	String get yourRating => 'Your rating · Select to change it';
+
+	/// en: 'Rate it'
+	String get rateItOnly => 'Rate it';
 }
 
 // Path: app

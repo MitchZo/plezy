@@ -86,6 +86,9 @@ class VirtualChannelsProvider extends ChangeNotifier {
   List<VirtualChannel> _channels = const [];
   bool _quickStart = false;
   bool _keepDisplayMode = false;
+  bool _openToGuide = false;
+  bool _startupGuideTaken = false;
+  final Completer<void> _firstLoad = Completer<void>();
 
   /// Schedules worked out ahead (by a tune, or [prepareNeighbors]), by
   /// channel id, so the next tune to the channel needs no work.
@@ -117,6 +120,26 @@ class VirtualChannelsProvider extends ChangeNotifier {
     _keepDisplayMode = value;
     notifyListeners();
     await _store.saveKeepDisplayMode(value);
+  }
+
+  /// Whether the app opens to the channel guide (on this TV).
+  bool get openToGuide => _openToGuide;
+
+  Future<void> setOpenToGuide(bool value) async {
+    if (value == _openToGuide) return;
+    _openToGuide = value;
+    notifyListeners();
+    await _store.saveOpenToGuide(value);
+  }
+
+  /// Whether to open the guide now, as the app starts: once per launch,
+  /// with [openToGuide] on and channels to show. Waits for the first
+  /// profile's channels to load.
+  Future<bool> takeStartupGuide() async {
+    if (_startupGuideTaken) return false;
+    _startupGuideTaken = true;
+    await _firstLoad.future.timeout(const Duration(seconds: 20), onTimeout: () {});
+    return _openToGuide && _channels.isNotEmpty;
   }
 
   /// Whether channels are shared through the channel hub, and where it is.
@@ -205,12 +228,14 @@ class VirtualChannelsProvider extends ChangeNotifier {
       _service.clearCache();
     }
     _keepDisplayMode = await _store.loadKeepDisplayMode();
+    _openToGuide = await _store.loadOpenToGuide();
     // Quick when there is no hub: a refused connection answers at once.
     await findHub();
     final loaded = await _store.load(profileId);
     if (_profileId != profileId) return;
     _channels = loaded;
     notifyListeners();
+    if (!_firstLoad.isCompleted) _firstLoad.complete();
   }
 
   /// Add or update [channel] for the active profile.

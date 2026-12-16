@@ -48,13 +48,29 @@ Future<void> offerReminder(
     ],
   );
   if (choice == null || !context.mounted) return;
-  if (choice) {
+  await setReminder(context, channel, item: item, start: start, on: choice);
+}
+
+/// Set ([on]) or cancel the reminder for [item] at [start] on [channel], and
+/// say so.
+Future<void> setReminder(
+  BuildContext context,
+  VirtualChannel channel, {
+  required MediaItem item,
+  required DateTime start,
+  required bool on,
+}) async {
+  final vc = t.virtualChannels;
+  final reminders = context.read<VirtualChannelsProvider>().reminders;
+  final time = ztvClock(start, is24Hour: MediaQuery.alwaysUse24HourFormatOf(context));
+  final where = '${channel.number} ${channel.name}';
+  if (on) {
     await reminders.add(
       ChannelReminder(
         channelId: channel.id,
         channelNumber: channel.number,
         channelName: channel.name,
-        title: title,
+        title: programTitle(item),
         start: start,
       ),
     );

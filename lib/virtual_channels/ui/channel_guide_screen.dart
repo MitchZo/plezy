@@ -9,6 +9,7 @@ import '../../focus/key_event_utils.dart';
 import '../../i18n/strings.g.dart';
 import '../../media/media_item.dart';
 import '../../utils/app_logger.dart';
+import '../../utils/dialogs.dart';
 import '../../utils/formatters.dart';
 import '../../utils/snackbar_helper.dart';
 import '../../widgets/optimized_media_image.dart';
@@ -17,6 +18,8 @@ import '../channel_schedule.dart';
 import '../program_title.dart';
 import '../virtual_channel.dart';
 import '../virtual_channels_provider.dart';
+import 'channel_editor_screen.dart';
+import 'channel_settings_screen.dart';
 import 'reminder_ui.dart';
 import 'ztv_style.dart';
 
@@ -136,6 +139,70 @@ class _ChannelGuideScreenState extends State<ChannelGuideScreen> {
     showAppSnackBar(context, t.virtualChannels.programAired(title: title, time: time, channel: where));
   }
 
+  /// Load every channel's programs again, after channels changed.
+  void _reload() {
+    setState(() {
+      _programs.clear();
+      _loaded.clear();
+      _highlight = null;
+    });
+    unawaited(_load());
+  }
+
+  /// Open [screen] over the guide, then reload what it may have changed.
+  Future<void> _openOver(Widget screen) async {
+    await Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => screen));
+    if (mounted) _reload();
+  }
+
+  /// What to do with [channel]: Select on its name, or hold Select on one of
+  /// its programs (a later [program] can get a reminder). Channels are added
+  /// and edited from here too.
+  Future<void> _options(VirtualChannel channel, {ScheduledProgram? program, MediaItem? item}) async {
+    final vc = t.virtualChannels;
+    final reminders = context.read<VirtualChannelsProvider>().reminders;
+    await reminders.load();
+    if (!mounted) return;
+    final is24Hour = MediaQuery.alwaysUse24HourFormatOf(context);
+    final where = '${channel.number} ${channel.name}';
+    final later = program != null && item != null && program.start.isAfter(DateTime.now())
+        ? (program: program, item: item, set: reminders.has(channel.id, program.start))
+        : null;
+    final choice = await showOptionPickerDialog<_GuideAction>(
+      context,
+      title: later == null ? where : '${programTitle(later.item)} · $where',
+      options: [
+        (icon: Symbols.play_arrow_rounded, label: vc.watchChannel(channel: where), value: .watch),
+        if (later != null)
+          later.set
+              ? (icon: Symbols.notifications_off_rounded, label: vc.reminderCancel, value: .remind)
+              : (
+                  icon: Symbols.notifications_active_rounded,
+                  label: vc.remindMeAt(time: ztvClock(later.program.start, is24Hour: is24Hour)),
+                  value: .remind,
+                ),
+        (icon: Symbols.edit_rounded, label: vc.editChannel, value: .edit),
+        (icon: Symbols.add_rounded, label: vc.newChannel, value: .add),
+        (icon: Symbols.settings_rounded, label: vc.channelSettings, value: .settings),
+      ],
+    );
+    if (choice == null || !mounted) return;
+    switch (choice) {
+      case _GuideAction.watch:
+        final tuned = await tuneToChannel(context, channel);
+        if (!tuned && mounted) showErrorSnackBar(context, vc.nothingOnNow(channel: channel.name));
+      case _GuideAction.remind:
+        if (later == null) return;
+        await setReminder(context, channel, item: later.item, start: later.program.start, on: !later.set);
+      case _GuideAction.edit:
+        await _openOver(ChannelEditorScreen(channel: channel));
+      case _GuideAction.add:
+        await _openOver(const ChannelEditorScreen());
+      case _GuideAction.settings:
+        await _openOver(const ChannelSettingsScreen());
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final vc = t.virtualChannels;
@@ -162,7 +229,37 @@ class _ChannelGuideScreenState extends State<ChannelGuideScreen> {
                   _Details(highlight: _highlight, now: now, is24Hour: is24Hour),
                   Expanded(
                     child: channels.isEmpty
-                        ? Center(child: Text(vc.noChannelsYet, style: Ztv.text(22, color: Ztv.mist)))
+                        ? Center(
+                            child: Column(
+                              mainAxisSize: .min,
+                              children: [
+                                Text(vc.noChannelsYet, style: Ztv.text(22, color: Ztv.mist)),
+                                const SizedBox(height: 16),
+                                FocusableWrapper(
+                                  autofocus: true,
+                                  disableScale: true,
+                                  delegateFocusBorder: true,
+                                  onSelect: () => unawaited(_openOver(const ChannelEditorScreen())),
+                                  semanticLabel: vc.newChannel,
+                                  child: GestureDetector(
+                                    onTap: () => unawaited(_openOver(const ChannelEditorScreen())),
+                                    child: ZtvBox(
+                                      tone: ZtvTone.badge,
+                                      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
+                                      child: Row(
+                                        mainAxisSize: .min,
+                                        children: [
+                                          const Icon(Symbols.add_rounded, size: 20),
+                                          const SizedBox(width: 8),
+                                          Text(vc.newChannel, style: Ztv.text(18, weight: FontWeight.w700)),
+                                        ],
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          )
                         : SingleChildScrollView(
                             padding: const EdgeInsets.fromLTRB(40, 0, 40, 12),
                             child: Row(
@@ -189,9 +286,15 @@ class _ChannelGuideScreenState extends State<ChannelGuideScreen> {
                                           padding: const EdgeInsets.only(top: _gap),
                                           child: SizedBox(
                                             height: _rowHeight,
-                                            child: ZtvBox(
-                                              tone: ZtvTone.channel,
-                                              padding: const EdgeInsets.symmetric(horizontal: 12),
+                                            child: _ChannelLabel(
+                                              semanticLabel: vc.channelSemantic(
+                                                number: channel.number,
+                                                name: channel.name,
+                                              ),
+                                              onSelect: () => unawaited(_options(channel)),
+                                              onLongPress: () => unawaited(
+                                                _openOver(ChannelEditorScreen(channel: channel)),
+                                              ),
                                               child: Row(
                                                 children: [
                                                   SizedBox(
@@ -275,6 +378,9 @@ class _ChannelGuideScreenState extends State<ChannelGuideScreen> {
                                                                   width: cell.length * _minuteWidth,
                                                                   item: item,
                                                                   reminder: reminders.has(channel.id, program.start),
+                                                                  onLongPress: () => unawaited(
+                                                                    _options(channel, program: program, item: item),
+                                                                  ),
                                                                   continued: program.start.isBefore(_from),
                                                                   onAir: program.airsAt(now),
                                                                   onFocus: () => setState(
@@ -455,6 +561,7 @@ class _ProgramCell extends StatelessWidget {
     required this.width,
     required this.item,
     required this.reminder,
+    required this.onLongPress,
     required this.continued,
     required this.onAir,
     required this.onFocus,
@@ -467,6 +574,9 @@ class _ProgramCell extends StatelessWidget {
 
   /// A reminder is set for it.
   final bool reminder;
+
+  /// Hold Select: the channel's options.
+  final VoidCallback onLongPress;
 
   /// It began before the guide's first half hour.
   final bool continued;
@@ -483,13 +593,16 @@ class _ProgramCell extends StatelessWidget {
         autoScroll: true,
         disableScale: true,
         delegateFocusBorder: true,
+        enableLongPress: true,
         onSelect: onSelect,
+        onLongPress: onLongPress,
         onFocusChange: (focused) {
           if (focused) onFocus();
         },
         semanticLabel: onAir ? '$title, ${t.virtualChannels.onNow}' : title,
         child: GestureDetector(
           onTap: onSelect,
+          onLongPress: onLongPress,
           child: ZtvBox(
             tone: toneFor(item),
             padding: const EdgeInsets.symmetric(horizontal: 8),
@@ -516,4 +629,38 @@ class _ProgramCell extends StatelessWidget {
       ),
     );
   }
+}
+
+enum _GuideAction { watch, remind, edit, add, settings }
+
+/// A channel's number and name at the left of the guide. Select opens its
+/// options; holding Select edits it.
+class _ChannelLabel extends StatelessWidget {
+  const _ChannelLabel({
+    required this.semanticLabel,
+    required this.onSelect,
+    required this.onLongPress,
+    required this.child,
+  });
+
+  final String semanticLabel;
+  final VoidCallback onSelect;
+  final VoidCallback onLongPress;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => FocusableWrapper(
+    autoScroll: true,
+    disableScale: true,
+    delegateFocusBorder: true,
+    enableLongPress: true,
+    onSelect: onSelect,
+    onLongPress: onLongPress,
+    semanticLabel: semanticLabel,
+    child: GestureDetector(
+      onTap: onSelect,
+      onLongPress: onLongPress,
+      child: ZtvBox(tone: ZtvTone.channel, padding: const EdgeInsets.symmetric(horizontal: 12), child: child),
+    ),
+  );
 }
