@@ -3,9 +3,11 @@
 library;
 
 import 'dart:async';
+import 'dart:collection';
 import 'dart:convert';
 
 import '../media/media_item.dart';
+import '../utils/app_logger.dart';
 import 'channel_schedule.dart';
 import 'lineup_resolver.dart';
 import 'seasons.dart';
@@ -56,21 +58,41 @@ class ChannelRun {
 /// (so newly added items join on their own), and saves every channel's
 /// playout state through a [VirtualChannelStore] so rotations survive
 /// restarts and never repeat an item early.
+///
+/// Lineups come from the first that has a fresh one: this TV's memory, the
+/// channel hub (another TV resolved it), this TV's saved copy, then the
+/// servers. One older than [lineupTtl] (up to [staleFor]) is used at once
+/// while a fresh one loads in the background. When the servers fail, or come
+/// back empty where there were items, the last good lineup stays on, however
+/// old: a channel never goes blank because a server or the hub is away.
 class VirtualChannelService {
   VirtualChannelService({
     required this._resolver,
     required this._store,
     this.lineupTtl = const Duration(hours: 6),
+    this.staleFor = const Duration(days: 14),
     this.horizon = const Duration(hours: 24),
     this.utc = false,
     this._now = DateTime.now,
-  });
+    int maxServerLoads = 3,
+  }) : _gate = _LoadGate(maxServerLoads);
 
   final LineupResolver _resolver;
   final VirtualChannelStore _store;
   final DateTime Function() _now;
 
   final Duration lineupTtl;
+
+  /// How old a lineup may be and still be used while a fresh one loads.
+  final Duration staleFor;
+
+  /// At most this many lineups load from the servers at once, so 100
+  /// channels don't send hundreds of requests together. Loads a viewer
+  /// waits on go before background refreshes.
+  final _LoadGate _gate;
+
+  /// Lineups being refreshed in the background.
+  final Set<String> _refreshing = {};
 
   /// How far ahead each run generates the schedule.
   final Duration horizon;
@@ -166,25 +188,42 @@ class VirtualChannelService {
   /// The candidates (every movie, every episode of its shows) are fetched
   /// once and cached; matching them is quick.
   Future<Map<String, List<MediaItem>>> seasonalItems(SeasonalPlan plan, {bool refresh = false}) async {
-    final candidates = <MediaItem>[
+    // The candidates can be a whole library: kept in memory only, never
+    // shared or saved. What is kept and shared is each season's matches.
+    Future<List<MediaItem>>? candidates;
+    Future<List<MediaItem>> allCandidates() => candidates ??= () async => [
       if (plan.movies)
-        ...await _items('all-movies', () => _resolver.resolveMovies(const MovieRule()), refresh: refresh),
+        ...await _items(
+          'all-movies',
+          () => _resolver.resolveMovies(const MovieRule()),
+          refresh: refresh,
+          keep: false,
+        ),
       if (plan.episodes)
         ...await _items(
           'episodes:${jsonEncode([for (final s in plan.shows) s.toJson()])}',
           () => _resolver.allEpisodesOf(plan.shows),
           refresh: refresh,
+          keep: false,
         ),
-    ];
+    ]();
+    final planKey = {
+      'movies': plan.movies,
+      'episodes': plan.episodes,
+      'shows': [for (final s in plan.shows) s.toJson()],
+    };
     final result = <String, List<MediaItem>>{};
     for (final entry in plan.entries) {
-      final listedPool = ContentPool(sources: entry.sources);
-      final listed = entry.sources.isEmpty
-          ? const <MediaItem>[]
-          : await _items('pool:${jsonEncode(listedPool.toJson())}', () {
-              return _resolver.resolvePool(listedPool);
-            }, refresh: refresh);
-      result[entry.id] = seasonItems(entry, candidates, listed: listed);
+      final key = 'season:${jsonEncode({...planKey, 'entry': entry.toJson()})}';
+      result[entry.id] = await _items(key, () async {
+        final listedPool = ContentPool(sources: entry.sources);
+        final listed = entry.sources.isEmpty
+            ? const <MediaItem>[]
+            : await _items('pool:${jsonEncode(listedPool.toJson())}', () {
+                return _resolver.resolvePool(listedPool);
+              }, refresh: refresh);
+        return seasonItems(entry, await allCandidates(), listed: listed);
+      }, refresh: refresh, gated: false);
     }
     return result;
   }
@@ -200,19 +239,96 @@ class VirtualChannelService {
     return TuneResult(channel: channel, program: program, item: item, offset: program.offsetAt(now));
   }
 
+  bool _fresh(_CachedItems c) => _now().difference(c.at) < lineupTtl;
+
+  /// [key]'s lineup from the hub or this TV's copy (the newer of the two),
+  /// else from the servers. See the class notes for the order and fallbacks.
   Future<_CachedItems> _loadItems(
     String key,
     Future<List<MediaItem>> Function() load, {
     required bool refresh,
+    required _CachedItems? memory,
+    required bool keep,
+    required bool gated,
   }) async {
-    if (!refresh) {
-      final shared = await _store.loadSharedLineup(key);
-      if (shared != null && _now().difference(shared.at) < lineupTtl) return _CachedItems(shared.items, shared.at);
+    var best = memory;
+    void consider(({List<MediaItem> items, DateTime at})? copy) {
+      if (copy != null && (best == null || copy.at.isAfter(best!.at))) best = _CachedItems(copy.items, copy.at);
     }
-    final items = await load();
+
+    if (keep) {
+      if (!refresh) {
+        final shared = await _store.loadSharedLineup(key);
+        consider(shared);
+        if (shared != null && _fresh(best!)) {
+          // Keep this TV's copy current, for when the hub is away.
+          unawaited(_store.saveLocalLineup(key, shared.items, shared.at));
+          return best!;
+        }
+      }
+      consider(await _store.loadLocalLineup(key));
+    }
+    final found = best;
+    if (!refresh && found != null) {
+      if (_fresh(found)) return found;
+      if (_now().difference(found.at) < staleFor) {
+        _refreshLater(key, load, fallback: found, keep: keep, gated: gated);
+        return found;
+      }
+    }
+    return _resolve(key, load, fallback: found, keep: keep, gated: gated, background: false);
+  }
+
+  /// Load [key] from the servers; with [fallback], keep it when they fail.
+  Future<_CachedItems> _resolve(
+    String key,
+    Future<List<MediaItem>> Function() load, {
+    required _CachedItems? fallback,
+    required bool keep,
+    required bool gated,
+    required bool background,
+  }) async {
+    final List<MediaItem> items;
+    try {
+      items = gated ? await _gate.run(load, background: background) : await load();
+    } catch (e, st) {
+      if (fallback == null) rethrow;
+      appLogger.w('Virtual channels: servers did not answer; keeping the last lineup', error: e, stackTrace: st);
+      return fallback;
+    }
+    // Nothing where there were items: most likely the servers are away (a
+    // resolver leaves out what it can't reach). Keep the last good lineup.
+    if (items.isEmpty && fallback != null && fallback.items.isNotEmpty) {
+      appLogger.w('Virtual channels: a lineup came back empty; keeping the last one');
+      return fallback;
+    }
     final at = _now();
-    unawaited(_store.saveSharedLineup(key, items, at));
+    if (keep) {
+      unawaited(_store.saveSharedLineup(key, items, at));
+      unawaited(_store.saveLocalLineup(key, items, at));
+    }
     return _CachedItems(items, at);
+  }
+
+  /// Refresh [key] in the background; the next run picks it up.
+  void _refreshLater(
+    String key,
+    Future<List<MediaItem>> Function() load, {
+    required _CachedItems fallback,
+    required bool keep,
+    required bool gated,
+  }) {
+    if (!_refreshing.add(key)) return;
+    _cache[key] = fallback;
+    unawaited(() async {
+      try {
+        _cache[key] = await _resolve(key, load, fallback: fallback, keep: keep, gated: gated, background: true);
+      } catch (e) {
+        appLogger.d('Virtual channels: a background lineup refresh failed', error: e);
+      } finally {
+        _refreshing.remove(key);
+      }
+    }());
   }
 
   static List<ScheduleEntry> _entries(List<MediaItem> items) => [for (final item in items) scheduleEntryFor(item)];
@@ -227,20 +343,64 @@ class VirtualChannelService {
   /// edited channel never plays a stale lineup. With a channel hub, a lineup
   /// another TV resolved recently is used instead of resolving it again, and
   /// one resolved here is shared.
-  Future<List<MediaItem>> _items(String key, Future<List<MediaItem>> Function() load, {required bool refresh}) async {
+  ///
+  /// With [keep] false the lineup stays in memory only (too large to share
+  /// or save); [gated] false for one made from other lineups, whose own
+  /// loads take their turns at the servers.
+  Future<List<MediaItem>> _items(
+    String key,
+    Future<List<MediaItem>> Function() load, {
+    required bool refresh,
+    bool keep = true,
+    bool gated = true,
+  }) async {
     final cached = _cache[key];
-    if (!refresh && cached != null && _now().difference(cached.at) < lineupTtl) return cached.items;
+    if (!refresh && cached != null && (_fresh(cached) || _refreshing.contains(key))) return cached.items;
     final pending = _inFlight[key];
     if (pending != null) return (await pending).items;
-    final future = _loadItems(key, load, refresh: refresh);
+    final future = _loadItems(key, load, refresh: refresh, memory: cached, keep: keep, gated: gated);
     _inFlight[key] = future;
     try {
       final result = await future;
-      _cache[key] = result;
+      // A background refresh may have finished first: keep the newer one.
+      if (!(_cache[key]?.at.isAfter(result.at) ?? false)) _cache[key] = result;
       return result.items;
     } finally {
       // Already awaited above; removing it only ends the de-duplication.
       _inFlight.remove(key)?.ignore();
+    }
+  }
+}
+
+/// Lets at most [max] loads run at once; queued loads a viewer waits on go
+/// before background ones.
+class _LoadGate {
+  _LoadGate(this.max);
+
+  final int max;
+  int _running = 0;
+  final Queue<Completer<void>> _waiting = Queue();
+  final Queue<Completer<void>> _waitingBackground = Queue();
+
+  Future<T> run<T>(Future<T> Function() task, {bool background = false}) async {
+    if (_running >= max) {
+      final turn = Completer<void>();
+      (background ? _waitingBackground : _waiting).add(turn);
+      await turn.future;
+    } else {
+      _running++;
+    }
+    try {
+      return await task();
+    } finally {
+      // Hand the slot straight to the next in line, or free it.
+      if (_waiting.isNotEmpty) {
+        _waiting.removeFirst().complete();
+      } else if (_waitingBackground.isNotEmpty) {
+        _waitingBackground.removeFirst().complete();
+      } else {
+        _running--;
+      }
     }
   }
 }

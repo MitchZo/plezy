@@ -1658,6 +1658,12 @@ class Translations$virtualChannels$en {
 		one: '${n} show or movie',
 		other: '${n} shows and movies',
 	);
+
+	/// en: 'On Demand'
+	String get onDemand => 'On Demand';
+
+	/// en: 'No movie or show libraries yet.'
+	String get onDemandEmpty => 'No movie or show libraries yet.';
 }
 
 // Path: app

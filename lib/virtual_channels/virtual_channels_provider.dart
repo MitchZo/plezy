@@ -11,6 +11,7 @@ import '../media/media_item.dart';
 import '../media/media_kind.dart';
 import '../media/media_server_client.dart';
 import '../utils/app_logger.dart';
+import 'channel_files.dart';
 import 'channel_playback_controller.dart';
 import 'channel_schedule.dart';
 import 'hub/channel_hub.dart';
@@ -36,7 +37,8 @@ class VirtualChannelsProvider extends ChangeNotifier {
     this.joinUpcomingWithin = const Duration(minutes: 30),
   }) : _hub = hub ?? ChannelHub(),
        _ownsHub = hub == null {
-    _store = store ?? VirtualChannelStore(hub: _hub);
+    _store = store ?? VirtualChannelStore(hub: _hub, files: _files);
+    unawaited(_store.tidyLocalLineups());
     _service = service ?? VirtualChannelService(resolver: _resolver, store: _store, now: _now);
     _hubChanges = _hub.changes.listen(_onHubChange);
     _hub.addListener(notifyListeners);
@@ -71,7 +73,11 @@ class VirtualChannelsProvider extends ChangeNotifier {
   late final LineupResolver _resolver = LineupResolver(
     clients: _clients,
     goal: () => _quickStart ? CopyGoal.quickStart : CopyGoal.bestPicture,
+    files: _files,
   );
+
+  /// This TV's cache folder for channel data (see [ChannelFiles]).
+  final ChannelFiles _files = ChannelFiles();
   late final VirtualChannelService _service;
   final DateTime Function() _now;
 

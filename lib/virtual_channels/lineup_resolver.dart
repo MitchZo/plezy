@@ -2,6 +2,9 @@
 /// using the connected servers.
 library;
 
+import 'dart:async';
+import 'dart:convert';
+
 import '../media/library_query.dart';
 import '../media/media_filter.dart';
 import '../media/media_item.dart';
@@ -10,6 +13,7 @@ import '../media/media_library.dart';
 import '../media/media_server_client.dart';
 import '../services/plex_client.dart';
 import '../utils/app_logger.dart';
+import 'channel_files.dart';
 import 'channel_schedule.dart';
 import 'seasons.dart' show isTakenOff;
 import 'server_preference.dart';
@@ -30,7 +34,12 @@ class LineupResolver {
     this.pageSize = 200,
     this.maxShowsPerRule = 300,
     CopyGoal Function()? goal,
+    this._files,
   }) : _goal = goal ?? _bestPicture;
+
+  /// Where the copies found on other servers are remembered between
+  /// launches (none in tests).
+  final ChannelFiles? _files;
 
   final Map<String, MediaServerClient> Function() _clients;
 
@@ -283,7 +292,12 @@ class LineupResolver {
     final clients = _clients();
     if (clients.length < 2) return const [];
     final key = '${source.serverId}|${source.showId}|${(clients.keys.toList()..sort()).join(',')}';
-    final found = _copiesFound.putIfAbsent(key, () => _findOtherCopies(source, client, clients));
+    final found = _copiesFound.putIfAbsent(key, () async {
+      if (await _rememberedCopies(key) case final known?) return known;
+      final copies = await _findOtherCopies(source, client, clients);
+      unawaited(_rememberCopies(key, copies));
+      return copies;
+    });
     try {
       final ids = await found;
       final copies = <({MediaServerClient client, String showId})>[];
@@ -302,6 +316,56 @@ class LineupResolver {
   }
 
   final Map<String, Future<List<({String serverId, String showId})>>> _copiesFound = {};
+
+  /// How long copies found on other servers are trusted before looking
+  /// again (a show added to another server is picked up after this).
+  static const copiesKeptFor = Duration(days: 7);
+  static const _copiesFile = 'copies.json';
+
+  /// Copies remembered from earlier launches, by show and set of servers.
+  Future<Map<String, Object?>>? _remembered;
+
+  Future<Map<String, Object?>> _loadRemembered() => _remembered ??= () async {
+    final raw = await _files?.read(_copiesFile);
+    if (raw == null) return <String, Object?>{};
+    try {
+      return (jsonDecode(raw) as Map).cast<String, Object?>();
+    } catch (_) {
+      return <String, Object?>{};
+    }
+  }();
+
+  Future<List<({String serverId, String showId})>?> _rememberedCopies(String key) async {
+    if (_files == null) return null;
+    final entry = (await _loadRemembered())[key];
+    if (entry is! Map || entry['at'] is! num || entry['copies'] is! List) return null;
+    final at = DateTime.fromMillisecondsSinceEpoch((entry['at'] as num).toInt());
+    if (DateTime.now().difference(at) > copiesKeptFor) return null;
+    return [
+      for (final copy in entry['copies'] as List)
+        if (copy case {'serverId': final String serverId, 'showId': final String showId})
+          (serverId: serverId, showId: showId),
+    ];
+  }
+
+  Timer? _saveRemembered;
+
+  Future<void> _rememberCopies(String key, List<({String serverId, String showId})> copies) async {
+    final files = _files;
+    if (files == null) return;
+    final remembered = await _loadRemembered();
+    remembered[key] = {
+      'at': DateTime.now().millisecondsSinceEpoch,
+      'copies': [for (final c in copies) {'serverId': c.serverId, 'showId': c.showId}],
+    };
+    // One write for a burst of finds (a lineup finds many shows at once).
+    _saveRemembered?.cancel();
+    _saveRemembered = Timer(const Duration(seconds: 2), () {
+      final cutoff = DateTime.now().subtract(copiesKeptFor).millisecondsSinceEpoch;
+      remembered.removeWhere((_, v) => v is! Map || v['at'] is! num || (v['at'] as num) < cutoff);
+      unawaited(files.write(_copiesFile, jsonEncode(remembered)));
+    });
+  }
 
   Future<List<({String serverId, String showId})>> _findOtherCopies(
     ShowSource source,

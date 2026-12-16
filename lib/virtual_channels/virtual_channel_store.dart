@@ -10,9 +10,11 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../media/media_item.dart';
 import '../utils/app_logger.dart';
+import 'channel_files.dart';
 import 'channel_schedule.dart';
 import 'hub/channel_hub.dart';
 import 'hub/hub_client.dart';
+import 'lineup_snapshot.dart';
 import 'virtual_channel.dart';
 
 /// Per-profile channel list and per-channel playout state, stored as JSON in
@@ -23,10 +25,16 @@ import 'virtual_channel.dart';
 /// Kept out of the Drift database on purpose: no schema migration, no code
 /// generation, and nothing else in the app reads it.
 class VirtualChannelStore {
-  VirtualChannelStore({Future<SharedPreferences> Function()? prefs, this.hub})
-    : _prefs = prefs ?? SharedPreferences.getInstance;
+  VirtualChannelStore({Future<SharedPreferences> Function()? prefs, this.hub, ChannelFiles? files})
+    : _prefs = prefs ?? SharedPreferences.getInstance,
+      _files = files ?? ChannelFiles();
 
   final Future<SharedPreferences> Function() _prefs;
+
+  /// Where the channel lists and playout states are kept: tvOS ends an app
+  /// whose preferences pass about 1 MB, which 100 large channels would. The
+  /// small settings stay in preferences.
+  final ChannelFiles _files;
 
   /// Where channels are shared between TVs, when there is one.
   final ChannelHub? hub;
@@ -63,7 +71,7 @@ class VirtualChannelStore {
   }
 
   Future<List<VirtualChannel>> _loadLocal(String profileId) async {
-    final raw = (await _prefs()).getString('$_channelsPrefix$profileId');
+    final raw = await _readBig('$_channelsPrefix$profileId');
     if (raw == null || raw.isEmpty) return const [];
     try {
       return _decode(jsonDecode(raw), profileId);
@@ -140,7 +148,7 @@ class VirtualChannelStore {
   }
 
   Future<void> _saveLocal(String profileId, List<VirtualChannel> channels) async {
-    await (await _prefs()).setString('$_channelsPrefix$profileId', jsonEncode(_encode(channels)));
+    await _writeBig('$_channelsPrefix$profileId', jsonEncode(_encode(channels)));
   }
 
   /// Change the hub's channel list with [change], retrying when another TV
@@ -207,12 +215,12 @@ class VirtualChannelStore {
       } on HubUnavailable {
         hub!.markUnreachable();
       }
-      await (await _prefs()).remove('$_hubPlayoutPrefix$channelId');
+      await _removeBig('$_hubPlayoutPrefix$channelId');
       return channels;
     }
     final channels = apply(await _loadLocal(profileId));
     await _saveLocal(profileId, channels);
-    await (await _prefs()).remove(_playoutKey(profileId, channelId));
+    await _removeBig(_playoutKey(profileId, channelId));
     return channels;
   }
 
@@ -234,7 +242,7 @@ class VirtualChannelStore {
         hub!.markUnreachable();
       }
     }
-    final raw = (await _prefs()).getString('$_hubPlayoutPrefix$channelId');
+    final raw = await _readBig('$_hubPlayoutPrefix$channelId');
     return (state: raw == null ? null : _decodePlayout(jsonDecode(raw), channelId), rev: null);
   }
 
@@ -247,7 +255,7 @@ class VirtualChannelStore {
   /// can start again from theirs.
   Future<bool> savePlayoutIf(String profileId, String channelId, PlayoutState state, {int? rev}) async {
     if (!_shared) {
-      await (await _prefs()).setString(_playoutKey(profileId, channelId), jsonEncode(state.toJson()));
+      await _writeBig(_playoutKey(profileId, channelId), jsonEncode(state.toJson()));
       return true;
     }
     final transport = hub!.transport;
@@ -268,7 +276,7 @@ class VirtualChannelStore {
   }
 
   Future<PlayoutState?> _loadLocalPlayout(String profileId, String channelId) async {
-    final raw = (await _prefs()).getString(_playoutKey(profileId, channelId));
+    final raw = await _readBig(_playoutKey(profileId, channelId));
     if (raw == null || raw.isEmpty) return null;
     return _decodePlayout(jsonDecode(raw), channelId);
   }
@@ -283,11 +291,11 @@ class VirtualChannelStore {
   }
 
   Future<void> _saveHubPlayoutCopy(String channelId, PlayoutState state) async {
-    await (await _prefs()).setString('$_hubPlayoutPrefix$channelId', jsonEncode(state.toJson()));
+    await _writeBig('$_hubPlayoutPrefix$channelId', jsonEncode(state.toJson()));
   }
 
   Future<({int rev, List<VirtualChannel> channels, bool edited})?> _loadHubCopy() async {
-    final raw = (await _prefs()).getString(_hubChannelsKey);
+    final raw = await _readBig(_hubChannelsKey);
     if (raw == null) return null;
     try {
       final json = jsonDecode(raw) as Map;
@@ -303,25 +311,20 @@ class VirtualChannelStore {
   }
 
   Future<void> _saveHubCopy(int rev, List<VirtualChannel> channels, {required bool edited}) async {
-    await (await _prefs()).setString(
+    await _writeBig(
       _hubChannelsKey,
       jsonEncode({'rev': rev, 'channels': _encode(channels), if (edited) 'edited': true}),
     );
   }
 
-  /// A lineup another TV resolved and shared, with when it did, or null.
+  /// A lineup another TV resolved and shared, with when it did, or null
+  /// (also when the hub does not answer).
   Future<({List<MediaItem> items, DateTime at})?> loadSharedLineup(String key) async {
     final transport = hub?.transport;
     if (transport == null) return null;
     try {
       final doc = await transport.get(_lineupPath(key));
-      final value = doc?.value;
-      if (value is! Map || value['key'] != key) return null;
-      final items = [
-        for (final item in value['items'] as List)
-          if (item is Map) MediaItem.fromJson(item.cast<String, dynamic>()),
-      ];
-      return (items: items, at: DateTime.fromMillisecondsSinceEpoch((value['at'] as num).toInt()));
+      return _decodeLineup(doc?.value, key);
     } on HubUnavailable {
       hub!.markUnreachable();
     } catch (e, st) {
@@ -336,18 +339,82 @@ class VirtualChannelStore {
     if (transport == null) return;
     try {
       final path = _lineupPath(key);
-      final value = {
-        'key': key,
-        'at': at.millisecondsSinceEpoch,
-        'items': [for (final item in items) item.toJson()],
-      };
-      if (await transport.put(path, value) case HubWritten(:final rev)) hub!.noteOwnWrite(path, rev);
+      if (await transport.put(path, _encodeLineup(key, items, at)) case HubWritten(:final rev)) {
+        hub!.noteOwnWrite(path, rev);
+      }
     } on HubUnavailable {
       hub!.markUnreachable();
     } catch (e, st) {
       appLogger.w('Virtual channels: could not share a lineup', error: e, stackTrace: st);
     }
   }
+
+  /// This TV's own copy of a lineup: what it shows when the hub and the
+  /// servers don't answer, and while a fresh one loads.
+  Future<({List<MediaItem> items, DateTime at})?> loadLocalLineup(String key) async {
+    final raw = await _files.read(_lineupFile(key));
+    if (raw == null) return null;
+    try {
+      return _decodeLineup(jsonDecode(raw), key);
+    } catch (e) {
+      appLogger.d('Virtual channels: a saved lineup is unreadable', error: e);
+      return null;
+    }
+  }
+
+  Future<void> saveLocalLineup(String key, List<MediaItem> items, DateTime at) async {
+    await _files.write(_lineupFile(key), jsonEncode(_encodeLineup(key, items, at)));
+  }
+
+  /// Delete this TV's copies of lineups no channel has used for a month.
+  Future<void> tidyLocalLineups() => _files.prune('lineups', const Duration(days: 30));
+
+  static Map<String, Object?> _encodeLineup(String key, List<MediaItem> items, DateTime at) => {
+    'key': key,
+    'at': at.millisecondsSinceEpoch,
+    'items': [for (final item in items) compactItemJson(item)],
+  };
+
+  static ({List<MediaItem> items, DateTime at})? _decodeLineup(Object? value, String key) {
+    if (value is! Map || value['key'] != key) return null;
+    final items = [
+      for (final item in value['items'] as List)
+        if (item is Map) MediaItem.fromJson(item.cast<String, dynamic>()),
+    ];
+    return (items: items, at: DateTime.fromMillisecondsSinceEpoch((value['at'] as num).toInt()));
+  }
+
+  static String _lineupFile(String key) => 'lineups/${sha1.convert(utf8.encode(key))}.json';
+
+  /// A large value saved under [key]: from its file, or from preferences
+  /// where an older version kept it (then moved to a file).
+  Future<String?> _readBig(String key) async {
+    final fromFile = await _files.read(_fileFor(key));
+    if (fromFile != null) return fromFile;
+    final prefs = await _prefs();
+    final legacy = prefs.getString(key);
+    if (legacy != null && await _files.write(_fileFor(key), legacy)) await prefs.remove(key);
+    return legacy;
+  }
+
+  /// Save a large value: in its file, or in preferences only when files
+  /// can't be written here.
+  Future<void> _writeBig(String key, String value) async {
+    final prefs = await _prefs();
+    if (await _files.write(_fileFor(key), value)) {
+      if (prefs.containsKey(key)) await prefs.remove(key);
+    } else {
+      await _files.delete(_fileFor(key));
+      await prefs.setString(key, value);
+    }
+  }
+
+  Future<void> _removeBig(String key) async {
+    await _files.delete(_fileFor(key));
+    await (await _prefs()).remove(key);
+  }
+
+  static String _fileFor(String key) => 'store/${key.replaceAll(RegExp(r'[^A-Za-z0-9._-]'), '_')}.json';
 
   static String _lineupPath(String key) => 'lineup/${sha1.convert(utf8.encode(key)).toString()}';
 

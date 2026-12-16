@@ -15,6 +15,7 @@ import '../virtual_channels_provider.dart';
 import 'channel_editor_screen.dart';
 import 'channel_guide_screen.dart';
 import 'channel_settings_screen.dart';
+import 'on_demand_screen.dart';
 import 'ztv_style.dart';
 
 /// The Live TV "Channels" tab: the active profile's virtual channels, one
@@ -114,6 +115,14 @@ class ChannelsTabState extends State<ChannelsTab> {
           onSelect: _openGuide,
           onBack: widget.onBack,
         ),
+      _ActionRow(
+        icon: Symbols.video_library_rounded,
+        label: vc.onDemand,
+        onSelect: () => unawaited(
+          Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const OnDemandScreen())),
+        ),
+        onBack: widget.onBack,
+      ),
       _ActionRow(
         icon: Symbols.settings_rounded,
         label: vc.channelSettings,

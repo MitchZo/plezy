@@ -2916,6 +2916,8 @@
     "importTitles": {
       "one": "${n} show or movie",
       "other": "${n} shows and movies"
-    }
+    },
+    "onDemand": "On Demand",
+    "onDemandEmpty": "No movie or show libraries yet."
   }
 }

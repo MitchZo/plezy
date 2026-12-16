@@ -65,29 +65,44 @@ class _ChannelGuideScreenState extends State<ChannelGuideScreen> {
 
   late DateTime _from = guideStart(DateTime.now());
   final Map<String, List<(ScheduledProgram, MediaItem)>> _programs = {};
-  final Set<String> _loaded = {};
   Timer? _tick;
   _Highlight? _highlight;
+
+  /// Rows load as they come near the screen, a few at a time, so a guide of
+  /// 100+ channels opens at once and never asks every server for every
+  /// channel together.
+  final _vertical = ScrollController();
+
+  /// The window each loaded row's programs are for.
+  final Map<String, DateTime> _loadedFor = {};
+  final List<String> _queue = [];
+  final Set<String> _running = {};
+  static const _loadsAtOnce = 4;
+
+  /// Rows past the screen loaded ahead, above and below.
+  static const _aheadAbove = 4;
+  static const _aheadBelow = 8;
+  bool _checkScheduled = false;
 
   @override
   void initState() {
     super.initState();
-    unawaited(_load());
+    _vertical.addListener(_loadNearView);
     // Keep the "now" marking and the window current while the guide is open.
     _tick = Timer.periodic(const Duration(minutes: 1), (_) {
       final start = guideStart(DateTime.now());
       if (start != _from) {
         _from = start;
-        unawaited(_load());
-      } else {
-        setState(() {});
+        _loadNearView();
       }
+      setState(() {});
     });
   }
 
   @override
   void dispose() {
     _tick?.cancel();
+    _vertical.dispose();
     super.dispose();
   }
 
@@ -96,28 +111,91 @@ class _ChannelGuideScreenState extends State<ChannelGuideScreen> {
   /// What [channel] airs in the window, once loaded.
   List<(ScheduledProgram, MediaItem)> _programsOn(VirtualChannel channel) => _programs[channel.id] ?? const [];
 
-  Future<void> _load() async {
+  /// Queue the rows on screen (and a few either side) that have no
+  /// programs for the current window yet; those on screen go first.
+  void _loadNearView() {
+    if (!mounted) return;
+    final channels = context.read<VirtualChannelsProvider>().channels;
+    if (channels.isEmpty) return;
+    const rowPitch = _rowHeight + _gap;
+    var first = 0;
+    var last = 12;
+    if (_vertical.hasClients) {
+      final position = _vertical.position;
+      first = ((position.pixels - _headerHeight) / rowPitch).floor();
+      last = ((position.pixels + position.viewportDimension - _headerHeight) / rowPitch).ceil();
+    }
+    int at(int i) => i < 0 ? 0 : (i > channels.length ? channels.length : i);
+    final onScreen = [for (var i = at(first); i < at(last + 1); i++) channels[i].id];
+    final around = [
+      for (var i = at(first - _aheadAbove); i < at(first); i++) channels[i].id,
+      for (var i = at(last + 1); i < at(last + 1 + _aheadBelow); i++) channels[i].id,
+    ];
+    final wanted = [
+      for (final id in [...onScreen, ...around])
+        if (_loadedFor[id] != _from && !_running.contains(id)) id,
+    ];
+    if (wanted.isEmpty) return;
+    // What the viewer moved to goes ahead of what was queued before.
+    _queue
+      ..removeWhere(wanted.contains)
+      ..insertAll(0, wanted);
+    _pump();
+  }
+
+  void _pump() {
     final provider = context.read<VirtualChannelsProvider>();
+    while (_running.length < _loadsAtOnce && _queue.isNotEmpty) {
+      final id = _queue.removeAt(0);
+      final channel = provider.channelById(id);
+      if (channel == null || _loadedFor[id] == _from) continue;
+      _running.add(id);
+      unawaited(_loadOne(provider, channel));
+    }
+  }
+
+  Future<void> _loadOne(VirtualChannelsProvider provider, VirtualChannel channel) async {
     final from = _from;
-    for (final channel in provider.channels) {
-      try {
-        final run = await provider.schedule(channel, until: from.add(guideSpan));
-        if (!mounted || from != _from) return;
+    try {
+      final run = await provider.schedule(channel, until: from.add(guideSpan));
+      if (!mounted) return;
+      setState(() {
+        _programs[channel.id] = run == null ? const [] : run.guide(from, from.add(guideSpan));
+        _loadedFor[channel.id] = from;
+        // Until the remote moves, the details show the first channel's
+        // program on now.
+        if (_highlight == null && _programs[channel.id]!.isNotEmpty) {
+          final (program, item) = _programs[channel.id]!.first;
+          _highlight = (channel: channel, program: program, item: item);
+        }
+      });
+    } catch (e, st) {
+      appLogger.w('Virtual channels: guide could not load ${channel.name}', error: e, stackTrace: st);
+      if (mounted) {
         setState(() {
-          _programs[channel.id] = run == null ? const [] : run.guide(from, from.add(guideSpan));
-          _loaded.add(channel.id);
-          // Until the remote moves, the details show the first channel's
-          // program on now.
-          if (_highlight == null && _programs[channel.id]!.isNotEmpty) {
-            final (program, item) = _programs[channel.id]!.first;
-            _highlight = (channel: channel, program: program, item: item);
-          }
+          _programs.putIfAbsent(channel.id, () => const []);
+          _loadedFor[channel.id] = from;
         });
-      } catch (e, st) {
-        appLogger.w('Virtual channels: guide could not load ${channel.name}', error: e, stackTrace: st);
-        if (mounted) setState(() => _loaded.add(channel.id));
+      }
+    } finally {
+      _running.remove(channel.id);
+      if (mounted) {
+        // The window may have moved on meanwhile: this row's turn again.
+        if (from != _from) _loadNearView();
+        _pump();
       }
     }
+  }
+
+  /// After a build, load whatever new rows came near the screen (channels
+  /// added, the first frame).
+  void _checkAfterBuild() {
+    if (_checkScheduled) return;
+    _checkScheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _checkScheduled = false;
+      _loadNearView();
+    });
   }
 
   Future<void> _select(VirtualChannel channel, ScheduledProgram program, MediaItem item) async {
@@ -139,14 +217,15 @@ class _ChannelGuideScreenState extends State<ChannelGuideScreen> {
     showAppSnackBar(context, t.virtualChannels.programAired(title: title, time: time, channel: where));
   }
 
-  /// Load every channel's programs again, after channels changed.
+  /// Load the channels' programs again, after channels changed.
   void _reload() {
     setState(() {
       _programs.clear();
-      _loaded.clear();
+      _loadedFor.clear();
+      _queue.clear();
       _highlight = null;
     });
-    unawaited(_load());
+    _loadNearView();
   }
 
   /// Open [screen] over the guide, then reload what it may have changed.
@@ -212,6 +291,7 @@ class _ChannelGuideScreenState extends State<ChannelGuideScreen> {
     final is24Hour = MediaQuery.alwaysUse24HourFormatOf(context);
     final width = guideSpan.inMinutes * _minuteWidth;
     final now = DateTime.now();
+    _checkAfterBuild();
 
     return Scaffold(
       backgroundColor: Ztv.navy,
@@ -261,6 +341,7 @@ class _ChannelGuideScreenState extends State<ChannelGuideScreen> {
                             ),
                           )
                         : SingleChildScrollView(
+                            controller: _vertical,
                             padding: const EdgeInsets.fromLTRB(40, 0, 40, 12),
                             child: Row(
                               crossAxisAlignment: .start,
@@ -364,7 +445,7 @@ class _ChannelGuideScreenState extends State<ChannelGuideScreen> {
                                               padding: const EdgeInsets.only(top: _gap),
                                               child: SizedBox(
                                                 height: _rowHeight,
-                                                child: _loaded.contains(channel.id)
+                                                child: _programs.containsKey(channel.id)
                                                     ? Stack(
                                                         children: [
                                                           for (final (program, item) in _programsOn(channel))
