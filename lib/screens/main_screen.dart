@@ -72,6 +72,8 @@ import 'libraries/library_quick_picker_sheet.dart';
 import 'libraries/libraries_screen.dart';
 import 'livetv/live_tv_screen.dart';
 import '../virtual_channels/ui/channel_guide_screen.dart';
+import '../virtual_channels/ui/channels_tab.dart';
+import '../virtual_channels/ui/ztv_style.dart' show Ztv;
 import '../virtual_channels/virtual_channels_provider.dart';
 import 'search_screen.dart';
 import 'downloads/downloads_screen.dart';
@@ -1510,6 +1512,13 @@ class _MainScreenState extends State<MainScreen>
   }
 
   bool get _shouldPassTvosMenuToSystem {
+    // Ztv home is the root: Menu there goes to the Apple TV home screen.
+    if (_ztvHomeShown) {
+      return PlatformDetector.isAppleTV() &&
+          !_isShowingProfileSelection &&
+          !_isOverlaySheetOpen &&
+          ModalRoute.of(context)?.isCurrent == true;
+    }
     final tabs = _getVisibleTabs(_isOffline);
     return shouldPassTvosMenuToSystem(
       isAppleTV: PlatformDetector.isAppleTV(),
@@ -2073,7 +2082,16 @@ class _MainScreenState extends State<MainScreen>
     return _buildContent(context, useSideNav);
   }
 
+  /// Ztv is showing as the home screen in place of the side menu.
+  bool _ztvHomeShown = false;
+
   Widget _buildContent(BuildContext context, bool useSideNav) {
+    final ztvHome = useSideNav && context.select<VirtualChannelsProvider, bool>((p) => p.ztvHome);
+    if (ztvHome != _ztvHomeShown) {
+      _ztvHomeShown = ztvHome;
+      WidgetsBinding.instance.addPostFrameCallback((_) => _updateTvosMenuPassthrough());
+    }
+    if (ztvHome) return _buildZtvHome(context);
     if (useSideNav) {
       return SettingValueBuilder<bool>(
         pref: SettingsService.alwaysKeepSidebarOpen,
@@ -2231,6 +2249,40 @@ class _MainScreenState extends State<MainScreen>
         child: PlatformDetector.shouldUseLandscapeNavigationRail(context)
             ? _buildLandscapeShell(context)
             : _buildPortraitShell(context),
+      ),
+    );
+  }
+
+  /// Ztv as the whole home screen: the channels, guide, On Demand, search,
+  /// settings and profile, with no side menu. (Channel settings › Ztv home
+  /// brings the side menu back.) Back at the top leaves the app, as it does
+  /// from the side menu's home.
+  Widget _buildZtvHome(BuildContext context) {
+    return OverlaySheetHost(
+      onOpenChanged: _handleOverlaySheetOpenChanged,
+      canPop: false,
+      child: ScaffoldMessenger(
+        key: ProfileNavigationScope.of(context).mainScaffoldMessengerKey,
+        child: LayoutBuilder(
+          builder: (context, constraints) => MainScreenFocusScope(
+            // There is no side menu to go to.
+            focusSidebar: () {},
+            sideNavigationWidth: 0,
+            reservedSideNavigationWidth: 0,
+            foregroundLeft: 0,
+            foregroundWidth: constraints.maxWidth,
+            viewportWidth: constraints.maxWidth,
+            child: Scaffold(
+              backgroundColor: Ztv.navy,
+              body: ChannelsTab(
+                home: true,
+                onBack: () {
+                  _handleMainBack();
+                },
+              ),
+            ),
+          ),
+        ),
       ),
     );
   }

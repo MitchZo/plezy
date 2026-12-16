@@ -103,7 +103,9 @@ class HouseholdRooms extends ChangeNotifier {
     return _id = id;
   }
 
-  /// What the other TVs have on now, by name.
+  /// What the other TVs have on now, by name. (This TV's own status is
+  /// left out once its id is known, which [refresh] and every read make sure
+  /// of: after a restart it would otherwise show up as another TV.)
   List<RoomStatus> others() {
     final now = _now();
     return [
@@ -198,6 +200,7 @@ class HouseholdRooms extends ChangeNotifier {
   Future<void> refresh() async {
     final transport = _hub.transport;
     if (transport == null) return;
+    await id();
     try {
       final paths = [
         for (final change in (await transport.changes(0)).changes)
@@ -215,6 +218,7 @@ class HouseholdRooms extends ChangeNotifier {
   Future<void> _read(String path, {bool notify = true}) async {
     final transport = _hub.transport;
     if (transport == null) return;
+    await id();
     try {
       final id = path.substring('device/'.length);
       final status = RoomStatus.fromJson(id, (await transport.get(path))?.value);

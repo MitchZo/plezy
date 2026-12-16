@@ -2929,6 +2929,12 @@
       "other": "${n} shows and movies"
     },
     "onDemand": "On Demand",
-    "onDemandEmpty": "No movie or show libraries yet."
+    "onDemandEmpty": "No movie or show libraries yet.",
+    "ztvHome": "Ztv home",
+    "ztvHomeDescription": "Ztv replaces Plezy's side menu on this TV. Turn off to get the menu back.",
+    "homeSearch": "Search",
+    "homeAppSettings": "Plezy settings",
+    "homeProfile": "Profile",
+    "homeSwitchProfile": "Switch profile"
   }
 }

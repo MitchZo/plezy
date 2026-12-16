@@ -93,6 +93,7 @@ class VirtualChannelsProvider extends ChangeNotifier {
   bool _quickStart = false;
   bool _keepDisplayMode = false;
   bool _openToGuide = false;
+  bool _ztvHome = true;
   bool _startupGuideTaken = false;
   final Completer<void> _firstLoad = Completer<void>();
 
@@ -126,6 +127,16 @@ class VirtualChannelsProvider extends ChangeNotifier {
     _keepDisplayMode = value;
     notifyListeners();
     await _store.saveKeepDisplayMode(value);
+  }
+
+  /// Whether Ztv is the home screen, in place of Plezy's side menu (on TVs).
+  bool get ztvHome => _ztvHome;
+
+  Future<void> setZtvHome(bool value) async {
+    if (value == _ztvHome) return;
+    _ztvHome = value;
+    notifyListeners();
+    await _store.saveZtvHome(value);
   }
 
   /// Whether the app opens to the channel guide (on this TV).
@@ -235,6 +246,7 @@ class VirtualChannelsProvider extends ChangeNotifier {
     }
     _keepDisplayMode = await _store.loadKeepDisplayMode();
     _openToGuide = await _store.loadOpenToGuide();
+    _ztvHome = await _store.loadZtvHome();
     // Quick when there is no hub: a refused connection answers at once.
     await findHub();
     final loaded = await _store.load(profileId);

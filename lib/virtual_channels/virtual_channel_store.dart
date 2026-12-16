@@ -440,6 +440,15 @@ class VirtualChannelStore {
     await (await _prefs()).setBool(_keepDisplayModeKey, value);
   }
 
+  static const _ztvHomeKey = 'virtual_channels.v1.ztv_home';
+
+  /// Ztv as the home screen in place of Plezy's side menu (on by default).
+  Future<bool> loadZtvHome() async => (await _prefs()).getBool(_ztvHomeKey) ?? true;
+
+  Future<void> saveZtvHome(bool value) async {
+    await (await _prefs()).setBool(_ztvHomeKey, value);
+  }
+
   static const _openToGuideKey = 'virtual_channels.v1.open_to_guide';
 
   Future<bool> loadOpenToGuide() async => (await _prefs()).getBool(_openToGuideKey) ?? false;

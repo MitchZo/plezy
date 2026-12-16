@@ -6,6 +6,12 @@ import 'package:provider/provider.dart';
 
 import '../../focus/focusable_wrapper.dart';
 import '../../i18n/strings.g.dart';
+import '../../navigation/home_actions.dart';
+import '../../navigation/main_screen_scope.dart';
+import '../../navigation/settings_shortcut.dart';
+import '../../profiles/active_profile_provider.dart';
+import '../../screens/search_screen.dart';
+import '../../screens/settings/settings_screen.dart';
 import '../../utils/dialogs.dart';
 import '../../utils/snackbar_helper.dart';
 import '../channel_launcher.dart';
@@ -22,10 +28,14 @@ import 'ztv_style.dart';
 /// line each (what is on now is in the guide). Select tunes in; the Edit
 /// button (or a long press) opens the editor.
 class ChannelsTab extends StatefulWidget {
-  const ChannelsTab({super.key, this.onNavigateUp, this.onBack});
+  const ChannelsTab({super.key, this.onNavigateUp, this.onBack, this.home = false});
 
   final VoidCallback? onNavigateUp;
   final VoidCallback? onBack;
+
+  /// Shown as the app's home screen (Ztv home, no side menu): adds the Ztv
+  /// logo, Search, Plezy's own settings and the profile to the actions.
+  final bool home;
 
   @override
   State<ChannelsTab> createState() => ChannelsTabState();
@@ -88,6 +98,17 @@ class ChannelsTabState extends State<ChannelsTab> {
     await Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const ChannelSettingsScreen()));
   }
 
+  /// [screen] (one of the side menu's) as a screen of its own: what would
+  /// move focus to the side menu (Back, or Left at its edge) closes it.
+  static Route<void> _standalone(Widget screen, {RouteSettings? settings}) => MaterialPageRoute<void>(
+    settings: settings,
+    builder: (context) => MainScreenFocusScope(
+      focusSidebar: () => unawaited(Navigator.of(context).maybePop()),
+      sideNavigationWidth: 0,
+      child: screen,
+    ),
+  );
+
   Future<void> _openEditor([VirtualChannel? channel]) async {
     await Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => ChannelEditorScreen(channel: channel)));
   }
@@ -99,6 +120,11 @@ class ChannelsTabState extends State<ChannelsTab> {
     final rooms = provider.rooms.others();
     final vc = t.virtualChannels;
     final actions = <Widget>[
+      if (widget.home)
+        const Padding(
+          padding: EdgeInsets.fromLTRB(4, 4, 4, 18),
+          child: Align(alignment: Alignment.centerLeft, child: ZtvBadge(size: 34)),
+        ),
       _ActionRow(
         focusNode: _newChannelFocusNode,
         icon: Symbols.add_rounded,
@@ -123,12 +149,38 @@ class ChannelsTabState extends State<ChannelsTab> {
         ),
         onBack: widget.onBack,
       ),
+      if (widget.home)
+        _ActionRow(
+          icon: Symbols.search_rounded,
+          label: vc.homeSearch,
+          onSelect: () => unawaited(Navigator.of(context).push(_standalone(const SearchScreen()))),
+          onBack: widget.onBack,
+        ),
       _ActionRow(
         icon: Symbols.settings_rounded,
         label: vc.channelSettings,
         onSelect: () => unawaited(_openSettings()),
         onBack: widget.onBack,
       ),
+      if (widget.home) ...[
+        _ActionRow(
+          icon: Symbols.tune_rounded,
+          label: vc.homeAppSettings,
+          onSelect: () => unawaited(
+            Navigator.of(context).push(
+              _standalone(const SettingsScreen(), settings: const RouteSettings(name: kSettingsRouteName)),
+            ),
+          ),
+          onBack: widget.onBack,
+        ),
+        _ActionRow(
+          icon: Symbols.account_circle_rounded,
+          label: context.watch<ActiveProfileProvider>().active?.displayName ?? vc.homeProfile,
+          subtitle: vc.homeSwitchProfile,
+          onSelect: () => openProfilePicker(context),
+          onBack: widget.onBack,
+        ),
+      ],
       // What the other TVs in the house have on (with a channel hub).
       if (rooms.isNotEmpty) ...[
         Padding(

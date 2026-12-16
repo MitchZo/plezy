@@ -1664,6 +1664,24 @@ class Translations$virtualChannels$en {
 
 	/// en: 'No movie or show libraries yet.'
 	String get onDemandEmpty => 'No movie or show libraries yet.';
+
+	/// en: 'Ztv home'
+	String get ztvHome => 'Ztv home';
+
+	/// en: 'Ztv replaces Plezy\'s side menu on this TV. Turn off to get the menu back.'
+	String get ztvHomeDescription => 'Ztv replaces Plezy\'s side menu on this TV. Turn off to get the menu back.';
+
+	/// en: 'Search'
+	String get homeSearch => 'Search';
+
+	/// en: 'Plezy settings'
+	String get homeAppSettings => 'Plezy settings';
+
+	/// en: 'Profile'
+	String get homeProfile => 'Profile';
+
+	/// en: 'Switch profile'
+	String get homeSwitchProfile => 'Switch profile';
 }
 
 // Path: app

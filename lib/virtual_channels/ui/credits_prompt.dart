@@ -61,6 +61,9 @@ class ChannelCreditsPromptState extends State<ChannelCreditsPrompt> {
   Duration? _markerStart;
   bool _visible = false;
   bool _dismissed = false;
+
+  /// Closes the card a moment after a rating or "watched" is saved.
+  Timer? _closeTimer;
   bool _focused = false;
   bool _busy = false;
   _Saved _saved = _Saved.none;
@@ -95,6 +98,7 @@ class ChannelCreditsPromptState extends State<ChannelCreditsPrompt> {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.item.globalKey != widget.item.globalKey) {
       // The next program: a fresh card.
+      _closeTimer?.cancel();
       _visible = false;
       _dismissed = false;
       _saved = _Saved.none;
@@ -111,6 +115,7 @@ class ChannelCreditsPromptState extends State<ChannelCreditsPrompt> {
 
   @override
   void dispose() {
+    _closeTimer?.cancel();
     unawaited(_positionSubscription?.cancel());
     _scopeNode
       ..removeListener(_onFocusChange)
@@ -240,7 +245,13 @@ class ChannelCreditsPromptState extends State<ChannelCreditsPrompt> {
     setState(() => _busy = true);
     try {
       await action();
-      if (mounted) setState(() => _saved = done);
+      if (!mounted) return;
+      setState(() => _saved = done);
+      // Done with: show that it saved, then get out of the way.
+      _closeTimer?.cancel();
+      _closeTimer = Timer(const Duration(milliseconds: 1500), () {
+        if (mounted) _close();
+      });
     } catch (e, st) {
       appLogger.w('Virtual channels: could not save watched state or rating', error: e, stackTrace: st);
       if (mounted) setState(() => _saved = _Saved.failed);

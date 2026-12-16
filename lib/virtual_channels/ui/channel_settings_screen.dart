@@ -100,6 +100,13 @@ class _ChannelSettingsScreenState extends State<ChannelSettingsScreen> {
             onSelect: () => unawaited(provider.setQuickStart(!provider.quickStart)),
           ),
           SettingRow(
+            icon: Symbols.live_tv_rounded,
+            title: vc.ztvHome,
+            value: provider.ztvHome ? vc.on : vc.off,
+            subtitle: vc.ztvHomeDescription,
+            onSelect: () => unawaited(provider.setZtvHome(!provider.ztvHome)),
+          ),
+          SettingRow(
             icon: Symbols.calendar_view_week_rounded,
             title: vc.openToGuide,
             value: provider.openToGuide ? vc.on : vc.off,
