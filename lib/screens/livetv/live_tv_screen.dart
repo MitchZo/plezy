@@ -180,7 +180,6 @@ class _LiveTvScreenState extends State<LiveTvScreen>
         (LiveTvTab.guide, _guideTabKey.currentState),
         (LiveTvTab.whatsOn, _whatsOnTabKey.currentState),
         (LiveTvTab.recordings, _recordingsTabKey.currentState),
-        (LiveTvTab.channels, _channelsTabKey.currentState),
       ]) {
         if (tab != current) refreshable?.pauseRefresh();
       }
@@ -192,7 +191,8 @@ class _LiveTvScreenState extends State<LiveTvScreen>
         case LiveTvTab.recordings:
           _recordingsTabKey.currentState?.resumeRefresh();
         case LiveTvTab.channels:
-          _channelsTabKey.currentState?.resumeRefresh();
+          // One line per channel, nothing on a timer: nothing to resume.
+          break;
       }
     }
   }
