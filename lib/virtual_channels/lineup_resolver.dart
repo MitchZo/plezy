@@ -283,13 +283,15 @@ class LineupResolver {
     final clients = _clients();
     if (clients.length < 2) return const [];
     final key = '${source.serverId}|${source.showId}|${(clients.keys.toList()..sort()).join(',')}';
-    final found = _copiesFound[key] ??= _findOtherCopies(source, client, clients);
+    final found = _copiesFound.putIfAbsent(key, () => _findOtherCopies(source, client, clients));
     try {
       final ids = await found;
-      return [
-        for (final (serverId, showId) in ids)
-          if (clients[serverId] case final other?) (client: other, showId: showId),
-      ];
+      final copies = <({MediaServerClient client, String showId})>[];
+      for (final id in ids) {
+        final other = clients[id.serverId];
+        if (other != null) copies.add((client: other, showId: id.showId));
+      }
+      return copies;
     } catch (e, st) {
       _copiesFound.remove(key);
       appLogger.w('Virtual channels: could not look for other copies of ${source.title}', error: e, stackTrace: st);
@@ -297,9 +299,9 @@ class LineupResolver {
     }
   }
 
-  final Map<String, Future<List<(String, String)>>> _copiesFound = {};
+  final Map<String, Future<List<({String serverId, String showId})>>> _copiesFound = {};
 
-  Future<List<(String, String)>> _findOtherCopies(
+  Future<List<({String serverId, String showId})>> _findOtherCopies(
     ShowSource source,
     MediaServerClient client,
     Map<String, MediaServerClient> clients,
@@ -309,7 +311,7 @@ class LineupResolver {
     if (title.trim().isEmpty) return const [];
     final want = show == null ? null : sameTitleKey(show);
     final wantTitle = normalizedTitle(title);
-    final found = <(String, String)>[];
+    final found = <({String serverId, String showId})>[];
     for (final MapEntry(key: serverId, value: other) in clients.entries) {
       if (serverId == source.serverId) continue;
       try {
@@ -322,7 +324,7 @@ class LineupResolver {
               ? key == want
               : key.split('|').first == wantTitle;
           if (same) {
-            found.add((serverId, item.id));
+            found.add((serverId: serverId, showId: item.id));
             break;
           }
         }
