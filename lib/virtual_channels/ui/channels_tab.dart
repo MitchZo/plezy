@@ -6,53 +6,20 @@ import 'package:provider/provider.dart';
 
 import '../../focus/focusable_wrapper.dart';
 import '../../i18n/strings.g.dart';
-import '../../media/media_item.dart';
-import '../../screens/livetv/live_tv_refresh_mixin.dart';
-import '../../utils/app_logger.dart';
 import '../../utils/dialogs.dart';
 import '../../utils/snackbar_helper.dart';
 import '../channel_launcher.dart';
-import '../channel_schedule.dart';
 import '../hub/rooms.dart';
-import '../program_title.dart';
 import '../virtual_channel.dart';
-import '../virtual_channel_service.dart';
 import '../virtual_channels_provider.dart';
 import 'channel_editor_screen.dart';
 import 'channel_guide_screen.dart';
 import 'channel_settings_screen.dart';
 import 'ztv_style.dart';
 
-/// What a channel airs now and next, for its row.
-class _NowNext {
-  const _NowNext({this.now, this.nowItem, this.next, this.nextItem});
-
-  factory _NowNext.from(ChannelRun run, DateTime time) {
-    final now = run.run.programAt(time);
-    ScheduledProgram? next;
-    for (final program in run.run.programs) {
-      if (program.start.isAfter(time) && (now == null || !program.start.isBefore(now.end))) {
-        next = program;
-        break;
-      }
-    }
-    return _NowNext(
-      now: now,
-      nowItem: now == null ? null : run.itemFor(now),
-      next: next,
-      nextItem: next == null ? null : run.itemFor(next),
-    );
-  }
-
-  final ScheduledProgram? now;
-  final MediaItem? nowItem;
-  final ScheduledProgram? next;
-  final MediaItem? nextItem;
-}
-
-/// The Live TV "Channels" tab: the active profile's virtual channels with
-/// what each airs now and next. Select tunes in; the Edit button (or a long
-/// press) opens the editor.
+/// The Live TV "Channels" tab: the active profile's virtual channels, one
+/// line each (what is on now is in the guide). Select tunes in; the Edit
+/// button (or a long press) opens the editor.
 class ChannelsTab extends StatefulWidget {
   const ChannelsTab({super.key, this.onNavigateUp, this.onBack});
 
@@ -63,65 +30,26 @@ class ChannelsTab extends StatefulWidget {
   State<ChannelsTab> createState() => ChannelsTabState();
 }
 
-class ChannelsTabState extends State<ChannelsTab> with WidgetsBindingObserver, LiveTvRefreshMixin<ChannelsTab> {
+class ChannelsTabState extends State<ChannelsTab> {
   final _newChannelFocusNode = FocusNode(debugLabel: 'channels_tab_new');
-  final Map<String, _NowNext> _nowNext = {};
-  VirtualChannelsProvider? _provider;
-  int _generation = 0;
 
   @override
-  Duration get refreshInterval => const Duration(minutes: 1);
-
-  @override
-  void onRefreshTick() => unawaited(_loadSchedules());
-
-  @override
-  void onRefreshResumed(LiveTvRefreshResumeReason reason) => unawaited(_loadSchedules());
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    final provider = context.read<VirtualChannelsProvider>();
-    if (identical(provider, _provider)) return;
-    _provider?.removeListener(_onChannelsChanged);
-    _provider = provider..addListener(_onChannelsChanged);
-    unawaited(_loadSchedules());
-    unawaited(provider.findHub());
+  void initState() {
+    super.initState();
+    unawaited(context.read<VirtualChannelsProvider>().findHub());
   }
 
   @override
   void dispose() {
-    _provider?.removeListener(_onChannelsChanged);
     _newChannelFocusNode.dispose();
     super.dispose();
   }
-
-  void _onChannelsChanged() => unawaited(_loadSchedules());
 
   /// Focus the first row (the "New channel" button).
   void focusContent() => _newChannelFocusNode.requestFocus();
 
   /// Re-resolve every lineup, e.g. after the libraries changed.
-  Future<void> reload() async {
-    _provider?.clearCache();
-    await _loadSchedules();
-  }
-
-  Future<void> _loadSchedules() async {
-    final provider = _provider;
-    if (provider == null) return;
-    final generation = ++_generation;
-    for (final channel in provider.channels) {
-      try {
-        final run = await provider.scheduleNow(channel);
-        if (!mounted || generation != _generation) return;
-        if (run == null) continue;
-        setState(() => _nowNext[channel.id] = _NowNext.from(run, DateTime.now()));
-      } catch (e, st) {
-        appLogger.w('Virtual channels: could not load ${channel.name}', error: e, stackTrace: st);
-      }
-    }
-  }
+  Future<void> reload() async => context.read<VirtualChannelsProvider>().clearCache();
 
   Future<void> _tune(VirtualChannel channel) async {
     final tuned = await tuneToChannel(context, channel);
@@ -130,7 +58,6 @@ class ChannelsTabState extends State<ChannelsTab> with WidgetsBindingObserver, L
 
   Future<void> _openGuide() async {
     await Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const ChannelGuideScreen()));
-    if (mounted) unawaited(_loadSchedules());
   }
 
   /// Watch what another TV has on: here as well, or moved here (the other
@@ -162,7 +89,6 @@ class ChannelsTabState extends State<ChannelsTab> with WidgetsBindingObserver, L
 
   Future<void> _openEditor([VirtualChannel? channel]) async {
     await Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => ChannelEditorScreen(channel: channel)));
-    if (mounted) unawaited(_loadSchedules());
   }
 
   @override
@@ -215,24 +141,20 @@ class ChannelsTabState extends State<ChannelsTab> with WidgetsBindingObserver, L
       ],
     ];
 
-    List<Widget> listing({required bool showNext}) => [
+    final listing = <Widget>[
       if (channels.isEmpty)
         Padding(
           padding: const EdgeInsets.all(8),
           child: Text(vc.intro, style: Ztv.text(16, weight: FontWeight.w500, color: Ztv.mist)),
         )
-      else ...[
-        _ListingHeader(showNext: showNext),
+      else
         for (final channel in channels)
           _ChannelRow(
             channel: channel,
-            nowNext: _nowNext[channel.id],
-            showNext: showNext,
             onTune: () => _tune(channel),
             onEdit: () => _openEditor(channel),
             onBack: widget.onBack,
           ),
-      ],
     ];
 
     return DecoratedBox(
@@ -246,7 +168,7 @@ class ChannelsTabState extends State<ChannelsTab> with WidgetsBindingObserver, L
             if (constraints.maxWidth < 900) {
               return ListView(
                 padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
-                children: [...actions, const SizedBox(height: 16), ...listing(showNext: false)],
+                children: [...actions, const SizedBox(height: 16), ...listing],
               );
             }
             return Row(
@@ -260,7 +182,7 @@ class ChannelsTabState extends State<ChannelsTab> with WidgetsBindingObserver, L
                 Expanded(
                   child: ListView(
                     padding: const EdgeInsets.fromLTRB(0, 16, 32, 24),
-                    children: listing(showNext: constraints.maxWidth >= 1200),
+                    children: listing,
                   ),
                 ),
               ],
@@ -356,55 +278,22 @@ class _Muted extends StatelessWidget {
   );
 }
 
-const _channelWidth = 190.0;
-const _nextWidth = 250.0;
-const _rowHeight = 54.0;
+const _numberWidth = 84.0;
+const _rowHeight = 44.0;
+const _editWidth = 44.0;
 const _gap = 3.0;
 
-/// The purple heading over the listings: Channel, On now, Next.
-class _ListingHeader extends StatelessWidget {
-  const _ListingHeader({required this.showNext});
-
-  final bool showNext;
-
-  @override
-  Widget build(BuildContext context) {
-    final vc = t.virtualChannels;
-    Widget heading(String text) => ZtvBox(
-      tone: ZtvTone.header,
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
-      child: Text(text.toUpperCase(), maxLines: 1, style: Ztv.text(14, weight: FontWeight.w700)),
-    );
-    return Padding(
-      padding: const EdgeInsets.only(bottom: _gap),
-      child: Row(
-        children: [
-          SizedBox(width: _channelWidth, child: heading(vc.listingChannel)),
-          const SizedBox(width: _gap),
-          Expanded(child: heading(vc.listingOnNow)),
-          if (showNext) ...[const SizedBox(width: _gap), SizedBox(width: _nextWidth, child: heading(vc.listingNext))],
-          const SizedBox(width: _gap + _editWidth),
-        ],
-      ),
-    );
-  }
-}
-
-const _editWidth = 48.0;
-
+/// A channel on one line: its number, its name (Select tunes in, a long
+/// press edits) and an Edit button.
 class _ChannelRow extends StatelessWidget {
   const _ChannelRow({
     required this.channel,
-    required this.nowNext,
-    required this.showNext,
     required this.onTune,
     required this.onEdit,
     this.onBack,
   });
 
   final VirtualChannel channel;
-  final _NowNext? nowNext;
-  final bool showNext;
   final VoidCallback onTune;
   final VoidCallback onEdit;
   final VoidCallback? onBack;
@@ -412,30 +301,6 @@ class _ChannelRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final vc = t.virtualChannels;
-    final is24Hour = MediaQuery.alwaysUse24HourFormatOf(context);
-    final now = nowNext?.now;
-    final nowItem = nowNext?.nowItem;
-    final next = nowNext?.next;
-    final nextItem = nowNext?.nextItem;
-
-    final String nowTitle;
-    String? left;
-    if (nowNext == null) {
-      nowTitle = vc.loading;
-    } else if (now != null && nowItem != null) {
-      nowTitle = programTitle(nowItem);
-      final remaining = now.end.difference(DateTime.now()).inMinutes;
-      left = vc.minutesShort(n: remaining < 1 ? 1 : remaining);
-    } else {
-      nowTitle = vc.offAir;
-    }
-    final nextLine = next != null && nextItem != null
-        ? '${ztvClock(next.start, is24Hour: is24Hour)}  ${programTitle(nextItem)}'
-        : null;
-    final total = now?.entry.duration.inSeconds ?? 0;
-    final watched = now == null ? 0 : DateTime.now().difference(now.start).inSeconds + now.entryOffset.inSeconds;
-    final double? progress = now == null || total <= 0 ? null : (watched / total).clamp(0.0, 1.0).toDouble();
-
     return Padding(
       padding: const EdgeInsets.only(bottom: _gap),
       child: SizedBox(
@@ -444,25 +309,16 @@ class _ChannelRow extends StatelessWidget {
           crossAxisAlignment: .stretch,
           children: [
             SizedBox(
-              width: _channelWidth,
+              width: _numberWidth,
               child: ZtvBox(
                 tone: ZtvTone.channel,
                 padding: const EdgeInsets.symmetric(horizontal: 10),
-                child: Row(
-                  children: [
-                    SizedBox(
-                      width: 46,
-                      child: Text('${channel.number}', style: Ztv.text(22, weight: FontWeight.w800)),
-                    ),
-                    Expanded(
-                      child: Text(
-                        channel.name.toUpperCase(),
-                        maxLines: 2,
-                        overflow: .ellipsis,
-                        style: Ztv.text(14, weight: FontWeight.w700, height: 1.05),
-                      ),
-                    ),
-                  ],
+                child: Center(
+                  child: Text(
+                    '${channel.number}',
+                    maxLines: 1,
+                    style: Ztv.text(20, weight: FontWeight.w800, height: 1),
+                  ),
                 ),
               ),
             ),
@@ -481,51 +337,20 @@ class _ChannelRow extends StatelessWidget {
                   onTap: onTune,
                   onLongPress: onEdit,
                   child: ZtvBox(
-                    tone: nowItem == null ? ZtvTone.cell : toneFor(nowItem),
-                    padding: const EdgeInsets.symmetric(horizontal: 12),
-                    child: Column(
-                      mainAxisAlignment: .center,
-                      crossAxisAlignment: .stretch,
-                      children: [
-                        Row(
-                          children: [
-                            Expanded(
-                              child: Text(
-                                nowTitle,
-                                maxLines: 1,
-                                overflow: .ellipsis,
-                                style: Ztv.text(17, weight: FontWeight.w600),
-                              ),
-                            ),
-                            if (left != null) ...[const SizedBox(width: 10), _Muted(left, size: 14)],
-                          ],
-                        ),
-                        if (progress != null) ...[const SizedBox(height: 5), _Progress(progress)],
-                        if (!showNext && nextLine != null) ...[const SizedBox(height: 2), _Muted(nextLine, size: 13)],
-                      ],
+                    padding: const EdgeInsets.symmetric(horizontal: 14),
+                    child: Align(
+                      alignment: Alignment.centerLeft,
+                      child: Text(
+                        channel.name.toUpperCase(),
+                        maxLines: 1,
+                        overflow: .ellipsis,
+                        style: Ztv.text(17, weight: FontWeight.w700, height: 1, letterSpacing: 0.5),
+                      ),
                     ),
                   ),
                 ),
               ),
             ),
-            if (showNext) ...[
-              const SizedBox(width: _gap),
-              SizedBox(
-                width: _nextWidth,
-                child: ZtvBox(
-                  padding: const EdgeInsets.symmetric(horizontal: 10),
-                  child: Align(
-                    alignment: Alignment.centerLeft,
-                    child: Text(
-                      nextLine ?? '',
-                      maxLines: 2,
-                      overflow: .ellipsis,
-                      style: Ztv.text(15, weight: FontWeight.w500, color: Ztv.mist),
-                    ),
-                  ),
-                ),
-              ),
-            ],
             const SizedBox(width: _gap),
             SizedBox(
               width: _editWidth,
@@ -547,31 +372,6 @@ class _ChannelRow extends StatelessWidget {
             ),
           ],
         ),
-      ),
-    );
-  }
-}
-
-/// A chunky progress bar: yellow on blue, or dark blue in a highlighted box.
-class _Progress extends StatelessWidget {
-  const _Progress(this.value);
-
-  final double value;
-
-  @override
-  Widget build(BuildContext context) {
-    final focused = ZtvFocus.of(context);
-    return Container(
-      height: 8,
-      decoration: BoxDecoration(
-        color: focused ? const Color(0xFFFFF6C2) : Ztv.navy,
-        border: Border.all(color: focused ? Ztv.navy : Ztv.channelLine, width: 2),
-      ),
-      alignment: Alignment.centerLeft,
-      child: FractionallySizedBox(
-        widthFactor: value,
-        heightFactor: 1,
-        child: ColoredBox(color: focused ? Ztv.channelBottom : Ztv.yellow),
       ),
     );
   }
