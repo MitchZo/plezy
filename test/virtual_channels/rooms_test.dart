@@ -42,4 +42,26 @@ void main() {
     await kitchen.refresh();
     expect(kitchen.others(), isEmpty);
   });
+
+  test('after a restart a TV still leaves itself out', () async {
+    final fake = FakeHub();
+    final hub = ChannelHub(connect: (_) => fake, changeWait: Duration.zero);
+    addTearDown(hub.dispose);
+    await hub.find(['192.168.1.5']);
+
+    final now = DateTime(2026, 12, 15, 20);
+    final before = HouseholdRooms(hub, deviceName: () async => 'Living Room', now: () => now);
+    await before.watching(
+      channelId: 'c1',
+      channelNumber: 105,
+      channelName: 'Comedy',
+      title: 'Seinfeld',
+      until: now.add(const Duration(minutes: 20)),
+    );
+
+    // The app is opened again: a new instance, the same saved id.
+    final after = HouseholdRooms(hub, deviceName: () async => 'Living Room', now: () => now);
+    await after.refresh();
+    expect(after.others(), isEmpty);
+  });
 }
