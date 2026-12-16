@@ -1577,6 +1577,87 @@ class Translations$virtualChannels$en {
 
 	/// en: 'Rate it'
 	String get rateItOnly => 'Rate it';
+
+	/// en: 'Share channels'
+	String get shareChannels => 'Share channels';
+
+	/// en: 'Save your channels to a phone, or add channels from a file someone sent you'
+	String get shareChannelsDescription => 'Save your channels to a phone, or add channels from a file someone sent you';
+
+	/// en: 'Point your phone\'s camera at the code. It opens a page from this TV.'
+	String get shareScan => 'Point your phone\'s camera at the code. It opens a page from this TV.';
+
+	/// en: 'Download saves every channel as one file, to keep or send to a friend.'
+	String get shareSave => 'Download saves every channel as one file, to keep or send to a friend.';
+
+	/// en: 'Choose a channel file there to add its channels to this TV.'
+	String get shareAdd => 'Choose a channel file there to add its channels to this TV.';
+
+	/// en: 'Or visit ${address} on a phone or computer on the same network.'
+	String shareOrVisit({required Object address}) => 'Or visit ${address} on a phone or computer on the same network.';
+
+	/// en: 'Keep this screen open while you use the page.'
+	String get shareKeepOpen => 'Keep this screen open while you use the page.';
+
+	/// en: 'This TV isn\'t on a local network, so a phone can\'t reach it.'
+	String get shareNoNetwork => 'This TV isn\'t on a local network, so a phone can\'t reach it.';
+
+	/// en: '(one) {Your phone saved ${n} channel} (other) {Your phone saved ${n} channels}'
+	String shareDownloaded({required num n}) => (_root.$meta.cardinalResolver ?? PluralResolvers.cardinal('en'))(n,
+		one: 'Your phone saved ${n} channel',
+		other: 'Your phone saved ${n} channels',
+	);
+
+	/// en: '(one) {Sent ${n} channel to your TV. Pick it there.} (other) {Sent ${n} channels to your TV. Pick them there.}'
+	String shareSentToTv({required num n}) => (_root.$meta.cardinalResolver ?? PluralResolvers.cardinal('en'))(n,
+		one: 'Sent ${n} channel to your TV. Pick it there.',
+		other: 'Sent ${n} channels to your TV. Pick them there.',
+	);
+
+	/// en: '(one) {Received a file with ${n} channel} (other) {Received a file with ${n} channels}'
+	String shareReceived({required num n}) => (_root.$meta.cardinalResolver ?? PluralResolvers.cardinal('en'))(n,
+		one: 'Received a file with ${n} channel',
+		other: 'Received a file with ${n} channels',
+	);
+
+	/// en: 'Add channels'
+	String get importTitle => 'Add channels';
+
+	/// en: 'Finding these shows and movies on your servers…'
+	String get importMatching => 'Finding these shows and movies on your servers…';
+
+	/// en: 'Couldn\'t look through your servers. Check they\'re online and try again.'
+	String get importFailed => 'Couldn\'t look through your servers. Check they\'re online and try again.';
+
+	/// en: 'In this file'
+	String get importInFile => 'In this file';
+
+	/// en: '(one) {Add ${n} channel} (other) {Add ${n} channels}'
+	String importAdd({required num n}) => (_root.$meta.cardinalResolver ?? PluralResolvers.cardinal('en'))(n,
+		one: 'Add ${n} channel',
+		other: 'Add ${n} channels',
+	);
+
+	/// en: 'Pick channels to add'
+	String get importNone => 'Pick channels to add';
+
+	/// en: 'Skip'
+	String get importSkip => 'Skip';
+
+	/// en: 'Add'
+	String get importWillAdd => 'Add';
+
+	/// en: '(one) {Added ${n} channel} (other) {Added ${n} channels}'
+	String importDone({required num n}) => (_root.$meta.cardinalResolver ?? PluralResolvers.cardinal('en'))(n,
+		one: 'Added ${n} channel',
+		other: 'Added ${n} channels',
+	);
+
+	/// en: '(one) {${n} show or movie} (other) {${n} shows and movies}'
+	String importTitles({required num n}) => (_root.$meta.cardinalResolver ?? PluralResolvers.cardinal('en'))(n,
+		one: '${n} show or movie',
+		other: '${n} shows and movies',
+	);
 }
 
 // Path: app

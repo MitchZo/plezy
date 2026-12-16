@@ -15,6 +15,7 @@ import '../../utils/snackbar_helper.dart';
 import '../hub/channel_hub.dart';
 import '../virtual_channels_provider.dart';
 import 'editor_widgets.dart';
+import 'share_channels_screen.dart';
 
 class ChannelSettingsScreen extends StatefulWidget {
   const ChannelSettingsScreen({super.key});
@@ -104,6 +105,14 @@ class _ChannelSettingsScreenState extends State<ChannelSettingsScreen> {
             value: provider.openToGuide ? vc.on : vc.off,
             subtitle: vc.openToGuideDescription,
             onSelect: () => unawaited(provider.setOpenToGuide(!provider.openToGuide)),
+          ),
+          SettingRow(
+            icon: Symbols.qr_code_rounded,
+            title: vc.shareChannels,
+            subtitle: vc.shareChannelsDescription,
+            onSelect: () => unawaited(
+              Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const ShareChannelsScreen())),
+            ),
           ),
           if (PlatformDetector.isAppleTV())
             SettingRow(

@@ -2877,6 +2877,45 @@
     "watchedBeforeOn": "You've watched this · last ${date}",
     "watchedBefore": "You've watched this",
     "yourRating": "Your rating · Select to change it",
-    "rateItOnly": "Rate it"
+    "rateItOnly": "Rate it",
+    "shareChannels": "Share channels",
+    "shareChannelsDescription": "Save your channels to a phone, or add channels from a file someone sent you",
+    "shareScan": "Point your phone's camera at the code. It opens a page from this TV.",
+    "shareSave": "Download saves every channel as one file, to keep or send to a friend.",
+    "shareAdd": "Choose a channel file there to add its channels to this TV.",
+    "shareOrVisit": "Or visit ${address} on a phone or computer on the same network.",
+    "shareKeepOpen": "Keep this screen open while you use the page.",
+    "shareNoNetwork": "This TV isn't on a local network, so a phone can't reach it.",
+    "shareDownloaded": {
+      "one": "Your phone saved ${n} channel",
+      "other": "Your phone saved ${n} channels"
+    },
+    "shareSentToTv": {
+      "one": "Sent ${n} channel to your TV. Pick it there.",
+      "other": "Sent ${n} channels to your TV. Pick them there."
+    },
+    "shareReceived": {
+      "one": "Received a file with ${n} channel",
+      "other": "Received a file with ${n} channels"
+    },
+    "importTitle": "Add channels",
+    "importMatching": "Finding these shows and movies on your servers…",
+    "importFailed": "Couldn't look through your servers. Check they're online and try again.",
+    "importInFile": "In this file",
+    "importAdd": {
+      "one": "Add ${n} channel",
+      "other": "Add ${n} channels"
+    },
+    "importNone": "Pick channels to add",
+    "importSkip": "Skip",
+    "importWillAdd": "Add",
+    "importDone": {
+      "one": "Added ${n} channel",
+      "other": "Added ${n} channels"
+    },
+    "importTitles": {
+      "one": "${n} show or movie",
+      "other": "${n} shows and movies"
+    }
   }
 }
