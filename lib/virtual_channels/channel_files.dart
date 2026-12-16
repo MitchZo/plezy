@@ -10,6 +10,7 @@ library;
 import 'dart:io';
 import 'dart:math';
 
+import 'package:flutter/services.dart' show MissingPluginException;
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
@@ -31,6 +32,10 @@ class ChannelFiles {
       final dir = await _root();
       await dir.create(recursive: true);
       return dir;
+    } on MissingPluginException {
+      // No platform folder at all (tests, or a platform without one).
+      appLogger.d('Virtual channels: no folder for cached files here; using preferences instead');
+      return null;
     } catch (e) {
       appLogger.w('Virtual channels: no folder for cached files; using preferences instead', error: e);
       return null;
