@@ -3651,6 +3651,27 @@ class Translations$videoControls$en {
 	/// en: 'Timer'
 	String get sleepTimerDurationHeader => 'Timer';
 
+	/// en: 'When it ends'
+	String get sleepTimerWhenItEndsHeader => 'When it ends';
+
+	/// en: 'Pause'
+	String get sleepTimerActionPause => 'Pause';
+
+	/// en: 'Stop and go back'
+	String get sleepTimerActionStop => 'Stop and go back';
+
+	/// en: 'Stop and go home'
+	String get sleepTimerActionHome => 'Stop and go home';
+
+	/// en: 'Close Plezy'
+	String get sleepTimerActionClose => 'Close Plezy';
+
+	/// en: 'Black out the screen'
+	String get sleepTimerActionBlackout => 'Black out the screen';
+
+	/// en: 'Press any button to come back'
+	String get sleepBlackoutHint => 'Press any button to come back';
+
 	/// en: 'Playback will pause at the end of this video'
 	String get playbackWillPauseAtEnd => 'Playback will pause at the end of this video';
 
@@ -3659,6 +3680,18 @@ class Translations$videoControls$en {
 
 	/// en: 'Pausing in ${seconds}s'
 	String pausingIn({required Object seconds}) => 'Pausing in ${seconds}s';
+
+	/// en: 'Stopping in ${seconds}s'
+	String stoppingIn({required Object seconds}) => 'Stopping in ${seconds}s';
+
+	/// en: 'Going home in ${seconds}s'
+	String goingHomeIn({required Object seconds}) => 'Going home in ${seconds}s';
+
+	/// en: 'Closing Plezy in ${seconds}s'
+	String closingIn({required Object seconds}) => 'Closing Plezy in ${seconds}s';
+
+	/// en: 'Blacking out in ${seconds}s'
+	String blackingOutIn({required Object seconds}) => 'Blacking out in ${seconds}s';
 
 	/// en: 'Continue'
 	String get continueWatching => 'Continue';
@@ -9521,9 +9554,20 @@ extension on Translations {
 			'videoControls.sleepTimerEndOfVideo' => 'End of current video',
 			'videoControls.sleepTimerStopAtHeader' => 'Stop at',
 			'videoControls.sleepTimerDurationHeader' => 'Timer',
+			'videoControls.sleepTimerWhenItEndsHeader' => 'When it ends',
+			'videoControls.sleepTimerActionPause' => 'Pause',
+			'videoControls.sleepTimerActionStop' => 'Stop and go back',
+			'videoControls.sleepTimerActionHome' => 'Stop and go home',
+			'videoControls.sleepTimerActionClose' => 'Close Plezy',
+			'videoControls.sleepTimerActionBlackout' => 'Black out the screen',
+			'videoControls.sleepBlackoutHint' => 'Press any button to come back',
 			'videoControls.playbackWillPauseAtEnd' => 'Playback will pause at the end of this video',
 			'videoControls.stillWatching' => 'Still watching?',
 			'videoControls.pausingIn' => ({required Object seconds}) => 'Pausing in ${seconds}s',
+			'videoControls.stoppingIn' => ({required Object seconds}) => 'Stopping in ${seconds}s',
+			'videoControls.goingHomeIn' => ({required Object seconds}) => 'Going home in ${seconds}s',
+			'videoControls.closingIn' => ({required Object seconds}) => 'Closing Plezy in ${seconds}s',
+			'videoControls.blackingOutIn' => ({required Object seconds}) => 'Blacking out in ${seconds}s',
 			'videoControls.continueWatching' => 'Continue',
 			'videoControls.autoPlayNext' => 'Auto-Play Next',
 			'videoControls.playNext' => 'Play Next',

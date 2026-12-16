@@ -1,6 +1,34 @@
 import 'dart:async';
 import 'package:flutter/foundation.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import '../utils/app_logger.dart';
+
+/// What happens when the sleep timer runs out (after the "Still watching?"
+/// prompt goes unanswered, or at the end of the video).
+enum SleepTimerAction {
+  /// Pause where it is.
+  pause('pause'),
+
+  /// Stop and leave the player for the screen before it.
+  stop('stop'),
+
+  /// Stop and go to the home screen.
+  home('home'),
+
+  /// Stop and close the app.
+  closeApp('close_app'),
+
+  /// Stop and black out the screen; any button brings back what was on (a
+  /// channel tunes back in to what airs now).
+  blackout('blackout');
+
+  const SleepTimerAction(this.stored);
+
+  final String stored;
+
+  static SleepTimerAction fromStored(String? value) =>
+      values.where((a) => a.stored == value).firstOrNull ?? SleepTimerAction.pause;
+}
 
 /// Service to manage sleep timer functionality
 /// Allows setting a timer to pause/stop playback after a specified duration
@@ -30,6 +58,43 @@ class SleepTimerService extends ChangeNotifier {
 
   /// Emits when the timer fires and wants to show a "still watching?" prompt
   Stream<void> get onPrompt => _promptController.stream;
+
+  static const _actionKey = 'sleep_timer_action';
+  SleepTimerAction _action = SleepTimerAction.pause;
+  Future<SleepTimerAction>? _actionLoad;
+
+  /// What happens when the timer runs out. Read [loadAction] first; this is
+  /// [SleepTimerAction.pause] until then.
+  SleepTimerAction get action => _action;
+
+  /// The saved [action] (read once).
+  Future<SleepTimerAction> loadAction() => _actionLoad ??= () async {
+    try {
+      final saved = SleepTimerAction.fromStored((await SharedPreferences.getInstance()).getString(_actionKey));
+      // A choice made while this was reading wins.
+      if (!_actionChosen && saved != _action) {
+        _action = saved;
+        notifyListeners();
+      }
+    } catch (e) {
+      appLogger.d('Sleep timer: could not read the action', error: e);
+    }
+    return _action;
+  }();
+
+  bool _actionChosen = false;
+
+  Future<void> setAction(SleepTimerAction action) async {
+    _actionChosen = true;
+    _action = action;
+    _actionLoad = Future.value(action);
+    notifyListeners();
+    try {
+      await (await SharedPreferences.getInstance()).setString(_actionKey, action.stored);
+    } catch (e) {
+      appLogger.w('Sleep timer: could not save the action', error: e);
+    }
+  }
 
   bool get isActive => (_timer != null && _timer!.isActive) || _endOfVideoArmed;
 

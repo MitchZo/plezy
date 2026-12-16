@@ -15,6 +15,7 @@ import '../../../services/download_artwork_service.dart';
 import '../../../services/download_storage_service.dart';
 import '../../../services/pip_service.dart';
 import '../../../services/settings_service.dart';
+import '../../../services/sleep_timer_service.dart';
 import '../../../utils/platform_detector.dart';
 import '../../../utils/provider_extensions.dart';
 import '../../../watch_together/providers/watch_together_provider.dart';
@@ -389,7 +390,13 @@ class VideoPlayerStillWatchingOverlay extends StatelessWidget {
         ValueListenableBuilder<int>(
           valueListenable: countdown,
           builder: (context, seconds, child) => Text(
-            t.videoControls.pausingIn(seconds: '$seconds'),
+            switch (SleepTimerService().action) {
+              SleepTimerAction.pause => t.videoControls.pausingIn(seconds: '$seconds'),
+              SleepTimerAction.stop => t.videoControls.stoppingIn(seconds: '$seconds'),
+              SleepTimerAction.home => t.videoControls.goingHomeIn(seconds: '$seconds'),
+              SleepTimerAction.closeApp => t.videoControls.closingIn(seconds: '$seconds'),
+              SleepTimerAction.blackout => t.videoControls.blackingOutIn(seconds: '$seconds'),
+            },
             style: const TextStyle(color: Colors.white, fontSize: 14, fontWeight: .w600),
           ),
         ),

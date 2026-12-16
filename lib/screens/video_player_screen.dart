@@ -94,6 +94,7 @@ import '../utils/provider_extensions.dart';
 import '../utils/snackbar_helper.dart';
 import '../utils/stream_buffer_sizing.dart';
 import '../utils/video_player_navigation.dart';
+import '../virtual_channels/channel_launcher.dart';
 import '../virtual_channels/channel_playback_controller.dart';
 import '../virtual_channels/channel_start_timing.dart';
 import '../virtual_channels/ui/channel_banner.dart';
@@ -128,6 +129,7 @@ import 'video_player/tv_background_suspend_state.dart';
 import 'video_player/visual_effects_controller.dart';
 import 'video_player/widgets/player_prompt_overlays.dart';
 import '../widgets/overlay_sheet.dart';
+import '../widgets/sleep_blackout_screen.dart';
 import '../widgets/video_controls/player_chrome_controller.dart';
 import '../widgets/video_controls/video_controls.dart';
 import '../widgets/video_controls/widgets/player_toast_indicator.dart';
@@ -698,6 +700,78 @@ class VideoPlayerScreenState extends State<VideoPlayerScreen>
     };
   }
 
+  /// The sleep timer ran out: do what was chosen for it (pause by default).
+  /// In a Watch Together session as a guest, only pause: leaving needs its
+  /// own confirmation.
+  Future<void> _runSleepTimerAction() async {
+    final currentPlayer = player;
+    if (!mounted || _shuttingDown || currentPlayer == null) return;
+    // Silence first, whatever comes next (the countdown has usually faded
+    // it already; the end-of-video mode has had no countdown).
+    _fadeSleepVolume(0);
+    var action = await SleepTimerService().loadAction();
+    if (!mounted || _shuttingDown) return;
+    if (_watchTogetherProvider?.isInSession == true) action = SleepTimerAction.pause;
+    switch (action) {
+      case SleepTimerAction.pause:
+        await _pauseWithPlaybackIntent(currentPlayer);
+        // Paused: the volume can come back for whenever play resumes.
+        _restoreSleepVolume();
+      case SleepTimerAction.stop:
+        await _exitPlayerRoute(navigateHome: false, stop: true);
+      case SleepTimerAction.home:
+        await _exitPlayerRoute(navigateHome: true, stop: true);
+      case SleepTimerAction.closeApp:
+        await _exitPlayerRoute(navigateHome: true, stop: true);
+        await _closeApp();
+      case SleepTimerAction.blackout:
+        await _blackOut();
+    }
+  }
+
+  /// Stop, and black out the screen until a button is pressed: then a
+  /// channel tunes back in (to what airs now), anything else opens again
+  /// where it stopped.
+  Future<void> _blackOut() async {
+    final navigator = Navigator.of(context);
+    final channelId = _channel?.channelId;
+    final item = _currentMetadata;
+    await _exitPlayerRoute(navigateHome: false, stop: true);
+    unawaited(
+      navigator.push(
+        PageRouteBuilder<void>(
+          transitionDuration: const Duration(milliseconds: 400),
+          pageBuilder: (_, _, _) => SleepBlackoutScreen(
+            onWake: (context) async {
+              if (channelId != null) {
+                final channel = context.read<VirtualChannelsProvider>().channelById(channelId);
+                if (channel != null) {
+                  await tuneToChannel(context, channel);
+                  return;
+                }
+              }
+              await navigateToVideoPlayer(context, metadata: item);
+            },
+          ),
+          transitionsBuilder: (_, animation, _, child) => FadeTransition(opacity: animation, child: child),
+        ),
+      ),
+    );
+  }
+
+  /// Close the app, as the sleep timer's last step. Android has a proper way
+  /// to; elsewhere (Apple TV included) the process ends, which returns to the
+  /// system's home screen, and the TV then sleeps on its own schedule.
+  Future<void> _closeApp() async {
+    // Give the player a moment to stop and report where it got to.
+    await Future<void>.delayed(const Duration(seconds: 2));
+    if (Platform.isAndroid) {
+      await SystemNavigator.pop();
+    } else {
+      exit(0);
+    }
+  }
+
   Future<bool> _stopVideoAndExit() async {
     if (!mounted) {
       await _shutdownOperation;
@@ -926,6 +1000,9 @@ class VideoPlayerScreenState extends State<VideoPlayerScreen>
 
   bool _showStillWatchingPrompt = false;
   final ValueNotifier<int> _stillWatchingCountdown = ValueNotifier<int>(30);
+
+  /// The volume before the sleep timer faded it out; null when not fading.
+  double? _sleepFadeFrom;
   Timer? _stillWatchingTimer;
   late final FocusNode _stillWatchingPauseFocusNode;
   late final FocusNode _stillWatchingContinueFocusNode;
@@ -1385,15 +1462,7 @@ class VideoPlayerScreenState extends State<VideoPlayerScreen>
   void initState() {
     super.initState();
     PlaybackCoordinator.instance.registerVideoSession(shutdown: _shutdownVideo, stopAndExit: _stopVideoAndExit);
-    SleepTimerService().bindPlayback(
-      owner: this,
-      onComplete: () {
-        final currentPlayer = player;
-        if (mounted && !_shuttingDown && currentPlayer != null) {
-          unawaited(_pauseWithPlaybackIntent(currentPlayer));
-        }
-      },
-    );
+    SleepTimerService().bindPlayback(owner: this, onComplete: () => unawaited(_runSleepTimerAction()));
     final launchLease = widget.watchTogetherLease;
     if (launchLease != null) {
       final watchTogether = context.read<WatchTogetherProvider?>();

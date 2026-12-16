@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:material_symbols_icons/symbols.dart';
 
@@ -70,6 +72,8 @@ class _SleepTimerEventColumn extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final label = t.videoControls.sleepTimerEndOfVideo;
+    // The saved choice; the sheet rebuilds when it has been read.
+    unawaited(sleepTimer.loadAction());
 
     return Column(
       mainAxisSize: .min,
@@ -94,6 +98,21 @@ class _SleepTimerEventColumn extends StatelessWidget {
                   showSuccessSnackBar(context, t.messages.sleepTimerSet(label: label));
                 },
               ),
+              // What happens when it runs out: chosen once, kept for next time.
+              SheetColumnHeader(label: t.videoControls.sleepTimerWhenItEndsHeader),
+              for (final (action, icon, text) in [
+                (SleepTimerAction.pause, Symbols.pause_rounded, t.videoControls.sleepTimerActionPause),
+                (SleepTimerAction.stop, Symbols.stop_rounded, t.videoControls.sleepTimerActionStop),
+                (SleepTimerAction.home, Symbols.home_rounded, t.videoControls.sleepTimerActionHome),
+                (SleepTimerAction.blackout, Symbols.dark_mode_rounded, t.videoControls.sleepTimerActionBlackout),
+                (SleepTimerAction.closeApp, Symbols.power_settings_new_rounded, t.videoControls.sleepTimerActionClose),
+              ])
+                FocusableListTile(
+                  leading: AppIcon(icon, fill: 1, color: Theme.of(context).colorScheme.onSurfaceVariant),
+                  title: Text(text),
+                  selected: sleepTimer.action == action,
+                  onTap: () => unawaited(sleepTimer.setAction(action)),
+                ),
             ],
           ),
         ),

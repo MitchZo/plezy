@@ -365,6 +365,7 @@ extension _VideoPlayerPlaybackPromptMethods on VideoPlayerScreenState {
       }
       final nextCountdown = _stillWatchingCountdown.value - 1;
       _stillWatchingCountdown.value = nextCountdown;
+      _fadeSleepVolume(nextCountdown);
       if (nextCountdown <= 0) {
         timer.cancel();
         _onStillWatchingTimeout();
@@ -374,15 +375,33 @@ extension _VideoPlayerPlaybackPromptMethods on VideoPlayerScreenState {
 
   void _onStillWatchingTimeout() {
     _unfocusStillWatchingPrompt();
-    final currentPlayer = player;
-    if (currentPlayer != null) unawaited(_pauseWithPlaybackIntent(currentPlayer));
     _setPlayerState(() {
       _showStillWatchingPrompt = false;
     });
+    unawaited(_runSleepTimerAction());
+  }
+
+  /// The sound fades out over the "Still watching?" countdown ([secondsLeft]
+  /// of 30), so the sleep timer ends in silence; it comes back if you stay.
+  /// Only previewed, never saved as the volume setting.
+  void _fadeSleepVolume(int secondsLeft) {
+    final controller = _volumeController;
+    if (controller == null) return;
+    final from = _sleepFadeFrom ??= controller.value;
+    final left = secondsLeft < 0 ? 0 : (secondsLeft > 30 ? 30 : secondsLeft);
+    controller.preview(from * left / 30);
+  }
+
+  /// Back to the volume from before the fade.
+  void _restoreSleepVolume() {
+    final from = _sleepFadeFrom;
+    _sleepFadeFrom = null;
+    if (from != null) _volumeController?.preview(from);
   }
 
   void _onStillWatchingContinue() {
     _stillWatchingTimer?.cancel();
+    _restoreSleepVolume();
     _unfocusStillWatchingPrompt();
     SleepTimerService().restartTimer();
     _setPlayerState(() {
@@ -395,6 +414,7 @@ extension _VideoPlayerPlaybackPromptMethods on VideoPlayerScreenState {
     _unfocusStillWatchingPrompt();
     final currentPlayer = player;
     if (currentPlayer != null) unawaited(_pauseWithPlaybackIntent(currentPlayer));
+    _restoreSleepVolume();
     _setPlayerState(() {
       _showStillWatchingPrompt = false;
     });
@@ -402,6 +422,7 @@ extension _VideoPlayerPlaybackPromptMethods on VideoPlayerScreenState {
 
   void _dismissStillWatching() {
     _stillWatchingTimer?.cancel();
+    _restoreSleepVolume();
     if (_showStillWatchingPrompt) {
       _unfocusStillWatchingPrompt();
       // Back or a next-episode action on the visible prompt is the same
