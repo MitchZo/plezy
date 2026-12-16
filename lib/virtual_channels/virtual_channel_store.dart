@@ -440,6 +440,19 @@ class VirtualChannelStore {
     await (await _prefs()).setBool(_keepDisplayModeKey, value);
   }
 
+  static const _lastBackupKey = 'virtual_channels.v1.last_backup';
+
+  /// When this TV last handed a phone its channel file (a backup kept away
+  /// from the hub), or null.
+  Future<DateTime?> loadLastBackup() async {
+    final ms = (await _prefs()).getInt(_lastBackupKey);
+    return ms == null ? null : DateTime.fromMillisecondsSinceEpoch(ms);
+  }
+
+  Future<void> saveLastBackup(DateTime at) async {
+    await (await _prefs()).setInt(_lastBackupKey, at.millisecondsSinceEpoch);
+  }
+
   static const _ztvHomeKey = 'virtual_channels.v1.ztv_home';
 
   /// Ztv as the home screen in place of Plezy's side menu (on by default).

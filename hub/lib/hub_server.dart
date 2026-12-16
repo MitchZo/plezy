@@ -6,6 +6,8 @@
 /// PUT    /v1/docs/<path>?ifRev=<n>      write (JSON body); 409 when not at rev n
 /// DELETE /v1/docs/<path>?ifRev=<n>      delete; 409 when not at rev n
 /// GET    /v1/changes?since=<n>&wait=<s> what changed after rev n, waiting up to s seconds
+/// GET    /backups                       a page listing the channel backups
+/// GET    /backups/<name>                one backup, to download
 /// ```
 library;
 
@@ -14,6 +16,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'hub_backup.dart';
 import 'hub_store.dart';
 
 const apiVersion = 1;
@@ -25,9 +28,12 @@ const _maxBody = 64 * 1024 * 1024;
 const _maxWait = Duration(seconds: 55);
 
 class HubServer {
-  HubServer(this.store, {this.token});
+  HubServer(this.store, {this.token, this.backups});
 
   final HubStore store;
+
+  /// The nightly channel backups, when they are kept.
+  final HubBackups? backups;
 
   /// When set, every request but /health must carry it in `x-plezy-hub-token`.
   final String? token;
@@ -78,6 +84,29 @@ class HubServer {
       throw const _HttpError(HttpStatus.unauthorized, 'wrong or missing x-plezy-hub-token');
     }
 
+    final kept = backups;
+    if (kept != null && segments.isNotEmpty && segments[0] == 'backups' && method == 'GET') {
+      if (segments.length == 1 || (segments.length == 2 && segments[1].isEmpty)) {
+        response
+          ..statusCode = HttpStatus.ok
+          ..headers.contentType = ContentType.html
+          ..headers.set(HttpHeaders.cacheControlHeader, 'no-store')
+          ..write(_backupsPage([for (final f in await kept.list()) f.uri.pathSegments.last]));
+        return;
+      }
+      if (segments.length == 2) {
+        final file = await kept.find(segments[1]);
+        if (file == null) throw const _HttpError(HttpStatus.notFound, 'no such backup');
+        response
+          ..statusCode = HttpStatus.ok
+          ..headers.contentType = ContentType.json
+          ..headers.set('Content-Disposition', 'attachment; filename="${segments[1]}"')
+          ..headers.set(HttpHeaders.cacheControlHeader, 'no-store');
+        await response.addStream(file.openRead());
+        return;
+      }
+    }
+
     if (segments.length >= 2 && segments[0] == 'v1' && segments[1] == 'docs') {
       final path = segments.skip(2).join('/');
       if (!isValidPath(path)) throw const _HttpError(HttpStatus.badRequest, 'bad document path');
@@ -114,6 +143,20 @@ class HubServer {
     }
 
     throw const _HttpError(HttpStatus.notFound, 'not found');
+  }
+
+  /// A plain page of links to the backups. Names are checked by
+  /// [isBackupName], so they need no escaping.
+  static String _backupsPage(List<String> names) {
+    final items = names.isEmpty
+        ? '<p>No backups yet. One is made each day the channels change.</p>'
+        : '<ul>${[for (final n in names) '<li><a href="/backups/$n" download>$n</a></li>'].join()}</ul>';
+    return '<!doctype html><html lang="en"><head><meta charset="utf-8">'
+        '<meta name="viewport" content="width=device-width, initial-scale=1"><title>Ztv channel backups</title>'
+        '<style>body{font:17px/1.5 system-ui,sans-serif;max-width:560px;margin:24px auto;padding:0 16px}</style>'
+        '</head><body><h1>Ztv channel backups</h1>'
+        '<p>Download one, then send it to a TV from Channel settings &rsaquo; Share channels.</p>'
+        '$items</body></html>';
   }
 
   void _written(HttpResponse response, WriteResult result) {

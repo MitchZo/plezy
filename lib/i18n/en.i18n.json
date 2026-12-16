@@ -2935,6 +2935,21 @@
     "homeSearch": "Search",
     "homeAppSettings": "Plezy settings",
     "homeProfile": "Profile",
-    "homeSwitchProfile": "Switch profile"
+    "homeSwitchProfile": "Switch profile",
+    "backUpChannels": "Back up channels",
+    "backupNever": "Never backed up to a phone",
+    "lastBackupDays": {
+      "one": "Last backup: ${n} day ago",
+      "other": "Last backup: ${n} days ago"
+    },
+    "lastBackupWeeks": {
+      "one": "Last backup: ${n} week ago",
+      "other": "Last backup: ${n} weeks ago"
+    },
+    "lastBackupMonths": {
+      "one": "Last backup: ${n} month ago",
+      "other": "Last backup: ${n} months ago"
+    },
+    "technicalDifficulties": "Technical difficulties. Please stand by."
   }
 }

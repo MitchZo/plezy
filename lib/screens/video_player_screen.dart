@@ -102,6 +102,7 @@ import '../virtual_channels/ui/coming_up_card.dart';
 import '../virtual_channels/ui/credits_prompt.dart';
 import '../virtual_channels/ui/mini_guide.dart';
 import '../virtual_channels/ui/reminder_ui.dart' show offerReminder;
+import '../virtual_channels/ui/technical_difficulties.dart';
 import '../virtual_channels/ui/ztv_style.dart' show ZtvBug;
 import '../virtual_channels/virtual_channel.dart' show VirtualChannel;
 import '../virtual_channels/virtual_channels_provider.dart' show VirtualChannelsProvider;
@@ -3222,6 +3223,17 @@ class VideoPlayerScreenState extends State<VideoPlayerScreen>
           key: _overlayChildKey,
           builder: (sheetContext) {
             final playbackFailure = _playbackFailureMessage;
+            // A channel that can't play shows the station's "please stand
+            // by" card, keeps trying, and still changes channel.
+            if (playbackFailure != null && _channel != null) {
+              return TechnicalDifficulties(
+                focusNode: _initializationErrorFocusNode,
+                banner: _channelBanner,
+                onRetry: _retuneChannel,
+                onChannelUp: () => unawaited(_tuneVirtualChannel(1)),
+                onChannelDown: () => unawaited(_tuneVirtualChannel(-1)),
+              );
+            }
             if (playbackFailure != null) {
               return _buildPlaybackFailure(
                 playbackFailure,

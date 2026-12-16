@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:plezy/virtual_channels/channel_share.dart';
 import 'package:plezy/virtual_channels/virtual_channel.dart';
@@ -68,5 +70,23 @@ void main() {
     VirtualChannel numbered(int n) => VirtualChannel(id: '$n', number: n, name: '$n', lineup: const ContentPool());
     final result = numberImported([numbered(105), numbered(120)], [101, 105]);
     expect([for (final c in result) c.number], [106, 120]);
+  });
+
+  test("a file without titles (a hub backup) is matched by the channels' own titles", () {
+    final backup = jsonEncode({
+      'format': channelFileFormat,
+      'version': channelFileVersion,
+      'titles': <String, Object?>{},
+      'channels': [channel.toJson()],
+      'hub': {'rev': 7, 'playout': <String, Object?>{}},
+    });
+    final file = ChannelFile.parse(backup);
+    expect(file.titles[(serverId: 'mine', id: 's2')]?.title, 'Cheers');
+    final friends = titleMatcher([
+      (const SharedTitle(kind: .show, title: 'Cheers'), (serverId: 'theirs', id: 'y2')),
+    ]);
+    final result = matchChannelFile(file, ownServers: {'theirs'}, match: friends, newId: () => 'n').single;
+    final show = result.channel.lineup.sources.single as ShowSource;
+    expect((show.serverId, show.showId), ('theirs', 'y2'));
   });
 }

@@ -41,6 +41,7 @@ class _ShareChannelsScreenState extends State<ShareChannelsScreen> {
     _server = ChannelShareServer(
       export: () async {
         final file = await exportChannelFile(provider);
+        unawaited(provider.noteBackup());
         if (mounted) setState(() => _status = vc.shareDownloaded(n: provider.channels.length));
         return file;
       },

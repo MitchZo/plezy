@@ -67,7 +67,11 @@ SharedRef? _refFromKey(String key) {
 /// Every show, movie, collection and playlist [channels] use, with the
 /// title the channel already knows (which may be empty, for shows left out
 /// of a rule).
-Map<SharedRef, SharedTitle> referencesOf(List<VirtualChannel> channels) {
+Map<SharedRef, SharedTitle> referencesOf(List<VirtualChannel> channels) =>
+    referencesIn([for (final channel in channels) channel.toJson()]);
+
+/// [referencesOf] for channels as stored (JSON), e.g. read from a file.
+Map<SharedRef, SharedTitle> referencesIn(Iterable<Object?> channels) {
   final found = <SharedRef, SharedTitle>{};
   void walk(Object? node) {
     if (node is Map) {
@@ -99,9 +103,7 @@ Map<SharedRef, SharedTitle> referencesOf(List<VirtualChannel> channels) {
     }
   }
 
-  for (final channel in channels) {
-    walk(channel.toJson());
-  }
+  channels.forEach(walk);
   return found;
 }
 
@@ -162,18 +164,24 @@ class ChannelFile {
     }
     final rawTitles = json['titles'];
     final rawChannels = json['channels'];
+    final channels = [
+      if (rawChannels is List)
+        for (final channel in rawChannels)
+          if (channel is Map && channel['name'] is String) channel.cast<String, Object?>(),
+    ];
     return ChannelFile(
       titles: {
+        // What the channels themselves call each title, for a file that
+        // lists none (the channel hub's backups) or misses some; the list's
+        // own entries, with years, win.
+        for (final MapEntry(:key, :value) in referencesIn(channels).entries)
+          if (value.title.trim().isNotEmpty) key: value,
         if (rawTitles is Map)
           for (final MapEntry(:key, :value) in rawTitles.entries)
             if (key is String)
               if ((_refFromKey(key), SharedTitle.fromJson(value)) case (final ref?, final title?)) ref: title,
       },
-      channels: [
-        if (rawChannels is List)
-          for (final channel in rawChannels)
-            if (channel is Map && channel['name'] is String) channel.cast<String, Object?>(),
-      ],
+      channels: channels,
     );
   }
 }

@@ -42,6 +42,14 @@ extension _VideoPlayerErrorMethods on VideoPlayerScreenState {
       liveRetryFailed: _live.retryFailed,
     );
 
+    // A channel shows its "please stand by" card for any failure, dialogs'
+    // causes included, and keeps trying from there.
+    if (_channel != null && action != PlaybackFailureAction.ignore) {
+      _latchFatalPlaybackError(action, cause: err.cause);
+      _presentPlaybackFailure(t.messages.playbackFailed);
+      return;
+    }
+
     switch (action) {
       case PlaybackFailureAction.serverLimitDialog ||
               PlaybackFailureAction.mediaUnreadableDialog ||

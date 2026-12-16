@@ -29,6 +29,18 @@ Nothing to set. Plezy looks for the hub on port 32700 (Plex itself uses 32600) o
 
 The first TV to find the hub gives it the channels it already has. Every TV then shows the hub's channels. If the hub stops answering, each TV keeps playing from its last copy and catches up when the hub is back. Edits made in the meantime are sent then, unless another TV changed the channels first.
 
+## Backups
+
+Every day the channels change, the hub saves a copy of them in `plezy/hub/data/backups`, named by date (`channels-2026-12-16.ztv.json`). The last 30 are kept. Each is a channel file, the same kind the TV's **Share channels** page saves.
+
+To restore one:
+
+1. On a phone or computer on the same network, open `http://<hub machine>:32700/backups` and download the backup you want.
+2. On the TV, open **Channel settings → Share channels** and scan the code with your phone.
+3. On that page, choose **Choose a channel file** and pick the backup. The TV shows its channels; choose which to add.
+
+The backups sit on the same machine as the hub, so copy that folder somewhere else too (another drive, or a synced folder). To change where they go or how many are kept, set `BACKUP_DIR` (a path inside the container) or `BACKUP_KEEP` under `environment:` in `docker-compose.yml`. With `PLEZY_HUB_TOKEN` set, the backups page needs the token too, so a browser can't open it; copy the files from the folder instead.
+
 ## Tune the Plex server for several TVs
 
 These are Plex settings, not hub settings. They help when several TVs watch at once.

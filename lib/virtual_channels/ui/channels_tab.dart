@@ -22,6 +22,7 @@ import 'channel_editor_screen.dart';
 import 'channel_guide_screen.dart';
 import 'channel_settings_screen.dart';
 import 'on_demand_screen.dart';
+import 'share_channels_screen.dart';
 import 'ztv_style.dart';
 
 /// The Live TV "Channels" tab: the active profile's virtual channels, one
@@ -118,6 +119,16 @@ class ChannelsTabState extends State<ChannelsTab> {
     ),
   );
 
+  /// "Last backup: 5 weeks ago", or "Never backed up".
+  static String _backupAge(DateTime? at) {
+    final vc = t.virtualChannels;
+    if (at == null) return vc.backupNever;
+    final days = DateTime.now().difference(at).inDays;
+    if (days < 14) return vc.lastBackupDays(n: days);
+    if (days < 60) return vc.lastBackupWeeks(n: days ~/ 7);
+    return vc.lastBackupMonths(n: days ~/ 30);
+  }
+
   Future<void> _openEditor([VirtualChannel? channel]) async {
     await Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => ChannelEditorScreen(channel: channel)));
   }
@@ -158,6 +169,18 @@ class ChannelsTabState extends State<ChannelsTab> {
         ),
         onBack: widget.onBack,
       ),
+      // No phone copy of the channels for a month: a gentle nudge.
+      if (provider.backupSuggested)
+        _ActionRow(
+          icon: Symbols.backup_rounded,
+          label: vc.backUpChannels,
+          subtitle: _backupAge(provider.lastBackup),
+          tone: ZtvTone.header,
+          onSelect: () => unawaited(
+            Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const ShareChannelsScreen())),
+          ),
+          onBack: widget.onBack,
+        ),
       if (widget.home)
         _ActionRow(
           icon: Symbols.search_rounded,

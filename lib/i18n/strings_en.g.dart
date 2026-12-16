@@ -1682,6 +1682,33 @@ class Translations$virtualChannels$en {
 
 	/// en: 'Switch profile'
 	String get homeSwitchProfile => 'Switch profile';
+
+	/// en: 'Back up channels'
+	String get backUpChannels => 'Back up channels';
+
+	/// en: 'Never backed up to a phone'
+	String get backupNever => 'Never backed up to a phone';
+
+	/// en: '(one) {Last backup: ${n} day ago} (other) {Last backup: ${n} days ago}'
+	String lastBackupDays({required num n}) => (_root.$meta.cardinalResolver ?? PluralResolvers.cardinal('en'))(n,
+		one: 'Last backup: ${n} day ago',
+		other: 'Last backup: ${n} days ago',
+	);
+
+	/// en: '(one) {Last backup: ${n} week ago} (other) {Last backup: ${n} weeks ago}'
+	String lastBackupWeeks({required num n}) => (_root.$meta.cardinalResolver ?? PluralResolvers.cardinal('en'))(n,
+		one: 'Last backup: ${n} week ago',
+		other: 'Last backup: ${n} weeks ago',
+	);
+
+	/// en: '(one) {Last backup: ${n} month ago} (other) {Last backup: ${n} months ago}'
+	String lastBackupMonths({required num n}) => (_root.$meta.cardinalResolver ?? PluralResolvers.cardinal('en'))(n,
+		one: 'Last backup: ${n} month ago',
+		other: 'Last backup: ${n} months ago',
+	);
+
+	/// en: 'Technical difficulties. Please stand by.'
+	String get technicalDifficulties => 'Technical difficulties. Please stand by.';
 }
 
 // Path: app

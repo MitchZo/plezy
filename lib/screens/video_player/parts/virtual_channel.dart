@@ -305,13 +305,23 @@ extension _VideoPlayerVirtualChannelMethods on VideoPlayerScreenState {
     if (_miniGuideOpen) _setPlayerState(() => _miniGuideOpen = false);
   }
 
+  /// The channel on screen couldn't play: tune it in again, to what airs
+  /// now (from the "please stand by" card, by Select or on its own).
+  void _retuneChannel() {
+    final controller = _channel;
+    if (controller == null || _channelChanging || !mounted || _shuttingDown) return;
+    final channel = Provider.of<VirtualChannelsProvider>(context, listen: false).channelById(controller.channelId);
+    if (channel != null) unawaited(_tuneFromMiniGuide(channel, quiet: true));
+  }
+
   /// Tune to [channel], chosen in the mini guide: like a channel change,
-  /// in this player, with the banner.
-  Future<void> _tuneFromMiniGuide(VirtualChannel channel) async {
+  /// in this player, with the banner. [quiet] (a retry) shows no banner
+  /// until it plays, and nothing when it can't.
+  Future<void> _tuneFromMiniGuide(VirtualChannel channel, {bool quiet = false}) async {
     _closeMiniGuide();
     if (_channelChanging || !mounted) return;
     final provider = Provider.of<VirtualChannelsProvider>(context, listen: false);
-    _showChannelBanner(ChannelPeek(number: channel.number, name: channel.name));
+    if (!quiet) _showChannelBanner(ChannelPeek(number: channel.number, name: channel.name));
     final timing = _channelTiming = ChannelStartTiming('${channel.number} ${channel.name} (from the guide)');
     _channelChanging = true;
     try {
@@ -327,11 +337,11 @@ extension _VideoPlayerVirtualChannelMethods on VideoPlayerScreenState {
       if (!mounted || _shuttingDown) return;
       if (target == null) {
         _hideChannelBanner();
-        showAppSnackBar(context, t.virtualChannels.nothingOnNow(channel: channel.name));
+        if (!quiet) showAppSnackBar(context, t.virtualChannels.nothingOnNow(channel: channel.name));
         return;
       }
       timing.mark('schedule');
-      _showChannelBanner(_peekOf(target));
+      if (!quiet) _showChannelBanner(_peekOf(target));
       await _playChannelTarget(target);
     } finally {
       _channelChanging = false;

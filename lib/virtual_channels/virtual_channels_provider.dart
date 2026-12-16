@@ -94,6 +94,8 @@ class VirtualChannelsProvider extends ChangeNotifier {
   bool _keepDisplayMode = false;
   bool _openToGuide = false;
   bool _ztvHome = true;
+  DateTime? _lastBackup;
+  bool _lastBackupLoaded = false;
   bool _startupGuideTaken = false;
   final Completer<void> _firstLoad = Completer<void>();
 
@@ -127,6 +129,28 @@ class VirtualChannelsProvider extends ChangeNotifier {
     _keepDisplayMode = value;
     notifyListeners();
     await _store.saveKeepDisplayMode(value);
+  }
+
+  /// How long a phone copy of the channels may go without renewing before
+  /// the Channels tab suggests one.
+  static const backupDue = Duration(days: 30);
+
+  /// When a phone last downloaded the channel file from this TV, or null.
+  DateTime? get lastBackup => _lastBackup;
+
+  /// Whether to suggest backing the channels up: there are channels, and no
+  /// phone copy for [backupDue]. False until the date is read.
+  bool get backupSuggested =>
+      _lastBackupLoaded &&
+      _channels.isNotEmpty &&
+      (_lastBackup == null || _now().difference(_lastBackup!) > backupDue);
+
+  /// A phone just downloaded the channel file.
+  Future<void> noteBackup() async {
+    _lastBackup = _now();
+    _lastBackupLoaded = true;
+    notifyListeners();
+    await _store.saveLastBackup(_lastBackup!);
   }
 
   /// Whether Ztv is the home screen, in place of Plezy's side menu (on TVs).
@@ -247,6 +271,8 @@ class VirtualChannelsProvider extends ChangeNotifier {
     _keepDisplayMode = await _store.loadKeepDisplayMode();
     _openToGuide = await _store.loadOpenToGuide();
     _ztvHome = await _store.loadZtvHome();
+    _lastBackup = await _store.loadLastBackup();
+    _lastBackupLoaded = true;
     // Quick when there is no hub: a refused connection answers at once.
     await findHub();
     final loaded = await _store.load(profileId);

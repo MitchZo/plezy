@@ -138,6 +138,8 @@ flutter:
   uses-material-design: true
   assets:
     - assets/plezy.png
+    - assets/ztv_logo.png
+    - assets/ztv_technical_difficulties.png
     - assets/plezy_adaptive_foreground.svg
     - assets/plex_chevron.svg
     - assets/jellyfin_icon.svg
