@@ -293,7 +293,9 @@ class LineupResolver {
       }
       return copies;
     } catch (e, st) {
-      _copiesFound.remove(key);
+      // Forget the failed lookup so the next resolve tries again. (remove()
+      // would hand back the failed Future, which the lints want awaited.)
+      _copiesFound.removeWhere((k, _) => k == key);
       appLogger.w('Virtual channels: could not look for other copies of ${source.title}', error: e, stackTrace: st);
       return const [];
     }
