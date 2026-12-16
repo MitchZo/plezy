@@ -137,10 +137,21 @@ class PlayoutBlock {
 }
 
 /// Progress of one pool through its current cycle.
+///
+/// Saved compactly: what has aired this cycle as short fingerprints rather
+/// than item keys, and how the current shuffle was drawn rather than the
+/// shuffle itself (it is drawn again identically when loaded). A 500-item
+/// pool saves in a few KB instead of tens.
 class RotationState {
-  RotationState({this.cycle = 0, this.lastKey, List<String>? remaining, Set<String>? aired})
-    : remaining = remaining ?? [],
-      aired = aired ?? {};
+  RotationState({
+    this.cycle = 0,
+    this.lastKey,
+    Iterable<String>? aired,
+    this.drawnAt = 0,
+    this.drawnAtStart = false,
+    this.avoid,
+    this.remaining,
+  }) : aired = {...?aired};
 
   /// Completed cycles so far.
   int cycle;
@@ -148,29 +159,77 @@ class RotationState {
   /// The item taken most recently.
   String? lastKey;
 
-  /// Shuffle order still to air this cycle (unused for ordered pools).
-  List<String> remaining;
+  /// Fingerprints ([itemFingerprint]) of the items aired this cycle, in the
+  /// order they aired.
+  final Set<String> aired;
 
-  /// Items already aired this cycle.
-  Set<String> aired;
+  /// How many of [aired] had aired when the current shuffle was drawn.
+  int drawnAt;
 
-  RotationState copy() =>
-      RotationState(cycle: cycle, lastKey: lastKey, remaining: [...remaining], aired: {...aired});
+  /// The current shuffle was drawn at the start of the cycle, which keeps
+  /// [avoid] (the previous cycle's last item) from airing first.
+  bool drawnAtStart;
+  String? avoid;
+
+  /// Shuffle order still to air this cycle (unused for ordered pools). Not
+  /// saved: null until drawn again from the above.
+  List<String>? remaining;
+
+  bool hasAired(String key) => aired.contains(itemFingerprint(key));
+
+  RotationState copy() => RotationState(
+    cycle: cycle,
+    lastKey: lastKey,
+    aired: aired,
+    drawnAt: drawnAt,
+    drawnAtStart: drawnAtStart,
+    avoid: avoid,
+    remaining: remaining == null ? null : [...remaining!],
+  );
 
   Map<String, Object?> toJson() => {
+    'v': 2,
     'cycle': cycle,
-    if (lastKey != null) 'lastKey': lastKey,
-    if (remaining.isNotEmpty) 'remaining': remaining,
+    'lastKey': ?lastKey,
     if (aired.isNotEmpty) 'aired': aired.toList(),
+    if (drawnAt != 0) 'drawnAt': drawnAt,
+    if (drawnAtStart) 'start': true,
+    'avoid': ?avoid,
   };
 
-  factory RotationState.fromJson(Map<String, Object?> json) => RotationState(
-    cycle: (json['cycle'] as num?)?.toInt() ?? 0,
-    lastKey: json['lastKey'] as String?,
-    remaining: _strings(json['remaining']),
-    aired: _strings(json['aired']).toSet(),
-  );
+  factory RotationState.fromJson(Map<String, Object?> json) {
+    final cycle = (json['cycle'] as num?)?.toInt() ?? 0;
+    final lastKey = json['lastKey'] as String?;
+    if (json['v'] != 2) {
+      // Saved by an older version: item keys, and the shuffle itself. Keep
+      // what has aired; the rest of the cycle is shuffled again.
+      final aired = [for (final key in _strings(json['aired'])) itemFingerprint(key)];
+      return RotationState(cycle: cycle, lastKey: lastKey, aired: aired, drawnAt: aired.length);
+    }
+    return RotationState(
+      cycle: cycle,
+      lastKey: lastKey,
+      aired: _strings(json['aired']),
+      drawnAt: (json['drawnAt'] as num?)?.toInt() ?? 0,
+      drawnAtStart: json['start'] == true,
+      avoid: json['avoid'] as String?,
+    );
+  }
 }
+
+/// A short stand-in for an item key in saved rotations: 48 bits, so two
+/// items of one pool sharing one is vanishingly rare (and would only skip
+/// one item for a cycle).
+String itemFingerprint(String key) {
+  final known = _fingerprints[key];
+  if (known != null) return known;
+  if (_fingerprints.length > 100000) _fingerprints.clear();
+  final high = _fnv1a(key);
+  final low = _fnv1a('$key#') & 0xFFFF;
+  return _fingerprints[key] = ((high << 16) | low).toRadixString(36);
+}
+
+final Map<String, String> _fingerprints = {};
 
 /// The block currently on air.
 class ActiveBlock {
@@ -652,48 +711,89 @@ class ChannelPlayout {
         : _takeOrdered(rotation, pool, fitWithin);
     if (key == null) return null;
     rotation
-      ..aired.add(key)
+      ..aired.add(itemFingerprint(key))
       ..lastKey = key;
     return pool.byKey[key];
   }
 
   String? _takeShuffled(RotationState rotation, String poolId, Lineup pool, Duration? fitWithin) {
     _prepareShuffle(rotation, poolId, pool);
-    for (var i = 0; i < rotation.remaining.length; i++) {
-      final key = rotation.remaining[i];
+    final remaining = rotation.remaining!;
+    for (var i = 0; i < remaining.length; i++) {
+      final key = remaining[i];
       final entry = pool.byKey[key];
-      if (entry == null || rotation.aired.contains(key)) continue;
+      if (entry == null || rotation.hasAired(key)) continue;
       if (fitWithin != null && entry.duration > fitWithin) continue;
-      rotation.remaining.removeAt(i);
+      remaining.removeAt(i);
       return key;
     }
     return null;
   }
 
   /// Make sure [RotationState.remaining] holds at least one item that can
-  /// air: drop stale keys, add items new to the pool, or start a new cycle.
+  /// air: draw it again after loading, drop stale keys, add items new to the
+  /// pool, or start a new cycle.
   void _prepareShuffle(RotationState rotation, String poolId, Lineup pool) {
-    rotation.remaining.removeWhere((key) => !pool.byKey.containsKey(key) || rotation.aired.contains(key));
-    if (rotation.remaining.isNotEmpty) return;
+    final remaining = rotation.remaining ??= _redraw(rotation, poolId, pool);
+    remaining.removeWhere((key) => !pool.byKey.containsKey(key) || rotation.hasAired(key));
+    if (remaining.isNotEmpty) return;
     // Items added since this cycle's order was drawn join the cycle.
     final fresh = [
       for (final e in pool.entries)
-        if (!rotation.aired.contains(e.key)) e.key,
+        if (!rotation.hasAired(e.key)) e.key,
     ];
     if (fresh.isNotEmpty) {
-      rotation.remaining = _shuffle(fresh, '$channelId#$poolId#${rotation.cycle}#${rotation.aired.length}');
+      rotation
+        ..drawnAt = rotation.aired.length
+        ..drawnAtStart = false
+        ..avoid = null
+        ..remaining = _shuffle(fresh, '$channelId#$poolId#${rotation.cycle}#${rotation.aired.length}');
       return;
     }
     // Everything has aired: start a new cycle.
+    final previous = rotation.lastKey;
     rotation
       ..cycle += 1
-      ..aired.clear();
+      ..aired.clear()
+      ..drawnAt = 0
+      ..drawnAtStart = true
+      ..avoid = previous == null ? null : itemFingerprint(previous);
+    rotation.remaining = _cycleOrder(rotation, poolId, pool);
+  }
+
+  /// A new cycle's order; the previous cycle's last item never airs first.
+  List<String> _cycleOrder(RotationState rotation, String poolId, Lineup pool) {
     final order = _shuffle([for (final e in pool.entries) e.key], '$channelId#$poolId#${rotation.cycle}');
-    if (order.length >= 2 && order.first == rotation.lastKey) {
+    final avoid = rotation.avoid;
+    if (avoid != null && order.length >= 2 && itemFingerprint(order.first) == avoid) {
+      final first = order[0];
       order[0] = order[1];
-      order[1] = rotation.lastKey!;
+      order[1] = first;
     }
-    rotation.remaining = order;
+    return order;
+  }
+
+  /// The current shuffle, drawn again from what was saved: the same order
+  /// as before saving, as long as the pool hasn't changed (when it has, the
+  /// order changes but still nothing repeats).
+  List<String> _redraw(RotationState rotation, String poolId, Lineup pool) {
+    final List<String> drawn;
+    if (rotation.drawnAtStart) {
+      drawn = _cycleOrder(rotation, poolId, pool);
+    } else {
+      final before = rotation.aired.take(rotation.drawnAt).toSet();
+      drawn = _shuffle(
+        [
+          for (final e in pool.entries)
+            if (!before.contains(itemFingerprint(e.key))) e.key,
+        ],
+        '$channelId#$poolId#${rotation.cycle}#${rotation.drawnAt}',
+      );
+    }
+    return [
+      for (final key in drawn)
+        if (!rotation.hasAired(key)) key,
+    ];
   }
 
   String? _takeOrdered(RotationState rotation, Lineup pool, Duration? fitWithin) {
@@ -701,17 +801,17 @@ class ChannelPlayout {
     String? next;
     final lastIndex = rotation.lastKey == null ? -1 : keys.indexWhere((e) => e.key == rotation.lastKey);
     for (var i = lastIndex + 1; i < keys.length && next == null; i++) {
-      if (!rotation.aired.contains(keys[i].key)) next = keys[i].key;
+      if (!rotation.hasAired(keys[i].key)) next = keys[i].key;
     }
     for (var i = 0; i <= lastIndex && i < keys.length && next == null; i++) {
-      if (!rotation.aired.contains(keys[i].key)) next = keys[i].key;
+      if (!rotation.hasAired(keys[i].key)) next = keys[i].key;
     }
     if (next == null) {
       // Everything has aired: start a new cycle from the top.
       rotation
         ..cycle += 1
         ..aired.clear()
-        ..remaining = [];
+        ..remaining = null;
       next = keys.first.key;
     }
     if (fitWithin != null && pool.byKey[next]!.duration > fitWithin) return null;

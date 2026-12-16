@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:plezy/virtual_channels/channel_schedule.dart';
 import 'package:plezy/virtual_channels/virtual_channel.dart';
@@ -124,6 +126,63 @@ void main() {
       expect(back.programAt(now)!.entry.key, straight.last.entry.key);
       expect(back.programAt(now)!.start, straight.last.start);
       expect(back.programAt(now)!.start.isBefore(now), isTrue);
+    });
+
+    test('a saved state continues the same shuffle after loading', () {
+      final po = playout(Lineup(entries('S', 40, 30)));
+      final first = po.run(null, friday);
+      final later = friday.add(const Duration(hours: 7, minutes: 10));
+      final inMemory = po.run(first.committed, later);
+      final reloaded = po.run(PlayoutState.fromJson(jsonDecode(jsonEncode(first.committed.toJson())))!, later);
+      expect(
+        reloaded.programs.take(20).map((p) => p.entry.key),
+        inMemory.programs.take(20).map((p) => p.entry.key),
+      );
+
+      // Mid-cycle too, after several saves and loads.
+      var state = first.committed;
+      var at = friday;
+      for (var i = 0; i < 6; i++) {
+        at = at.add(const Duration(hours: 3));
+        final run = po.run(PlayoutState.fromJson(jsonDecode(jsonEncode(state.toJson())))!, at);
+        state = run.committed;
+      }
+      final straight = generate(po, friday, at.add(const Duration(minutes: 1)));
+      final stepped = po.run(PlayoutState.fromJson(jsonDecode(jsonEncode(state.toJson())))!, at);
+      expect(stepped.programAt(at)!.entry.key, straight.last.entry.key);
+      // 37 programs from a 40-item pool: no repeats.
+      final keys = [for (final p in straight) p.entry.key];
+      expect(keys.toSet(), hasLength(keys.length));
+    });
+
+    test('a saved rotation keeps fingerprints, not item keys or the shuffle', () {
+      final long = [for (var i = 0; i < 500; i++) entry('${'f' * 40}:item-$i', 30)];
+      final po = playout(Lineup(long));
+      // The state just before the 250th program: 249 items aired.
+      final steps = po.generate(PlayoutState(cursor: friday), friday.add(const Duration(minutes: 250 * 30)));
+      final json = jsonEncode(steps.last.$2.toJson());
+      // Only the last item aired is kept as its whole key.
+      expect(RegExp('item-').allMatches(json), hasLength(1));
+      // About 13 bytes an aired item (the old way kept ~50 for each of all 500).
+      expect(json.length, lessThan(249 * 13 + 300));
+    });
+
+    test('a rotation saved by an older version carries on without repeats', () {
+      final po = playout(Lineup(entries('S', 6, 30)));
+      final legacy = {
+        'cursor': friday.millisecondsSinceEpoch,
+        'rotations': {
+          'lineup': {
+            'cycle': 0,
+            'lastKey': 'S2',
+            'remaining': ['S4', 'S0', 'S5'],
+            'aired': ['S1', 'S3', 'S2'],
+          },
+        },
+      };
+      final run = po.run(PlayoutState.fromJson(legacy), friday);
+      final next = run.programs.take(3).map((p) => p.entry.key).toSet();
+      expect(next, {'S0', 'S4', 'S5'});
     });
 
     test('round-trips through JSON', () {
