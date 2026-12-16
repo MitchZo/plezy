@@ -23,6 +23,12 @@ extension _VideoPlayerErrorMethods on VideoPlayerScreenState {
     // reporting again, and re-running the policy per event is what turned a
     // failed HLS open into an ANR. A new open resets the latch.
     if (_hasFatalPlaybackError) return;
+    // A channel change is shutting the old program down: its errors are
+    // expected, and the next program's open reports its own.
+    if (_leavingChannelProgram) {
+      appLogger.d('Virtual channel: error from the program being left ignored');
+      return;
+    }
 
     // A sidecar subtitle fetch can also log a status, but it never raises the
     // end-file error this handler is wired to, so a latched status belongs to

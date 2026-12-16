@@ -1720,8 +1720,10 @@ class _MainAppState extends State<MainApp> with WidgetsBindingObserver {
           create: (context) {
             final provider = VirtualChannelsProvider(clients: () => _serverManager.visibleOnlineClients);
             // Reminders switch this TV to a program as it starts, from any screen.
+            // On the profile's navigator, not the root one: the player needs
+            // the profile's providers (playback state and the rest).
             provider.reminders.onDue = (reminder) {
-              final navigator = rootNavigatorKey.currentState;
+              final navigator = profileNavigationRegistry.navigator;
               if (navigator != null) unawaited(showReminderDue(navigator, reminder));
             };
             unawaited(provider.reminders.load());

@@ -1278,7 +1278,9 @@ class _MainScreenState extends State<MainScreen>
   /// "Start in the guide" setting is on (Back leaves it).
   Future<void> _openGuideAtStart() async {
     if (!mounted) return;
-    final navigator = Navigator.of(context, rootNavigator: true);
+    // The profile's navigator, not the root one: a channel tuned from the
+    // guide opens the player there, among the profile's providers.
+    final navigator = Navigator.of(context);
     final open = await context.read<VirtualChannelsProvider>().takeStartupGuide();
     if (!open || !mounted) return;
     await navigator.push(MaterialPageRoute<void>(builder: (_) => const ChannelGuideScreen()));

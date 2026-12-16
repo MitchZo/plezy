@@ -825,6 +825,11 @@ class VideoPlayerScreenState extends State<VideoPlayerScreen>
   int _pendingChannelDelta = 0;
   bool _channelChanging = false;
 
+  /// A channel change is ending the program on screen (its stream stopped,
+  /// its server session closed) and the next has not started opening: an
+  /// error now is the old program dying on purpose, not a failure.
+  bool _leavingChannelProgram = false;
+
   /// The banner shown as soon as a channel button is pressed.
   ChannelPeek? _channelBanner;
   Timer? _channelBannerTimer;

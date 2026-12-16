@@ -125,14 +125,19 @@ extension _VideoPlayerVirtualChannelMethods on VideoPlayerScreenState {
     // Off air until this program starts: hold it behind the Coming up card.
     _beginChannelHold(target.item);
     if (_isTranscoding) {
-      // Paused first, so the stream ending under it raises no error.
+      // Stopped, not just paused, before its server session ends: a paused
+      // player still reads ahead, and the stream cut off under it (above all
+      // one only just opened, when channels are changed quickly) came back
+      // as a playback error. Anything it still raises is ignored.
+      _leavingChannelProgram = true;
       try {
-        await player?.pause();
+        await player?.stop();
       } catch (e) {
-        appLogger.d('Virtual channel: could not pause before a channel change', error: e);
+        appLogger.d('Virtual channel: could not stop before a channel change', error: e);
       }
       await _endChannelServerSession();
       _channelTiming?.mark('stop old stream');
+      _leavingChannelProgram = false;
       if (!mounted || _shuttingDown) return false;
     }
     // Each program gets its own transcode session, so nothing aimed at the

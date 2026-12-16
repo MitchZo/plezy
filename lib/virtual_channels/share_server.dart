@@ -30,6 +30,9 @@ class ChannelShareServer {
   final String pageTitle;
 
   HttpServer? _server;
+
+  /// [close] was called: a [start] still under way shuts its server at once.
+  bool _closed = false;
   late final String _code = _randomCode();
 
   /// The page's address, once [start] found one.
@@ -42,12 +45,18 @@ class ChannelShareServer {
     final host = await _localAddress();
     if (host == null) return null;
     final server = await HttpServer.bind(InternetAddress.anyIPv4, 0);
+    if (_closed) {
+      // The screen closed while this was starting: no page left listening.
+      await server.close(force: true);
+      return null;
+    }
     _server = server;
     server.listen((request) => unawaited(_handle(request)));
     return _address = Uri(scheme: 'http', host: host, port: server.port, path: '/$_code');
   }
 
   Future<void> close() async {
+    _closed = true;
     final server = _server;
     _server = null;
     await server?.close(force: true);

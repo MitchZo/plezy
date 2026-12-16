@@ -48,6 +48,15 @@ class ChannelsTabState extends State<ChannelsTab> {
   void initState() {
     super.initState();
     unawaited(context.read<VirtualChannelsProvider>().findHub());
+    // As the home screen nothing else gives it focus: without this the
+    // remote's first press only finds the first row.
+    if (widget.home) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        // Only when nothing has focus yet (just a screen's focus scope).
+        final focused = FocusManager.instance.primaryFocus;
+        if (mounted && (focused == null || focused is FocusScopeNode)) focusContent();
+      });
+    }
   }
 
   @override

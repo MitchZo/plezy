@@ -77,6 +77,10 @@ class _ChannelGuideScreenState extends State<ChannelGuideScreen> {
   final Map<String, DateTime> _loadedFor = {};
   final List<String> _queue = [];
   final Set<String> _running = {};
+
+  /// Bumped by [_reload]: a load begun before it is out of date when it
+  /// lands (the channel may have been edited) and is loaded again.
+  int _generation = 0;
   static const _loadsAtOnce = 4;
 
   /// Rows past the screen loaded ahead, above and below.
@@ -156,9 +160,10 @@ class _ChannelGuideScreenState extends State<ChannelGuideScreen> {
 
   Future<void> _loadOne(VirtualChannelsProvider provider, VirtualChannel channel) async {
     final from = _from;
+    final generation = _generation;
     try {
       final run = await provider.schedule(channel, until: from.add(guideSpan));
-      if (!mounted) return;
+      if (!mounted || generation != _generation) return;
       setState(() {
         _programs[channel.id] = run == null ? const [] : run.guide(from, from.add(guideSpan));
         _loadedFor[channel.id] = from;
@@ -171,7 +176,7 @@ class _ChannelGuideScreenState extends State<ChannelGuideScreen> {
       });
     } catch (e, st) {
       appLogger.w('Virtual channels: guide could not load ${channel.name}', error: e, stackTrace: st);
-      if (mounted) {
+      if (mounted && generation == _generation) {
         setState(() {
           _programs.putIfAbsent(channel.id, () => const []);
           _loadedFor[channel.id] = from;
@@ -180,8 +185,9 @@ class _ChannelGuideScreenState extends State<ChannelGuideScreen> {
     } finally {
       _running.remove(channel.id);
       if (mounted) {
-        // The window may have moved on meanwhile: this row's turn again.
-        if (from != _from) _loadNearView();
+        // The window may have moved on, or the channels changed, meanwhile:
+        // this row's turn again.
+        if (from != _from || generation != _generation) _loadNearView();
         _pump();
       }
     }
@@ -220,6 +226,7 @@ class _ChannelGuideScreenState extends State<ChannelGuideScreen> {
   /// Load the channels' programs again, after channels changed.
   void _reload() {
     setState(() {
+      _generation++;
       _programs.clear();
       _loadedFor.clear();
       _queue.clear();
