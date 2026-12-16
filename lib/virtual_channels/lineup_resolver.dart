@@ -235,7 +235,7 @@ class LineupResolver {
     final client = _clients()[source.serverId];
     if (client == null) throw StateError('The server with ${source.title} is offline');
     return episodesInOrder(
-      await client.fetchPlayableDescendants(source.showId),
+      await _episodesOnEveryServer(source, client),
       const EpisodeFilter(includeSpecials: true),
     );
   }
@@ -245,11 +245,92 @@ class LineupResolver {
     final client = _clients()[source.serverId];
     if (client == null) return const [];
     try {
-      return episodesInOrder(await client.fetchPlayableDescendants(source.showId), source.episodes);
+      return episodesInOrder(await _episodesOnEveryServer(source, client), source.episodes);
     } catch (e, st) {
       appLogger.w('Virtual channels: could not load episodes of ${source.title}', error: e, stackTrace: st);
       return const [];
     }
+  }
+
+  /// The episodes of [source]'s show, with the ones only other servers have
+  /// added: a show split across servers (seasons 1–3 on one, 4–7 on another)
+  /// airs whole. The show's own server wins where both have an episode.
+  Future<List<MediaItem>> _episodesOnEveryServer(ShowSource source, MediaServerClient client) async {
+    final own = await client.fetchPlayableDescendants(source.showId);
+    final others = await _otherCopiesOf(source, client);
+    if (others.isEmpty) return own;
+    final more = await Future.wait([
+      for (final copy in others)
+        () async {
+          try {
+            return await copy.client.fetchPlayableDescendants(copy.showId);
+          } catch (e, st) {
+            appLogger.w('Virtual channels: could not load another copy of ${source.title}', error: e, stackTrace: st);
+            return const <MediaItem>[];
+          }
+        }(),
+    ]);
+    return mergeShowCopies([own, ...more]);
+  }
+
+  /// Copies of [source]'s show on the other online servers, found by a title
+  /// search and matched by [sameTitleKey]. Remembered for each show and set
+  /// of servers, so a lineup does not search again.
+  Future<List<({MediaServerClient client, String showId})>> _otherCopiesOf(
+    ShowSource source,
+    MediaServerClient client,
+  ) async {
+    final clients = _clients();
+    if (clients.length < 2) return const [];
+    final key = '${source.serverId}|${source.showId}|${(clients.keys.toList()..sort()).join(',')}';
+    final found = _copiesFound[key] ??= _findOtherCopies(source, client, clients);
+    try {
+      final ids = await found;
+      return [
+        for (final (serverId, showId) in ids)
+          if (clients[serverId] case final other?) (client: other, showId: showId),
+      ];
+    } catch (e, st) {
+      _copiesFound.remove(key);
+      appLogger.w('Virtual channels: could not look for other copies of ${source.title}', error: e, stackTrace: st);
+      return const [];
+    }
+  }
+
+  final Map<String, Future<List<(String, String)>>> _copiesFound = {};
+
+  Future<List<(String, String)>> _findOtherCopies(
+    ShowSource source,
+    MediaServerClient client,
+    Map<String, MediaServerClient> clients,
+  ) async {
+    final show = await client.fetchItem(source.showId);
+    final title = show?.title ?? source.title;
+    if (title.trim().isEmpty) return const [];
+    final want = show == null ? null : sameTitleKey(show);
+    final wantTitle = normalizedTitle(title);
+    final found = <(String, String)>[];
+    for (final MapEntry(key: serverId, value: other) in clients.entries) {
+      if (serverId == source.serverId) continue;
+      try {
+        for (final item in await other.searchItems(title, limit: 30)) {
+          if (item.kind != MediaKind.show) continue;
+          final key = sameTitleKey(item);
+          // The same title and year; a year missing on either side matches on
+          // the title alone.
+          final same = want != null && !want.endsWith('|') && !key.endsWith('|')
+              ? key == want
+              : key.split('|').first == wantTitle;
+          if (same) {
+            found.add((serverId, item.id));
+            break;
+          }
+        }
+      } catch (e, st) {
+        appLogger.w('Virtual channels: could not search another server for $title', error: e, stackTrace: st);
+      }
+    }
+    return found;
   }
 
   /// Every movie matching [rule], without duplicates across servers, by
@@ -524,6 +605,22 @@ List<MediaItem> episodesInOrder(List<MediaItem> episodes, EpisodeFilter filter) 
   return [for (final pair in indexed) pair.$2];
 }
 
+/// The episodes of one show's copies on several servers, as one show: every
+/// episode of the first copy, then those of each later copy that the earlier
+/// ones lack (matched by season and episode number, or by title for an
+/// episode without numbers).
+List<MediaItem> mergeShowCopies(List<List<MediaItem>> copies) {
+  String keyOf(MediaItem e) => e.parentIndex != null && e.index != null
+      ? '${e.parentIndex}|${e.index}'
+      : 't|${(e.title ?? e.id).toLowerCase()}';
+  final seen = <String>{};
+  return [
+    for (final copy in copies)
+      for (final episode in copy)
+        if (seen.add(keyOf(episode))) episode,
+  ];
+}
+
 /// Round-robin merge: the first item of each group, then the second of each,
 /// and so on; groups that run out drop away.
 List<T> interleave<T>(List<List<T>> groups) {
@@ -567,14 +664,15 @@ String _sortTitle(MediaItem item) => (item.titleSort ?? item.title ?? '').toLowe
 
 /// Identifies the same title on two servers, whatever their kind (Plex,
 /// Jellyfin, Emby): the title, ignoring case and punctuation, plus the year.
-String sameTitleKey(MediaItem item) {
-  final title = (item.title ?? '')
-      .toLowerCase()
-      .replaceAll(RegExp("['\u2019]"), '')
-      .replaceAll(RegExp(r'[^\p{L}\p{N}]+', unicode: true), ' ')
-      .trim();
-  return '$title|${item.year ?? ''}';
-}
+String sameTitleKey(MediaItem item) => '${normalizedTitle(item.title ?? '')}|${item.year ?? ''}';
+
+/// [title] in lower case, without apostrophes and with other punctuation as
+/// spaces, for matching the same title across servers.
+String normalizedTitle(String title) => title
+    .toLowerCase()
+    .replaceAll(RegExp("['\u2019]"), '')
+    .replaceAll(RegExp(r'[^\p{L}\p{N}]+', unicode: true), ' ')
+    .trim();
 
 /// [sameTitleKey], or the item's own key when it has no title to match on.
 String _copyKey(MediaItem item) =>
