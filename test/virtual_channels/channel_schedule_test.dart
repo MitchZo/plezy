@@ -35,6 +35,9 @@ List<ScheduledProgram> generate(ChannelPlayout p, DateTime from, DateTime until)
   for (final (program, _) in p.generate(PlayoutState(cursor: from), until)) program,
 ];
 
+/// A short [ChannelPlayout.maxIdle], to test restarts without months of schedule.
+const _shortIdle = Duration(hours: 12);
+
 void main() {
   group('rotation', () {
     test('a shuffled pool airs every item once before any repeats', () {
@@ -85,8 +88,8 @@ void main() {
       expect(second.programAt(later)!.start, first.programAt(later)!.start);
     });
 
-    test('after a long idle the channel restarts now, keeping its rotation', () {
-      final po = playout(Lineup(entries('S', 5, 30)));
+    test('after a very long idle the channel restarts now, keeping its rotation', () {
+      final po = ChannelPlayout(channelId: 'ch', lineup: Lineup(entries('S', 5, 30)), maxIdle: _shortIdle, utc: true);
       final first = po.run(null, friday);
       final second = po.run(first.committed, friday.add(const Duration(minutes: 45)));
       final aired = first.programAt(friday)!.entry.key;
@@ -95,6 +98,32 @@ void main() {
       final restarted = po.run(second.committed, now);
       expect(restarted.programAt(now)!.start, now);
       expect(restarted.programs.take(4).map((p) => p.entry.key), isNot(contains(aired)));
+    });
+
+    test('after a very long idle, the program that was on last does not come back on', () {
+      final po = ChannelPlayout(channelId: 'ch', lineup: Lineup(entries('S', 5, 30)), maxIdle: _shortIdle, utc: true);
+      final first = po.run(null, friday);
+      final watchedAt = friday.add(const Duration(minutes: 45));
+      final second = po.run(first.committed, watchedAt);
+      final onLast = second.programAt(watchedAt)!.entry.key;
+
+      final now = friday.add(const Duration(hours: 20));
+      final restarted = po.run(second.committed, now);
+      expect(restarted.programAt(now)!.start, now);
+      expect(restarted.programAt(now)!.entry.key, isNot(onLast));
+      expect(restarted.programs.take(3).map((p) => p.entry.key), isNot(contains(onLast)));
+    });
+
+    test('while the TV is off the channel keeps airing, like broadcast TV', () {
+      final po = playout(Lineup(entries('S', 7, 30)));
+      final first = po.run(null, friday);
+      // Back three days later: the same schedule as if it had never stopped.
+      final now = friday.add(const Duration(days: 3, minutes: 10));
+      final back = po.run(first.committed, now);
+      final straight = generate(po, friday, now.add(const Duration(minutes: 1)));
+      expect(back.programAt(now)!.entry.key, straight.last.entry.key);
+      expect(back.programAt(now)!.start, straight.last.start);
+      expect(back.programAt(now)!.start.isBefore(now), isTrue);
     });
 
     test('round-trips through JSON', () {

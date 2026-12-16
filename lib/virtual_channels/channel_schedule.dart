@@ -19,9 +19,11 @@
 ///   [ChannelPlayout.lateStartGrace], which delays the block instead). A
 ///   shuffled pool airs a not-yet-aired item that fits; if none fits, the
 ///   channel is off air until the block begins.
-/// - **Nothing airs while the device is off.** After [ChannelPlayout.maxIdle]
-///   without the schedule being consulted, the channel restarts at the
-///   current time with its rotations intact.
+/// - **Channels keep airing while the TV is off**, like broadcast TV: turn
+///   back on and you land on whatever is on now, with everything since
+///   counted as aired. Only after [ChannelPlayout.maxIdle] (two months) does
+///   a channel restart at the current time instead, with its rotations
+///   intact, starting after the program that was on last.
 library;
 
 import 'virtual_channel.dart';
@@ -350,7 +352,7 @@ class ChannelPlayout {
     this.seasons = const [],
     List<PlayoutBlock> blocks = const [],
     this.lateStartGrace = const Duration(minutes: 10),
-    this.maxIdle = const Duration(hours: 12),
+    this.maxIdle = const Duration(days: 60),
     this.utc = false,
   }) : blocks = {
          for (final b in blocks)
@@ -373,7 +375,8 @@ class ChannelPlayout {
   /// starts late instead of cutting the item.
   final Duration lateStartGrace;
 
-  /// After this long without a run, the channel restarts at the current time.
+  /// After this long without a run, the channel restarts at the current time
+  /// instead of working out everything that aired meanwhile.
   final Duration maxIdle;
 
   /// Interpret block times in UTC instead of local time (for tests).
@@ -394,7 +397,13 @@ class ChannelPlayout {
   }) {
     var state = saved ?? PlayoutState(cursor: now);
     final idle = now.difference(state.cursor);
-    if (idle > maxIdle || idle < const Duration(minutes: -1)) state = state.restartedAt(now);
+    if (idle > maxIdle) {
+      // What was on when the channel was last watched counts as aired, so
+      // the restart begins with the next item instead of airing it again.
+      state = _afterOnAir(state).restartedAt(now);
+    } else if (idle < const Duration(minutes: -1)) {
+      state = state.restartedAt(now);
+    }
     final end = until != null && until.isAfter(now.add(horizon)) ? until : now.add(horizon);
 
     final steps = generate(state, end);
@@ -427,6 +436,17 @@ class ChannelPlayout {
               nextIndex: active.nextIndex,
               joinOffset: active.joinOffset,
             );
+  }
+
+  /// [from] moved past the program it airs next: the one that was on when
+  /// the schedule was last consulted.
+  PlayoutState _afterOnAir(PlayoutState from) {
+    final s = _inZone(from.copy());
+    for (var guard = 0; guard < 1000; guard++) {
+      final (program, stop) = _step(s);
+      if (stop || program != null) break;
+    }
+    return s;
   }
 
   /// Every program from [from] until the schedule passes [until], each with
