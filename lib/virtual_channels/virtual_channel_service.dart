@@ -190,8 +190,7 @@ class VirtualChannelService {
   Future<Map<String, List<MediaItem>>> seasonalItems(SeasonalPlan plan, {bool refresh = false}) async {
     // The candidates can be a whole library: kept in memory only, never
     // shared or saved. What is kept and shared is each season's matches.
-    Future<List<MediaItem>>? candidates;
-    Future<List<MediaItem>> allCandidates() => candidates ??= () async => [
+    Future<List<MediaItem>> loadCandidates() async => [
       if (plan.movies)
         ...await _items(
           'all-movies',
@@ -206,7 +205,9 @@ class VirtualChannelService {
           refresh: refresh,
           keep: false,
         ),
-    ]();
+    ];
+    Future<List<MediaItem>>? candidates;
+    Future<List<MediaItem>> allCandidates() => candidates ??= loadCandidates();
     final planKey = {
       'movies': plan.movies,
       'episodes': plan.episodes,
