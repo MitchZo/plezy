@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:plezy/media/media_item.dart';
 import 'package:plezy/media/media_kind.dart';
 import 'package:plezy/virtual_channels/program_title.dart';
 
@@ -25,5 +26,19 @@ void main() {
   test('a movie keeps its own title', () {
     final item = testMediaItem(id: 'm1', kind: MediaKind.movie, title: 'Alien');
     expect(programTitle(item), 'Alien');
+  });
+
+  test("a season's year is when its first episode aired", () {
+    MediaItem episode(int index, {String? aired, int? year}) => testMediaItem(
+      id: 'e$index',
+      kind: MediaKind.episode,
+      index: index,
+      originallyAvailableAt: aired,
+      year: year,
+    );
+    expect(seasonYear([episode(2, aired: '2003-01-08'), episode(1, aired: '2002-09-24')]), 2002);
+    expect(seasonYear([episode(1, year: 1999)]), 1999);
+    expect(seasonYear([episode(1)]), isNull);
+    expect(seasonYear(const []), isNull);
   });
 }

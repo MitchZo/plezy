@@ -272,6 +272,19 @@ class _FocusableWrapperState extends State<FocusableWrapper> with SingleTickerPr
 
     if (widget.focusNode != oldWidget.focusNode) {
       _bindFocusNode();
+      // A list that reuses this row for another item hands it that item's
+      // node: take on the new node's focus, or the row keeps drawing the old
+      // one's focus and looks chosen when it isn't.
+      final hasFocus = _focusNode.hasFocus;
+      if (_isFocused != hasFocus) {
+        _isFocused = hasFocus;
+        if (hasFocus) {
+          _ensureAnimationController().value = 1;
+        } else {
+          _selectLongPress.reset();
+          _animationController?.value = 0;
+        }
+      }
     }
 
     if (widget.canRequestFocus != oldWidget.canRequestFocus) {

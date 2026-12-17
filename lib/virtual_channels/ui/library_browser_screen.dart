@@ -23,6 +23,7 @@ import '../../media/media_item.dart';
 import '../../theme/mono_tokens.dart';
 import '../../utils/app_logger.dart';
 import '../lineup_resolver.dart';
+import '../program_title.dart' show seasonYear;
 import '../virtual_channel.dart';
 import '../virtual_channels_provider.dart';
 import 'editor_widgets.dart';
@@ -342,6 +343,9 @@ class _LibraryBrowserScreenState extends State<LibraryBrowserScreen> {
       _activeGroup = group;
       _activeValue = value;
       _activeRow = row;
+      // The last show visited belongs to the list being left: going right
+      // again starts at the top of this one.
+      _lastTitleKey = null;
       _closeSeasons();
     });
     if (_titlesScroll.hasClients) _titlesScroll.jumpTo(0);
@@ -483,12 +487,27 @@ class _LibraryBrowserScreenState extends State<LibraryBrowserScreen> {
     });
   }
 
+  /// Whether [node]'s row is on screen now. A node keeps its old context
+  /// after its row is gone, and focusing it then does nothing: the focus
+  /// stayed where it was and the list looked impossible to enter.
+  static bool _onScreen(FocusNode? node) => node?.context?.mounted ?? false;
+
   void _focusTitles() {
     final key = _lastTitleKey;
     final node = key == null ? null : _titleNodes[key];
-    if (node != null && node.context != null) {
-      node.requestFocus();
-    } else if (_titlesHeader.context != null) {
+    if (_onScreen(node)) {
+      node!.requestFocus();
+    } else if (widget.single) {
+      // Choosing one show: its list has no header to stop on, so straight
+      // to the first show.
+      final first = _visibleTitles().firstOrNull;
+      if (first == null) return;
+      if (_titlesScroll.hasClients) _titlesScroll.jumpTo(0);
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        final node = _titleNodes[first.key];
+        if (mounted && _onScreen(node)) node!.requestFocus();
+      });
+    } else if (_onScreen(_titlesHeader)) {
       _titlesHeader.requestFocus();
     } else {
       // Scrolled away: back to the top, then onto the first row.
@@ -501,8 +520,8 @@ class _LibraryBrowserScreenState extends State<LibraryBrowserScreen> {
 
   void _focusLeft() {
     final node = _leftNodes[_activeRow];
-    if (node != null && node.context != null) {
-      node.requestFocus();
+    if (_onScreen(node)) {
+      node!.requestFocus();
     } else {
       _node(_leftNodes, 'g:${_activeGroup.name}').requestFocus();
     }
@@ -711,7 +730,15 @@ class _LibraryBrowserScreenState extends State<LibraryBrowserScreen> {
         } else if (_movies) {
           item = provider.preferredMovieCopy(copies);
         } else {
-          item = await provider.preferredCopy(copies);
+          // Comparing copies asks each server for the episodes: a server
+          // that doesn't answer must not leave the choice hanging.
+          item = await provider
+              .preferredCopy(copies)
+              .timeout(const Duration(seconds: 12), onTimeout: () => copies.first)
+              .catchError((Object e) {
+                appLogger.w('Virtual channels: could not compare copies of ${copies.first.title}', error: e);
+                return copies.first;
+              });
         }
         titles.add((item: item, episodes: pick.episodes));
       }
@@ -885,13 +912,17 @@ class _LibraryBrowserScreenState extends State<LibraryBrowserScreen> {
     final collectionAdded = collection != null && _collectionIndex(collection) >= 0;
     final Widget header;
     if (widget.single) {
-      header = _Row(
-        focusNode: _titlesHeader,
-        icon: Symbols.info_rounded,
-        title: vc.browseCount(n: titles.length),
-        onSelect: () {},
-        onLeft: _focusLeft,
-        onBack: _focusLeft,
+      // Only a count: nothing to do there, so it never takes focus (a row
+      // that did looked like the list wouldn't let you choose).
+      header = Padding(
+        padding: const EdgeInsets.fromLTRB(16, 0, 16, 0),
+        child: Align(
+          alignment: Alignment.centerLeft,
+          child: Text(
+            vc.browseCount(n: titles.length),
+            style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: tokens(context).textMuted),
+          ),
+        ),
       );
     } else if (collection != null) {
       header = _Row(
@@ -999,6 +1030,9 @@ class _LibraryBrowserScreenState extends State<LibraryBrowserScreen> {
 
     String seasonName(int n) => n == 0 ? vc.specials : vc.season(n: n);
 
+    /// "2002" beside "Season 1": the year its first episode aired.
+    String? yearOf(int n, List<MediaItem> episodes) => n == 0 ? null : seasonYear(episodes)?.toString();
+
     Widget episodeRow(MediaItem episode) => _Row(
       focusNode: _node(_seasonNodes, 'e:${episode.id}'),
       check: picked && filter.allows(episode) ? _Check.on : _Check.off,
@@ -1033,6 +1067,7 @@ class _LibraryBrowserScreenState extends State<LibraryBrowserScreen> {
             focusNode: _node(_seasonNodes, 's:$n'),
             check: checkOf(episodes),
             title: seasonName(n),
+            titleNote: yearOf(n, episodes),
             value: vc.browseEpisodes(n: episodes.length),
             emphasized: true,
             onSelect: () => _toggleSeason(n),
@@ -1079,6 +1114,7 @@ class _LibraryBrowserScreenState extends State<LibraryBrowserScreen> {
             focusNode: _node(_seasonNodes, 's:$n'),
             check: checkOf(episodes),
             title: seasonName(n),
+            titleNote: yearOf(n, episodes),
             value: on == 0 || on == episodes.length
                 ? vc.browseEpisodes(n: episodes.length)
                 : vc.browseEpisodesOf(on: on, n: episodes.length),
@@ -1167,6 +1203,7 @@ class _Row extends StatelessWidget {
     required this.title,
     required this.onSelect,
     this.focusNode,
+    this.titleNote,
     this.subtitle,
     this.value,
     this.icon,
@@ -1182,6 +1219,9 @@ class _Row extends StatelessWidget {
   });
 
   final String title;
+
+  /// Shown after [title] in smaller type ("Season 1 – 2002").
+  final String? titleNote;
   final String? subtitle;
   final String? value;
   final IconData? icon;
@@ -1211,6 +1251,9 @@ class _Row extends StatelessWidget {
     };
     final selected = check == _Check.on || check == _Check.some;
     return FocusableWrapper(
+      // One state per node: when the list puts another item in this place,
+      // the row starts fresh instead of keeping the last item's focus.
+      key: focusNode == null ? null : ObjectKey(focusNode),
       focusNode: focusNode,
       autofocus: autofocus,
       autoScroll: true,
@@ -1238,8 +1281,17 @@ class _Row extends StatelessWidget {
                   mainAxisAlignment: .center,
                   crossAxisAlignment: .start,
                   children: [
-                    Text(
-                      title,
+                    Text.rich(
+                      TextSpan(
+                        text: title,
+                        children: [
+                          if (titleNote case final note?)
+                            TextSpan(
+                              text: '  –  $note',
+                              style: theme.textTheme.bodySmall?.copyWith(color: muted, fontWeight: .w400),
+                            ),
+                        ],
+                      ),
                       maxLines: 1,
                       overflow: .ellipsis,
                       style: theme.textTheme.bodyLarge?.copyWith(

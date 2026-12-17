@@ -9,6 +9,7 @@ import '../../i18n/strings.g.dart';
 import '../../media/media_item.dart';
 import '../../theme/mono_tokens.dart';
 import '../../utils/app_logger.dart';
+import '../program_title.dart' show seasonYear;
 import '../virtual_channel.dart';
 import '../virtual_channels_provider.dart';
 import 'editor_widgets.dart';
@@ -275,6 +276,7 @@ class _ShowDetailsScreenState extends State<ShowDetailsScreen> {
             for (final MapEntry(key: season, value: episodes) in seasons.entries)
               SettingRow(
                 title: season == 0 ? t.virtualChannels.specials : t.virtualChannels.season(n: season),
+                subtitle: season == 0 ? null : seasonYear(episodes)?.toString(),
                 value: _seasonValue(season, episodes),
                 onSelect: () => _chooseEpisodes(season, episodes),
               ),
