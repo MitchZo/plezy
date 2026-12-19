@@ -7,6 +7,7 @@ import 'dart:collection';
 import 'dart:convert';
 
 import '../media/media_item.dart';
+import '../media/media_kind.dart';
 import '../utils/app_logger.dart';
 import 'channel_schedule.dart';
 import 'guide_controls.dart';
@@ -219,6 +220,14 @@ class VirtualChannelService {
     ];
     Future<List<MediaItem>>? candidates;
     Future<List<MediaItem>> allCandidates() => candidates ??= loadCandidates();
+    // Some servers only rate the series. Fetch its rating once per library
+    // scan, only when a matching episode needs it.
+    Future<Map<(String?, String), String?>>? ratings;
+    Future<Map<(String?, String), String?>> showRatings() async {
+      final shows = await _items('season-show-ratings', _resolver.allShows, refresh: refresh, keep: false);
+      return {for (final show in shows) (show.serverId, show.id): show.contentRating};
+    }
+
     final planKey = {
       'movies': plan.movies,
       'episodes': plan.episodes,
@@ -227,15 +236,34 @@ class VirtualChannelService {
     final result = <String, List<MediaItem>>{};
     for (final entry in plan.entries) {
       final key = 'season:${jsonEncode({...planKey, 'entry': entry.toJson()})}';
-      result[entry.id] = await _items(key, () async {
-        final listedPool = ContentPool(sources: entry.sources);
-        final listed = entry.sources.isEmpty
-            ? const <MediaItem>[]
-            : await _items('pool:${jsonEncode(listedPool.toJson())}', () {
-                return _resolver.resolvePool(listedPool);
-              }, refresh: refresh);
-        return seasonItems(entry, await allCandidates(), listed: listed);
-      }, refresh: refresh, gated: false);
+      result[entry.id] = await _items(
+        key,
+        () async {
+          final listedPool = ContentPool(sources: entry.sources);
+          final listed = entry.sources.isEmpty
+              ? const <MediaItem>[]
+              : await _items('pool:${jsonEncode(listedPool.toJson())}', () {
+                  return _resolver.resolvePool(listedPool);
+                }, refresh: refresh);
+          final matches = seasonItems(entry, await allCandidates(), listed: listed);
+          if (entry.excludedContentRatings.isEmpty) return matches;
+          final excluded = entry.excludedContentRatings.map(seasonalRating).toSet();
+          final allowed = <MediaItem>[];
+          for (final item in matches) {
+            var rating = item.contentRating;
+            if (item.kind == MediaKind.episode &&
+                item.grandparentId != null &&
+                (rating == null || rating.trim().isEmpty)) {
+              final byShow = await (ratings ??= showRatings());
+              rating = byShow[(item.serverId, item.grandparentId!)];
+            }
+            if (!excluded.contains(seasonalRating(rating))) allowed.add(item);
+          }
+          return allowed;
+        },
+        refresh: refresh,
+        gated: false,
+      );
     }
     return result;
   }

@@ -240,6 +240,15 @@ bool isLeftOut(MediaItem item, {required Iterable<String> excluded, required Ite
   return show != null && excludedShows.contains(show);
 }
 
+String seasonalRating(String? value) {
+  final rating = value?.trim().toUpperCase().split('/').last.trim() ?? '';
+  return switch (rating) {
+    '' || 'NOT RATED' || 'UNRATED' => 'NR',
+    'TV-Y7-FV' => 'TV-Y7',
+    _ => rating,
+  };
+}
+
 /// Whether [item] belongs to [entry] by one of its tags or genres, or by a
 /// word in its title or description. Items [entry] leaves out (or whose show
 /// it leaves out) never do.

@@ -22,6 +22,19 @@ class FakeResolver extends LineupResolver {
   List<MediaItem> lineupItems = [];
   List<MediaItem> collectionItems = [];
   int poolCalls = 0;
+  int showCalls = 0;
+
+  @override
+  Future<List<MediaItem>> allEpisodesOf(List<ShowSource> shows) async => collectionItems;
+
+  @override
+  Future<List<MediaItem>> allShows() async {
+    showCalls++;
+    return [
+      testMediaItem(id: '1', serverId: 'srv', title: 'Drama', kind: MediaKind.show, contentRating: 'TV-MA'),
+      testMediaItem(id: '1', serverId: 'other', title: 'Kids', kind: MediaKind.show, contentRating: 'TV-G'),
+    ];
+  }
 
   @override
   Future<List<MediaItem>> resolvePool(ContentPool pool, {bool keepTakenOff = false}) async {
@@ -47,6 +60,47 @@ VirtualChannel showChannel({PoolOrder order = PoolOrder.shuffle, List<ChannelBlo
 
 void main() {
   setUp(resetSharedPreferencesForTest);
+
+  const christmas = SeasonEntry(
+    id: 'xmas',
+    name: 'Christmas',
+    fromMonth: 12,
+    fromDay: 1,
+    toMonth: 12,
+    toDay: 31,
+    holiday: true,
+    words: ['Christmas'],
+  );
+
+  test('season rating exclusions survive editing and old entries default to unrestricted', () {
+    expect(SeasonEntry.fromJson(christmas.toJson())!.excludedContentRatings, isEmpty);
+    final entry = christmas.copyWith(excludedContentRatings: ['R', 'TV-MA']).copyWith(name: 'Family');
+    expect(SeasonEntry.fromJson(entry.toJson())!.excludedContentRatings, ['R', 'TV-MA']);
+  });
+
+  test('holiday ratings filter automatic and listed matches and fall back to the same server’s show', () async {
+    final resolver = FakeResolver()
+      ..collectionItems = [
+        episode('Christmas drama', 60).copyWith(grandparentId: '1'),
+        episode('Christmas cartoon', 30).copyWith(grandparentId: '1', contentRating: 'TV-G'),
+        episode('Christmas special', 30).copyWith(contentRating: ' us/tv-ma '),
+        episode('Christmas unknown', 30),
+      ]
+      ..lineupItems = [movie('listed', 90).copyWith(contentRating: 'R')];
+    final service = VirtualChannelService(resolver: resolver, store: VirtualChannelStore());
+    final entry = christmas.copyWith(sources: showChannel().lineup.sources);
+    Future<List<String>> picks(List<String> ratings) async {
+      final plan = SeasonalPlan(movies: false, entries: [entry.copyWith(excludedContentRatings: ratings)]);
+      return (await service.seasonalItems(plan))['xmas']!.map((item) => item.id).toList();
+    }
+
+    expect(await picks([]), hasLength(5));
+    expect(resolver.showCalls, 0);
+    expect(await picks(['TV-MA', 'R']), ['Christmas cartoon', 'Christmas unknown']);
+    expect(await picks(['TV-MA', 'R', 'NR']), ['Christmas cartoon']);
+    expect(await picks([]), hasLength(5));
+    expect(resolver.showCalls, 1);
+  });
 
   test('tune returns the episode on air and where to start it', () async {
     var now = DateTime.utc(2026, 12, 18, 20);

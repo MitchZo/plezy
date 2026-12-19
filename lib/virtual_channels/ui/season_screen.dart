@@ -16,7 +16,8 @@ import '../program_title.dart';
 import '../seasons.dart';
 import '../virtual_channel.dart';
 import '../virtual_channels_provider.dart';
-import 'channel_editor_screen.dart' show movieGenres;
+import 'channel_editor_screen.dart' show movieGenres, movieContentRatings;
+import 'show_rule_screen.dart' show showContentRatings;
 import 'collection_choice.dart';
 import 'editor_widgets.dart';
 import 'match_review_screen.dart';
@@ -165,6 +166,19 @@ class _SeasonScreenState extends State<SeasonScreen> {
   Future<void> _editWords() async {
     final words = await _editList(t.virtualChannels.wordsTitle, t.virtualChannels.listLabel, _entry.words);
     if (words != null) _update(_entry.copyWith(words: words));
+  }
+
+  Future<void> _chooseRatings() async {
+    final ratings = {...showContentRatings, ...movieContentRatings, ..._entry.excludedContentRatings}
+      ..remove('Unrated');
+    final chosen = await showChoiceDialog<String>(
+      context,
+      title: t.virtualChannels.leaveOutRatings,
+      options: [for (final rating in ratings) (rating, rating == 'NR' ? 'NR / Unrated' : rating)],
+      selected: _entry.excludedContentRatings.toSet(),
+      multiple: true,
+    );
+    if (chosen != null) _update(_entry.copyWith(excludedContentRatings: chosen.toList()..sort()));
   }
 
   Future<void> _chooseGenres() async {
@@ -334,6 +348,12 @@ class _SeasonScreenState extends State<SeasonScreen> {
             onSelect: _addCollection,
           ),
           SettingRow(title: vc.addMovies, icon: Symbols.add_rounded, onSelect: _addMovies),
+          SectionLabel(vc.leaveOut),
+          SettingRow(
+            title: vc.ratings,
+            value: entry.excludedContentRatings.isEmpty ? vc.none : entry.excludedContentRatings.join(', '),
+            onSelect: _chooseRatings,
+          ),
           SectionLabel(vc.matches),
           if (matches == null)
             Padding(

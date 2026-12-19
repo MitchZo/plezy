@@ -649,6 +649,7 @@ class SeasonEntry {
     this.sources = const [],
     this.excluded = const [],
     this.excludedShows = const [],
+    this.excludedContentRatings = const [],
   });
 
   final String id;
@@ -674,6 +675,7 @@ class SeasonEntry {
   /// Shows left out whole, by [showKeyOf]: none of their episodes plays,
   /// including ones found later.
   final List<String> excludedShows;
+  final List<String> excludedContentRatings;
 
   SeasonEntry copyWith({
     String? name,
@@ -688,6 +690,7 @@ class SeasonEntry {
     List<PoolSource>? sources,
     List<String>? excluded,
     List<String>? excludedShows,
+    List<String>? excludedContentRatings,
   }) => SeasonEntry(
     id: id,
     name: name ?? this.name,
@@ -703,6 +706,7 @@ class SeasonEntry {
     sources: sources ?? this.sources,
     excluded: excluded ?? this.excluded,
     excludedShows: excludedShows ?? this.excludedShows,
+    excludedContentRatings: excludedContentRatings ?? this.excludedContentRatings,
   );
 
   Map<String, Object?> toJson() => {
@@ -718,6 +722,7 @@ class SeasonEntry {
     if (sources.isNotEmpty) 'sources': [for (final s in sources) s.toJson()],
     if (excluded.isNotEmpty) 'excluded': excluded,
     if (excludedShows.isNotEmpty) 'excludedShows': excludedShows,
+    if (excludedContentRatings.isNotEmpty) 'excludedContentRatings': excludedContentRatings,
   };
 
   static SeasonEntry? fromJson(Map<String, Object?> json) {
@@ -748,6 +753,7 @@ class SeasonEntry {
       ],
       excluded: _stringList(json['excluded']),
       excludedShows: _stringList(json['excludedShows']),
+      excludedContentRatings: _stringList(json['excludedContentRatings']),
     );
   }
 }
