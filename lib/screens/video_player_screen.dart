@@ -97,6 +97,7 @@ import '../utils/video_player_navigation.dart';
 import '../virtual_channels/channel_launcher.dart';
 import '../virtual_channels/channel_playback_controller.dart';
 import '../virtual_channels/channel_start_timing.dart';
+import '../virtual_channels/ui/break_strip.dart';
 import '../virtual_channels/ui/channel_banner.dart';
 import '../virtual_channels/ui/channel_bug_overlay.dart';
 import '../virtual_channels/ui/coming_up_card.dart';

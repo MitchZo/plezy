@@ -628,6 +628,30 @@ enum ChannelKind {
   static ChannelKind? fromId(Object? id) => values.where((v) => v.id == id).firstOrNull;
 }
 
+/// When a channel's programs may start. On a grid, a program that ends
+/// between marks is followed by a break until the next mark; programs are
+/// never cut short to make a mark.
+enum ProgramStarts {
+  /// Back to back, whenever the previous one ends (the default).
+  continuous('continuous', null),
+
+  /// On the hour and half hour (:00 and :30).
+  halfHour('halfHour', 30),
+
+  /// On the hour (:00).
+  hourly('hourly', 60);
+
+  const ProgramStarts(this.id, this.gridMinutes);
+
+  /// Persisted form; never rename.
+  final String id;
+
+  /// Minutes between start marks; null when programs run back to back.
+  final int? gridMinutes;
+
+  static ProgramStarts fromId(Object? id) => values.firstWhere((v) => v.id == id, orElse: () => continuous);
+}
+
 /// One season or holiday of a seasonal channel, every year from
 /// [fromMonth]/[fromDay] through [toMonth]/[toDay]. Its movies and episodes
 /// are those with one of its [tags] or [genres], or whose title or
@@ -931,10 +955,31 @@ class VirtualChannel {
     this.bug,
     this.hiddenPrograms = const {},
     this.skippedAirings = const {},
+    this.programStarts = ProgramStarts.continuous,
+    this.breakFiller,
   });
 
   /// The logo in a corner while it plays; null for Ztv's own.
   final ChannelBug? bug;
+
+  /// When programs start as saved: back to back, or on a half-hour or hour
+  /// grid with breaks between. Read [effectiveProgramStarts] to schedule.
+  final ProgramStarts programStarts;
+
+  /// When programs actually start. Movie channels always run back to back at
+  /// each movie's own length, whatever an older save says.
+  ProgramStarts get effectiveProgramStarts => offersBreaks(effectiveKind) ? programStarts : ProgramStarts.continuous;
+
+  /// Whether channels of [kind] can start programs on a grid, with breaks.
+  static bool offersBreaks(ChannelKind kind) => switch (kind) {
+    ChannelKind.movieFilters || ChannelKind.pickedMovies => false,
+    ChannelKind.oneShow || ChannelKind.shows || ChannelKind.seasonal => true,
+  };
+
+  /// Short clips (commercials, trailers, shorts) that fill the breaks of a
+  /// channel on a grid; without them (or for what they leave over) a
+  /// "Coming up" countdown fills the break.
+  final CollectionSource? breakFiller;
 
   /// Stable item/show identity to display name, across every pool in this channel.
   final Map<String, String> hiddenPrograms;
@@ -995,6 +1040,9 @@ class VirtualChannel {
     bool clearBug = false,
     Map<String, String>? hiddenPrograms,
     Map<String, int>? skippedAirings,
+    ProgramStarts? programStarts,
+    CollectionSource? breakFiller,
+    bool clearBreakFiller = false,
   }) => VirtualChannel(
     id: id,
     hiddenPrograms: hiddenPrograms ?? this.hiddenPrograms,
@@ -1008,6 +1056,8 @@ class VirtualChannel {
     seasonal: seasonal ?? this.seasonal,
     holidayEpisodes: holidayEpisodes ?? this.holidayEpisodes,
     bug: clearBug ? null : bug ?? this.bug,
+    programStarts: programStarts ?? this.programStarts,
+    breakFiller: clearBreakFiller ? null : breakFiller ?? this.breakFiller,
   );
 
   Map<String, Object?> toJson() => {
@@ -1023,6 +1073,8 @@ class VirtualChannel {
     if (seasonal != null) 'seasonal': seasonal!.toJson(),
     if (holidayEpisodes.enabled || holidayEpisodes.excluded.isNotEmpty) 'holidayEpisodes': holidayEpisodes.toJson(),
     if (bug != null) 'bug': bug!.toJson(),
+    if (programStarts != ProgramStarts.continuous) 'programStarts': programStarts.id,
+    if (breakFiller != null) 'breakFiller': breakFiller!.toJson(),
   };
 
   factory VirtualChannel.fromJson(Map<String, Object?> json) {
@@ -1047,6 +1099,8 @@ class VirtualChannel {
           : const HolidayEpisodes(),
       countsTowardHistory: json['countsTowardHistory'] == true,
       bug: ChannelBug.fromJson(json['bug']),
+      programStarts: ProgramStarts.fromId(json['programStarts']),
+      breakFiller: json['breakFiller'] is Map ? CollectionSource.fromJson(_map(json['breakFiller'])) : null,
       blocks: [
         if (rawBlocks is List)
           for (final b in rawBlocks)

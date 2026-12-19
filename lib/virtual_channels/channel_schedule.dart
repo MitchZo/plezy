@@ -24,6 +24,10 @@
 ///   counted as aired. Only after [ChannelPlayout.maxIdle] (two months) does
 ///   a channel restart at the current time instead, with its rotations
 ///   intact, starting after the program that was on last.
+/// - **Programs on a grid start on the mark, never cut.** With
+///   [ChannelPlayout.programStarts] on the hour or half hour, a program runs
+///   to its end and the time to the next mark is a break: filler clips that
+///   fit, then off air (the player's countdown) for the rest.
 library;
 
 import 'virtual_channel.dart';
@@ -62,8 +66,10 @@ class Lineup {
   }
 }
 
-/// Which part of the channel a program comes from.
-enum ProgramSource { lineup, marathon, timeSlot }
+/// Which part of the channel a program comes from. A [filler] is a short
+/// clip airing in a break between programs: it plays like any program but
+/// is left out of the listings.
+enum ProgramSource { lineup, marathon, timeSlot, filler }
 
 /// One airing of an entry.
 class ScheduledProgram {
@@ -93,6 +99,9 @@ class ScheduledProgram {
 
   /// Position inside the item at [time].
   Duration offsetAt(DateTime time) => entryOffset + time.difference(start);
+
+  /// A break clip rather than a program of the channel's own.
+  bool get isFiller => source == ProgramSource.filler;
 
   bool airsAt(DateTime time) => !time.isBefore(start) && time.isBefore(end);
 
@@ -282,11 +291,16 @@ class PlayoutState {
     required this.cursor,
     this.lastBlockStart,
     this.active,
+    this.breakEnd,
     Map<String, RotationState>? rotations,
   }) : rotations = rotations ?? {};
 
   /// The time up to which the schedule has been generated.
   DateTime cursor;
+
+  /// When the break under way (on a channel whose programs start on a grid)
+  /// ends and the next program starts; null outside a break.
+  DateTime? breakEnd;
 
   /// Scheduled start of the latest block airing begun (or passed over), so
   /// each airing is considered exactly once.
@@ -301,6 +315,7 @@ class PlayoutState {
     cursor: cursor,
     lastBlockStart: lastBlockStart,
     active: active?.copy(),
+    breakEnd: breakEnd,
     rotations: {for (final e in rotations.entries) e.key: e.value.copy()},
   );
 
@@ -309,12 +324,14 @@ class PlayoutState {
       copy()
         ..cursor = time
         ..lastBlockStart = null
-        ..active = null;
+        ..active = null
+        ..breakEnd = null;
 
   Map<String, Object?> toJson() => {
     'cursor': cursor.toUtc().millisecondsSinceEpoch,
     if (lastBlockStart != null) 'lastBlockStart': lastBlockStart!.toUtc().millisecondsSinceEpoch,
     if (active != null) 'active': active!.toJson(),
+    if (breakEnd != null) 'breakEnd': breakEnd!.toUtc().millisecondsSinceEpoch,
     'rotations': {for (final e in rotations.entries) e.key: e.value.toJson()},
   };
 
@@ -323,11 +340,13 @@ class PlayoutState {
     final cursor = raw['cursor'];
     if (cursor is! int) return null;
     final lastBlock = raw['lastBlockStart'];
+    final breakEnd = raw['breakEnd'];
     final rawRotations = raw['rotations'];
     return PlayoutState(
       cursor: DateTime.fromMillisecondsSinceEpoch(cursor, isUtc: true),
       lastBlockStart: lastBlock is int ? DateTime.fromMillisecondsSinceEpoch(lastBlock, isUtc: true) : null,
       active: ActiveBlock.fromJson(raw['active']),
+      breakEnd: breakEnd is int ? DateTime.fromMillisecondsSinceEpoch(breakEnd, isUtc: true) : null,
       rotations: {
         if (rawRotations is Map)
           for (final e in rawRotations.entries)
@@ -405,6 +424,19 @@ bool isInYearWindow(int month, int day, int fromMonth, int fromDay, int toMonth,
   return from <= to ? at >= from && at <= to : at >= from || at <= to;
 }
 
+/// The first start mark of [starts] at or after [time] (on the wall clock of
+/// [time]'s zone, or UTC with [utc]); null when programs run back to back.
+DateTime? nextStartMark(DateTime time, ProgramStarts starts, {bool utc = false}) {
+  final grid = starts.gridMinutes;
+  if (grid == null) return null;
+  final t = utc ? time.toUtc() : time.toLocal();
+  final minute = t.minute - t.minute % grid;
+  final floor = utc
+      ? DateTime.utc(t.year, t.month, t.day, t.hour, minute)
+      : DateTime(t.year, t.month, t.day, t.hour, minute);
+  return floor.isAtSameMomentAs(t) ? floor : floor.add(Duration(minutes: grid));
+}
+
 /// One channel's playout rules: its lineup and blocks.
 class ChannelPlayout {
   ChannelPlayout({
@@ -416,13 +448,29 @@ class ChannelPlayout {
     this.lateStartGrace = const Duration(minutes: 10),
     this.maxIdle = const Duration(days: 60),
     this.utc = false,
-  }) : blocks = {
+    this.programStarts = ProgramStarts.continuous,
+    Lineup? filler,
+  }) : filler = filler ?? Lineup(const []),
+       blocks = {
          for (final b in blocks)
            if (!b.isEmpty) b.id: b,
        };
 
   /// Pool id of the channel's own lineup in [PlayoutState.rotations].
   static const lineupPoolId = 'lineup';
+
+  /// Pool id of the break clips in [PlayoutState.rotations].
+  static const fillerPoolId = 'filler';
+
+  /// When lineup programs may start. On a grid, the time from a program's
+  /// end to the next mark (or an earlier block) is a break: [filler] clips
+  /// that fit air back to back, and the rest is off air (the player counts
+  /// down to the next program). Programs are never cut to make a mark.
+  final ProgramStarts programStarts;
+
+  /// Break clips, each aired once before any repeats (a clip only airs when
+  /// it fits in what is left of the break).
+  final Lineup filler;
 
   final String channelId;
   final Map<String, int> skippedAirings;
@@ -491,6 +539,7 @@ class ChannelPlayout {
     return s
       ..cursor = zoned(s.cursor)
       ..lastBlockStart = s.lastBlockStart == null ? null : zoned(s.lastBlockStart!)
+      ..breakEnd = s.breakEnd == null ? null : zoned(s.breakEnd!)
       ..active = active == null
           ? null
           : ActiveBlock(
@@ -577,6 +626,9 @@ class ChannelPlayout {
     final active = s.active;
     if (active != null) return (_stepBlock(s, active), false);
 
+    final breakEnd = s.breakEnd;
+    if (breakEnd != null) return (_stepBreak(s, breakEnd), false);
+
     final next = _nextOccurrence(s);
     if (next != null && !next.$2.isAfter(s.cursor)) {
       _beginBlock(s, next.$1, next.$2);
@@ -605,7 +657,40 @@ class ChannelPlayout {
 
     final start = s.cursor;
     s.cursor = start.add(entry.duration);
+    s.breakEnd = _breakAfter(s.cursor, next?.$2);
     return (ScheduledProgram(entry: entry, start: start, end: s.cursor, source: ProgramSource.lineup), false);
+  }
+
+  /// One step of a break: the next clip that fits in what is left of it, or,
+  /// when none does, off air until it ends.
+  ScheduledProgram? _stepBreak(PlayoutState s, DateTime breakEnd) {
+    final left = breakEnd.difference(s.cursor);
+    final before = s.rotations[fillerPoolId]?.copy();
+    var clip = left > Duration.zero ? _take(s, fillerPoolId, filler, fitWithin: left) : null;
+    if (clip != null && clip.key == before?.lastKey) {
+      // Only the clip just shown fits (a small collection): the countdown
+      // instead of the same clip twice in a row.
+      s.rotations[fillerPoolId] = before!;
+      clip = null;
+    }
+    if (clip == null) {
+      if (s.cursor.isBefore(breakEnd)) s.cursor = breakEnd;
+      s.breakEnd = null;
+      return null;
+    }
+    final start = s.cursor;
+    s.cursor = start.add(clip.duration);
+    return ScheduledProgram(entry: clip, start: start, end: s.cursor, source: ProgramSource.filler);
+  }
+
+  /// The end of the break after a lineup program ending at [end]: the next
+  /// start mark, or [nextBlock] when that comes first. Null when the next
+  /// program may start at [end] (no grid, already on a mark, or a block due).
+  DateTime? _breakAfter(DateTime end, DateTime? nextBlock) {
+    final mark = nextStartMark(end, programStarts, utc: utc);
+    if (mark == null || !mark.isAfter(end)) return null;
+    if (nextBlock != null && nextBlock.isBefore(mark)) return nextBlock.isAfter(end) ? nextBlock : null;
+    return mark;
   }
 
   ScheduledProgram? _stepBlock(PlayoutState s, ActiveBlock active) {

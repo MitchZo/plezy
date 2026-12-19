@@ -45,10 +45,11 @@ class ChannelRun {
   MediaItem? itemFor(ScheduledProgram program) => _items[program.entry.key];
 
   /// Programs overlapping `[from, to)`, each with its item. Programs whose
-  /// item is unknown are left out.
+  /// item is unknown, and break clips, are left out.
   List<(ScheduledProgram, MediaItem)> guide(DateTime from, DateTime to) => [
     for (final program in run.between(from, to))
-      if (_items[program.entry.key] case final item?) (program, item),
+      if (!program.isFiller)
+        if (_items[program.entry.key] case final item?) (program, item),
   ];
 
   /// Upcoming starts of a block, for the editor's preview.
@@ -172,6 +173,23 @@ class VirtualChannelService {
       seasons = holidayEpisodeLineups(lineupItems, channel.holidayEpisodes, channel.lineup.order);
     }
 
+    // Break clips only matter on a grid (never on a movie channel). A
+    // collection that can't load leaves the breaks to the countdown rather
+    // than taking the channel off air.
+    final starts = channel.effectiveProgramStarts;
+    var filler = const <MediaItem>[];
+    final fillerSource = channel.breakFiller;
+    if (starts != ProgramStarts.continuous && fillerSource != null) {
+      try {
+        filler = await _items('filler:${jsonEncode(fillerSource.toJson())}', () {
+          return _resolver.resolveCollection(fillerSource);
+        }, refresh: refresh);
+        _addAll(items, filler);
+      } catch (e, st) {
+        appLogger.w('Virtual channels: could not load break clips for ${channel.name}', error: e, stackTrace: st);
+      }
+    }
+
     final playout = ChannelPlayout(
       channelId: channel.id,
       skippedAirings: channel.skippedAirings,
@@ -179,6 +197,8 @@ class VirtualChannelService {
       seasons: seasons,
       blocks: blocks,
       utc: utc,
+      programStarts: starts,
+      filler: Lineup(_entries(filler)),
     );
     // With a channel hub, another TV may advance the same channel at the
     // same moment: start again from its state when it does, so every TV airs

@@ -175,7 +175,7 @@ class _MiniGuideState extends State<MiniGuide> {
     final now = widget.now();
     return [
       for (final program in run.run.programs)
-        if (program.end.isAfter(now))
+        if (program.end.isAfter(now) && !program.isFiller)
           if (run.itemFor(program) case final item?) (item: item, start: program.start, end: program.end),
     ];
   }

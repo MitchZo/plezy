@@ -178,6 +178,8 @@ extension _VideoPlayerVirtualChannelMethods on VideoPlayerScreenState {
   }
 
   ChannelPeek _peekOf(ChannelTuneTarget target) {
+    // A break clip: the banner names the channel and what airs next.
+    if (target.controller.upNext case final upNext?) return upNext;
     final start = target.controller.startsAt ?? DateTime.now().subtract(target.offset);
     final length = Duration(milliseconds: target.item.durationMs ?? 0);
     return ChannelPeek(

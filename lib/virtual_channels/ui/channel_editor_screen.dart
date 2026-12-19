@@ -17,12 +17,16 @@ import '../../utils/app_logger.dart';
 import '../../utils/dialogs.dart';
 import '../../utils/formatters.dart';
 import '../../utils/snackbar_helper.dart';
+import '../../utils/video_player_navigation.dart';
 import '../block_overlaps.dart';
 import '../block_times.dart';
+import '../break_preview.dart';
+import '../channel_playback_controller.dart';
 import '../channel_schedule.dart';
 import '../program_title.dart';
 import '../seasons.dart';
 import '../virtual_channel.dart';
+import '../virtual_channel_service.dart' show ChannelRun;
 import '../virtual_channel_store.dart';
 import '../virtual_channels_provider.dart';
 import 'block_editor_screen.dart';
@@ -146,6 +150,12 @@ class _ChannelEditorScreenState extends State<ChannelEditorScreen> {
   /// The logo in a corner while it plays; null for Ztv's own.
   ChannelBug? _bug;
 
+  /// When programs start, and the clips that fill the breaks between them.
+  ProgramStarts _programStarts = ProgramStarts.continuous;
+  CollectionSource? _breakFiller;
+  bool _loadingBreakFiller = false;
+  bool _previewingBreak = false;
+
   /// Each season's and holiday's items, by id, once counted.
   Map<String, List<MediaItem>>? _seasonItems;
 
@@ -178,6 +188,8 @@ class _ChannelEditorScreenState extends State<ChannelEditorScreen> {
     _seasonal = channel?.seasonal ?? SeasonalPlan(entries: suggestedSeasons());
     _holiday = channel?.holidayEpisodes ?? const HolidayEpisodes();
     _bug = channel?.bug;
+    _programStarts = channel?.programStarts ?? ProgramStarts.continuous;
+    _breakFiller = channel?.breakFiller;
     if (channel != null) {
       _kind = channel.effectiveKind;
       _name = channel.name;
@@ -342,7 +354,16 @@ class _ChannelEditorScreenState extends State<ChannelEditorScreen> {
     seasonal: _kind == ChannelKind.seasonal ? _seasonal : null,
     holidayEpisodes: _hasHolidayEpisodes ? _holiday : const HolidayEpisodes(),
     bug: _bug,
+    // Movie channels run back to back; stale break settings are dropped.
+    programStarts: _offersBreaks ? _programStarts : ProgramStarts.continuous,
+    breakFiller: _offersBreaks ? _breakFiller : null,
   );
+
+  /// Whether this kind of channel can start programs on a grid, with breaks.
+  bool get _offersBreaks {
+    final kind = _kind;
+    return kind != null && VirtualChannel.offersBreaks(kind);
+  }
 
   /// Whether this kind of channel offers holiday episodes.
   bool get _hasHolidayEpisodes => _kind == ChannelKind.oneShow || _kind == ChannelKind.shows;
@@ -513,6 +534,7 @@ class _ChannelEditorScreenState extends State<ChannelEditorScreen> {
     final vc = t.virtualChannels;
     return [
       _Caption(vc.noHistoryNote),
+      if (!VirtualChannel.offersBreaks(kind)) _Caption(vc.moviesRunBackToBack),
       for (final order in ordersFor(kind))
         SettingRow(
           title: _orderLabel(order),
@@ -528,6 +550,118 @@ class _ChannelEditorScreenState extends State<ChannelEditorScreen> {
           },
         ),
     ];
+  }
+
+  String _programStartsLabel(ProgramStarts starts) => switch (starts) {
+    ProgramStarts.continuous => t.virtualChannels.startsContinuous,
+    ProgramStarts.halfHour => t.virtualChannels.startsHalfHour,
+    ProgramStarts.hourly => t.virtualChannels.startsHourly,
+  };
+
+  List<Widget> _breakRows() {
+    final vc = t.virtualChannels;
+    final onGrid = _programStarts != ProgramStarts.continuous;
+    return [
+      _Caption(vc.programStartsHint),
+      for (final starts in ProgramStarts.values)
+        SettingRow(
+          title: _programStartsLabel(starts),
+          icon: _programStarts == starts
+              ? Symbols.radio_button_checked_rounded
+              : Symbols.radio_button_unchecked_rounded,
+          autofocus: _programStarts == starts,
+          onSelect: () => _update(() => _programStarts = starts),
+        ),
+      const SizedBox(height: 16),
+      SettingRow(
+        title: vc.breakClips,
+        value: _loadingBreakFiller ? vc.loading : (_breakFiller?.title ?? vc.breakClipsNone),
+        subtitle: onGrid ? vc.breakClipsHint : vc.breakClipsOnlyOnGrid,
+        icon: Symbols.movie_rounded,
+        onSelect: () => unawaited(_chooseBreakFiller()),
+      ),
+      if (_breakFiller != null)
+        SettingRow(
+          title: vc.breakClipsNone,
+          icon: Symbols.timer_rounded,
+          onSelect: () => _update(() => _breakFiller = null),
+        ),
+      const SizedBox(height: 16),
+      SettingRow(
+        title: vc.previewBreak,
+        value: _previewingBreak ? vc.loading : null,
+        subtitle: vc.previewBreakHint,
+        icon: Symbols.play_circle_rounded,
+        onSelect: () => unawaited(_previewBreak()),
+      ),
+    ];
+  }
+
+  Future<void> _chooseBreakFiller() async {
+    if (_loadingBreakFiller) return;
+    final picked = await chooseCollection(
+      context,
+      current: _breakFiller,
+      onLoading: (loading) {
+        if (mounted) setState(() => _loadingBreakFiller = loading);
+      },
+    );
+    if (picked == null || !mounted) return;
+    _update(() => _breakFiller = picked);
+  }
+
+  /// Play a short break the way this channel (as edited, unsaved) would air
+  /// one, then its next program for a moment; the player closes by itself.
+  /// Nothing is saved.
+  Future<void> _previewBreak() async {
+    if (_previewingBreak) return;
+    final provider = context.read<VirtualChannelsProvider>();
+    final draft = _draft();
+    setState(() => _previewingBreak = true);
+    ChannelTuneTarget? target;
+    try {
+      final now = DateTime.now();
+      final run = await provider.previewSchedule(draft, until: now.add(const Duration(hours: 3)));
+      final next = run == null ? null : _nextProgram(run, now);
+      if (next != null) {
+        final filler = _breakFiller;
+        final clips = filler == null ? const <MediaItem>[] : await provider.breakClips(filler);
+        target = BreakPreviewController.start(
+          channel: draft,
+          next: next,
+          clips: clips,
+          keepDisplayMode: provider.keepDisplayMode,
+        );
+      }
+    } catch (e, st) {
+      appLogger.w('Virtual channels: could not prepare a break preview', error: e, stackTrace: st);
+    } finally {
+      if (mounted) setState(() => _previewingBreak = false);
+    }
+    if (!mounted) return;
+    if (target == null) {
+      showErrorSnackBar(context, t.virtualChannels.previewBreakNothing);
+      return;
+    }
+    await navigateToVideoPlayer(
+      context,
+      metadata: target.item,
+      resolveWatchState: false,
+      initialPosition: target.offset,
+      explicitStartPolicy: true,
+      channel: target.controller,
+    );
+  }
+
+  /// The program [run] airs next after [now] (or, failing that, the one on).
+  static MediaItem? _nextProgram(ChannelRun run, DateTime now) {
+    for (final program in run.run.programs) {
+      if (!program.isFiller && program.start.isAfter(now)) {
+        if (run.itemFor(program) case final item?) return item;
+      }
+    }
+    final onAir = run.run.programAt(now);
+    return onAir == null || onAir.isFiller ? null : run.itemFor(onAir);
   }
 
   List<Widget> _specialRows(IconData add) {
@@ -1215,6 +1349,14 @@ class _ChannelEditorScreenState extends State<ChannelEditorScreen> {
           icon: overlaps.isEmpty ? Symbols.event_rounded : Symbols.warning_rounded,
           onSelect: () => _openSection(vc.sectionSpecial, () => _specialRows(add)),
         ),
+        if (_offersBreaks)
+          SettingRow(
+            title: vc.sectionBreaks,
+            value: _programStartsLabel(_programStarts),
+            subtitle: _programStarts == ProgramStarts.continuous ? null : _breakFiller?.title ?? vc.breakClipsNone,
+            icon: Symbols.schedule_rounded,
+            onSelect: () => _openSection(vc.sectionBreaks, _breakRows),
+          ),
 
         // Name and number
         SettingRow(

@@ -97,6 +97,8 @@ class _ComingUpCardState extends State<ComingUpCard> {
                             mainAxisSize: .min,
                             crossAxisAlignment: .start,
                             children: [
+                              const ZtvBadge(size: 30),
+                              const SizedBox(height: 20),
                               Text(
                                 '${peek.number}  ${peek.name.toUpperCase()}',
                                 maxLines: 1,

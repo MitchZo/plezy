@@ -1083,6 +1083,51 @@ class Translations$virtualChannels$en {
 	/// en: 'Starting now'
 	String get startingNow => 'Starting now';
 
+	/// en: 'Up next'
+	String get upNext => 'Up next';
+
+	/// en: 'Up next at ${time}'
+	String upNextAt({required Object time}) => 'Up next at ${time}';
+
+	/// en: 'Breaks'
+	String get sectionBreaks => 'Breaks';
+
+	/// en: 'On a grid, a break fills the time between programs. Shows are never cut.'
+	String get programStartsHint => 'On a grid, a break fills the time between programs. Shows are never cut.';
+
+	/// en: 'Back to back'
+	String get startsContinuous => 'Back to back';
+
+	/// en: 'On the hour and half hour'
+	String get startsHalfHour => 'On the hour and half hour';
+
+	/// en: 'On the hour'
+	String get startsHourly => 'On the hour';
+
+	/// en: 'Break clips'
+	String get breakClips => 'Break clips';
+
+	/// en: 'A collection of commercials, trailers or shorts. What they can't fill shows a Coming up countdown.'
+	String get breakClipsHint => 'A collection of commercials, trailers or shorts. What they can\'t fill shows a Coming up countdown.';
+
+	/// en: 'Countdown only'
+	String get breakClipsNone => 'Countdown only';
+
+	/// en: 'Breaks happen only when programs start on the hour or half hour.'
+	String get breakClipsOnlyOnGrid => 'Breaks happen only when programs start on the hour or half hour.';
+
+	/// en: 'Movie channels always run back to back, at each movie's own length.'
+	String get moviesRunBackToBack => 'Movie channels always run back to back, at each movie\'s own length.';
+
+	/// en: 'Preview a break'
+	String get previewBreak => 'Preview a break';
+
+	/// en: 'Plays a short break as viewers will see it, then the next program for a few seconds, then comes back here.'
+	String get previewBreakHint => 'Plays a short break as viewers will see it, then the next program for a few seconds, then comes back here.';
+
+	/// en: 'Nothing to preview yet: add something for the channel to play.'
+	String get previewBreakNothing => 'Nothing to preview yet: add something for the channel to play.';
+
 	/// en: '${n} of ${total} play'
 	String playingOfTotal({required Object n, required Object total}) => '${n} of ${total} play';
 

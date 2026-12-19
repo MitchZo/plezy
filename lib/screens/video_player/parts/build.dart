@@ -387,6 +387,9 @@ extension _VideoPlayerBuildMethods on VideoPlayerScreenState {
                   startsAt: comingUp.startsAt,
                   client: _onlineClientFor(comingUp.peek.onAir?.serverId),
                 ),
+              // A break clip: what the channel airs next, and when.
+              if (_channelComingUp == null && _channelBanner == null && !_miniGuideOpen)
+                if (_channel?.upNext case final upNext?) BreakStrip(upNext: upNext),
               // The channel's mini guide, over the picture.
               if (_miniGuideOpen && _channel != null)
                 MiniGuide(
@@ -402,7 +405,7 @@ extension _VideoPlayerBuildMethods on VideoPlayerScreenState {
               // The channel banner, shown as soon as a channel button is pressed.
               if (_channelBanner case final banner?) ChannelChangeBanner(peek: banner),
               // A channel's "Seen it?" card during the credits.
-              if (_channel != null && player != null)
+              if (_channel != null && _channel!.upNext == null && player != null)
                 ChannelCreditsPrompt(
                   key: _channelCreditsKey,
                   player: player!,

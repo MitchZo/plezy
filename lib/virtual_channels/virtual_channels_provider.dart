@@ -320,6 +320,9 @@ class VirtualChannelsProvider extends ChangeNotifier {
   /// Every show on the connected servers, for the channel editor's picker.
   Future<List<MediaItem>> allShows() => _resolver.allShows();
 
+  /// The playable clips of a break-clip collection, for the break preview.
+  Future<List<MediaItem>> breakClips(CollectionSource source) => _resolver.resolveCollection(source);
+
   /// Which of [copies] of one show (on different servers) a channel should
   /// air: a local server's copy, otherwise the best picture.
   Future<MediaItem> preferredCopy(List<MediaItem> copies) => _resolver.preferredCopy(copies);
@@ -570,7 +573,7 @@ class VirtualChannelsProvider extends ChangeNotifier {
     final now = _now();
     final onAir = run?.run.programAt(now);
     final after = onAir?.end ?? now;
-    final next = run?.run.programs.where((p) => !p.start.isBefore(after)).firstOrNull;
+    final next = run?.run.programs.where((p) => !p.isFiller && !p.start.isBefore(after)).firstOrNull;
     return ChannelPeek(
       number: channel.number,
       name: channel.name,
@@ -614,7 +617,7 @@ class VirtualChannelsProvider extends ChangeNotifier {
     if (item == null) return null;
     // Off air until [program]: the player waits for its start.
     final startsAt = program.start.isAfter(_now()) ? program.start : null;
-    final controller = _ChannelController(this, run.channel, startsAt: startsAt);
+    final controller = _ChannelController(this, run.channel, startsAt: startsAt, upNext: _upNext(run, program));
     if (!_quickStart) return ChannelTuneTarget(controller: controller, item: item, offset: offset);
     // From a server away from home, the lightest HD version; a local server
     // sends any version as it is.
@@ -631,14 +634,27 @@ class VirtualChannelsProvider extends ChangeNotifier {
   }
 }
 
+/// For a break clip of [run], the program the break leads to; null for the
+/// channel's own programs (or when nothing follows the break).
+ChannelPeek? _upNext(ChannelRun run, ScheduledProgram program) {
+  if (!program.isFiller) return null;
+  final next = run.run.programs.where((p) => !p.isFiller && !p.start.isBefore(program.end)).firstOrNull;
+  final item = next == null ? null : run.itemFor(next);
+  if (next == null || item == null) return null;
+  return ChannelPeek(number: run.channel.number, name: run.channel.name, next: item, nextStart: next.start);
+}
+
 class _ChannelController implements ChannelPlaybackController {
-  _ChannelController(this._provider, this._channel, {this.startsAt});
+  _ChannelController(this._provider, this._channel, {this.startsAt, this.upNext});
 
   final VirtualChannelsProvider _provider;
   final VirtualChannel _channel;
 
   @override
   final DateTime? startsAt;
+
+  @override
+  final ChannelPeek? upNext;
 
   @override
   String get channelId => _channel.id;
