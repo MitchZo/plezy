@@ -11,6 +11,7 @@ import '../../focus/key_event_utils.dart';
 import '../../i18n/strings.g.dart';
 import '../../theme/mono_tokens.dart';
 import '../../utils/dialogs.dart';
+import 'default_focus.dart';
 
 /// A page of the channel screens: a title bar over [body], with the remote's
 /// Back button (and Escape) closing the page like every other Plezy screen.
@@ -32,9 +33,12 @@ class EditorPage extends StatelessWidget {
       canRequestFocus: false,
       onKeyEvent: (_, event) =>
           back == null ? handleBackKeyNavigation(context, event) : handleBackKeyAction(event, back),
-      child: Scaffold(
-        appBar: AppBar(title: Text(title)),
-        body: body,
+      // Always something focused, so Select and Back work from the start.
+      child: DefaultFocus(
+        child: Scaffold(
+          appBar: AppBar(title: Text(title)),
+          body: body,
+        ),
       ),
     );
     if (back == null) return page;

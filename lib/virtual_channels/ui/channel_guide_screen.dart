@@ -20,6 +20,7 @@ import '../virtual_channel.dart';
 import '../virtual_channels_provider.dart';
 import 'channel_editor_screen.dart';
 import 'channel_settings_screen.dart';
+import 'default_focus.dart';
 import 'reminder_ui.dart';
 import 'ztv_style.dart';
 
@@ -298,224 +299,233 @@ class _ChannelGuideScreenState extends State<ChannelGuideScreen> {
     final is24Hour = MediaQuery.alwaysUse24HourFormatOf(context);
     final width = guideSpan.inMinutes * _minuteWidth;
     final now = DateTime.now();
+    final first = channels.firstOrNull;
     _checkAfterBuild();
 
-    return Scaffold(
-      backgroundColor: Ztv.navy,
-      body: Focus(
-        canRequestFocus: false,
-        onKeyEvent: (_, event) => handleBackKeyNavigation(context, event),
-        child: DecoratedBox(
-          decoration: Ztv.background,
-          child: DefaultTextStyle.merge(
-            style: Ztv.text(18, color: Ztv.white),
-            child: SafeArea(
-              child: Column(
-                crossAxisAlignment: .stretch,
-                children: [
-                  _Details(highlight: _highlight, now: now, is24Hour: is24Hour),
-                  Expanded(
-                    child: channels.isEmpty
-                        ? Center(
-                            child: Column(
-                              mainAxisSize: .min,
-                              children: [
-                                Text(vc.noChannelsYet, style: Ztv.text(22, color: Ztv.mist)),
-                                const SizedBox(height: 16),
-                                FocusableWrapper(
-                                  autofocus: true,
-                                  disableScale: true,
-                                  delegateFocusBorder: true,
-                                  onSelect: () => unawaited(_openOver(const ChannelEditorScreen())),
-                                  semanticLabel: vc.newChannel,
-                                  child: GestureDetector(
-                                    onTap: () => unawaited(_openOver(const ChannelEditorScreen())),
-                                    child: ZtvBox(
-                                      tone: ZtvTone.badge,
-                                      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
-                                      child: Row(
-                                        mainAxisSize: .min,
-                                        children: [
-                                          const Icon(Symbols.add_rounded, size: 20),
-                                          const SizedBox(width: 8),
-                                          Text(vc.newChannel, style: Ztv.text(18, weight: FontWeight.w700)),
-                                        ],
+    // Always something focused, so Select and Back work from the start.
+    return DefaultFocus(
+      child: Scaffold(
+        backgroundColor: Ztv.navy,
+        body: Focus(
+          canRequestFocus: false,
+          onKeyEvent: (_, event) => handleBackKeyNavigation(context, event),
+          child: DecoratedBox(
+            decoration: Ztv.background,
+            child: DefaultTextStyle.merge(
+              style: Ztv.text(18, color: Ztv.white),
+              child: SafeArea(
+                child: Column(
+                  crossAxisAlignment: .stretch,
+                  children: [
+                    _Details(highlight: _highlight, now: now, is24Hour: is24Hour),
+                    Expanded(
+                      child: channels.isEmpty
+                          ? Center(
+                              child: Column(
+                                mainAxisSize: .min,
+                                children: [
+                                  Text(vc.noChannelsYet, style: Ztv.text(22, color: Ztv.mist)),
+                                  const SizedBox(height: 16),
+                                  FocusableWrapper(
+                                    autofocus: true,
+                                    disableScale: true,
+                                    delegateFocusBorder: true,
+                                    onSelect: () => unawaited(_openOver(const ChannelEditorScreen())),
+                                    semanticLabel: vc.newChannel,
+                                    child: GestureDetector(
+                                      onTap: () => unawaited(_openOver(const ChannelEditorScreen())),
+                                      child: ZtvBox(
+                                        tone: ZtvTone.badge,
+                                        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
+                                        child: Row(
+                                          mainAxisSize: .min,
+                                          children: [
+                                            const Icon(Symbols.add_rounded, size: 20),
+                                            const SizedBox(width: 8),
+                                            Text(vc.newChannel, style: Ztv.text(18, weight: FontWeight.w700)),
+                                          ],
+                                        ),
                                       ),
                                     ),
                                   ),
-                                ),
-                              ],
-                            ),
-                          )
-                        : SingleChildScrollView(
-                            controller: _vertical,
-                            padding: const EdgeInsets.fromLTRB(40, 0, 40, 12),
-                            child: Row(
-                              crossAxisAlignment: .start,
-                              children: [
-                                // Channel names stay put while the times scroll sideways.
-                                SizedBox(
-                                  width: _labelWidth,
-                                  child: Column(
-                                    children: [
-                                      SizedBox(
-                                        height: _headerHeight,
-                                        child: ZtvBox(
-                                          tone: ZtvTone.header,
-                                          padding: const EdgeInsets.symmetric(horizontal: 12),
-                                          child: Align(
-                                            alignment: Alignment.centerLeft,
-                                            child: Text(ztvDay(_from), style: Ztv.text(15, weight: FontWeight.w700)),
-                                          ),
-                                        ),
-                                      ),
-                                      for (final channel in channels)
-                                        Padding(
-                                          padding: const EdgeInsets.only(top: _gap),
-                                          child: SizedBox(
-                                            height: _rowHeight,
-                                            child: _ChannelLabel(
-                                              semanticLabel: vc.channelSemantic(
-                                                number: channel.number,
-                                                name: channel.name,
-                                              ),
-                                              onSelect: () => unawaited(_options(channel)),
-                                              onLongPress: () => unawaited(
-                                                _openOver(ChannelEditorScreen(channel: channel)),
-                                              ),
-                                              child: Row(
-                                                children: [
-                                                  SizedBox(
-                                                    width: 42,
-                                                    child: Text(
-                                                      '${channel.number}',
-                                                      style: Ztv.text(19, weight: FontWeight.w800),
-                                                    ),
-                                                  ),
-                                                  Expanded(
-                                                    child: Text(
-                                                      channel.name.toUpperCase(),
-                                                      maxLines: 2,
-                                                      overflow: .ellipsis,
-                                                      style: Ztv.text(13, weight: FontWeight.w700, height: 1.05),
-                                                    ),
-                                                  ),
-                                                ],
-                                              ),
+                                ],
+                              ),
+                            )
+                          : SingleChildScrollView(
+                              controller: _vertical,
+                              padding: const EdgeInsets.fromLTRB(40, 0, 40, 12),
+                              child: Row(
+                                crossAxisAlignment: .start,
+                                children: [
+                                  // Channel names stay put while the times scroll sideways.
+                                  SizedBox(
+                                    width: _labelWidth,
+                                    child: Column(
+                                      children: [
+                                        SizedBox(
+                                          height: _headerHeight,
+                                          child: ZtvBox(
+                                            tone: ZtvTone.header,
+                                            padding: const EdgeInsets.symmetric(horizontal: 12),
+                                            child: Align(
+                                              alignment: Alignment.centerLeft,
+                                              child: Text(ztvDay(_from), style: Ztv.text(15, weight: FontWeight.w700)),
                                             ),
                                           ),
                                         ),
-                                    ],
-                                  ),
-                                ),
-                                const SizedBox(width: _gap),
-                                Expanded(
-                                  child: SingleChildScrollView(
-                                    scrollDirection: .horizontal,
-                                    child: SizedBox(
-                                      width: width,
-                                      child: Column(
-                                        crossAxisAlignment: .start,
-                                        children: [
-                                          SizedBox(
-                                            height: _headerHeight,
-                                            child: Row(
-                                              children: [
-                                                for (var m = 0; m < guideSpan.inMinutes; m += 30)
-                                                  Padding(
-                                                    padding: EdgeInsets.only(
-                                                      right: m + 30 < guideSpan.inMinutes ? _gap : 0,
+                                        for (final channel in channels)
+                                          Padding(
+                                            padding: const EdgeInsets.only(top: _gap),
+                                            child: SizedBox(
+                                              height: _rowHeight,
+                                              child: _ChannelLabel(
+                                                semanticLabel: vc.channelSemantic(
+                                                  number: channel.number,
+                                                  name: channel.name,
+                                                ),
+                                                onSelect: () => unawaited(_options(channel)),
+                                                onLongPress: () => unawaited(
+                                                  _openOver(ChannelEditorScreen(channel: channel)),
+                                                ),
+                                                child: Row(
+                                                  children: [
+                                                    SizedBox(
+                                                      width: 42,
+                                                      child: Text(
+                                                        '${channel.number}',
+                                                        style: Ztv.text(19, weight: FontWeight.w800),
+                                                      ),
                                                     ),
-                                                    child: SizedBox(
-                                                      width: 30 * _minuteWidth - _gap,
-                                                      child: ZtvBox(
-                                                        tone: ZtvTone.header,
-                                                        padding: const EdgeInsets.symmetric(horizontal: 12),
-                                                        child: Align(
-                                                          alignment: Alignment.centerLeft,
-                                                          child: Text(
-                                                            ztvClock(
-                                                              _from.add(Duration(minutes: m)),
-                                                              is24Hour: is24Hour,
+                                                    Expanded(
+                                                      child: Text(
+                                                        channel.name.toUpperCase(),
+                                                        maxLines: 2,
+                                                        overflow: .ellipsis,
+                                                        style: Ztv.text(13, weight: FontWeight.w700, height: 1.05),
+                                                      ),
+                                                    ),
+                                                  ],
+                                                ),
+                                              ),
+                                            ),
+                                          ),
+                                      ],
+                                    ),
+                                  ),
+                                  const SizedBox(width: _gap),
+                                  Expanded(
+                                    child: SingleChildScrollView(
+                                      scrollDirection: .horizontal,
+                                      child: SizedBox(
+                                        width: width,
+                                        child: Column(
+                                          crossAxisAlignment: .start,
+                                          children: [
+                                            SizedBox(
+                                              height: _headerHeight,
+                                              child: Row(
+                                                children: [
+                                                  for (var m = 0; m < guideSpan.inMinutes; m += 30)
+                                                    Padding(
+                                                      padding: EdgeInsets.only(
+                                                        right: m + 30 < guideSpan.inMinutes ? _gap : 0,
+                                                      ),
+                                                      child: SizedBox(
+                                                        width: 30 * _minuteWidth - _gap,
+                                                        child: ZtvBox(
+                                                          tone: ZtvTone.header,
+                                                          padding: const EdgeInsets.symmetric(horizontal: 12),
+                                                          child: Align(
+                                                            alignment: Alignment.centerLeft,
+                                                            child: Text(
+                                                              ztvClock(
+                                                                _from.add(Duration(minutes: m)),
+                                                                is24Hour: is24Hour,
+                                                              ),
+                                                              style: Ztv.text(15, weight: FontWeight.w700),
                                                             ),
-                                                            style: Ztv.text(15, weight: FontWeight.w700),
                                                           ),
                                                         ),
                                                       ),
                                                     ),
-                                                  ),
-                                              ],
-                                            ),
-                                          ),
-                                          for (final channel in channels)
-                                            Padding(
-                                              padding: const EdgeInsets.only(top: _gap),
-                                              child: SizedBox(
-                                                height: _rowHeight,
-                                                child: _programs.containsKey(channel.id)
-                                                    ? Stack(
-                                                        children: [
-                                                          for (final (program, item) in _programsOn(channel))
-                                                            if (guideCell(program, _from, _to) case final cell?)
-                                                              Positioned(
-                                                                left: cell.start * _minuteWidth,
-                                                                width: cell.length * _minuteWidth,
-                                                                top: 0,
-                                                                bottom: 0,
-                                                                child: _ProgramCell(
-                                                                  width: cell.length * _minuteWidth,
-                                                                  item: item,
-                                                                  reminder: reminders.has(channel.id, program.start),
-                                                                  onLongPress: () => unawaited(
-                                                                    _options(channel, program: program, item: item),
-                                                                  ),
-                                                                  continued: program.start.isBefore(_from),
-                                                                  onAir: program.airsAt(now),
-                                                                  onFocus: () => setState(
-                                                                    () => _highlight = (
-                                                                      channel: channel,
-                                                                      program: program,
-                                                                      item: item,
-                                                                    ),
-                                                                  ),
-                                                                  onSelect: () => _select(channel, program, item),
-                                                                ),
-                                                              ),
-                                                        ],
-                                                      )
-                                                    : ZtvBox(
-                                                        child: Align(
-                                                          alignment: Alignment.centerLeft,
-                                                          child: Text(vc.loading, style: Ztv.text(14, color: Ztv.sky)),
-                                                        ),
-                                                      ),
+                                                ],
                                               ),
                                             ),
-                                        ],
+                                            for (final channel in channels)
+                                              Padding(
+                                                padding: const EdgeInsets.only(top: _gap),
+                                                child: SizedBox(
+                                                  height: _rowHeight,
+                                                  child: _programs.containsKey(channel.id)
+                                                      ? Stack(
+                                                          children: [
+                                                            for (final (program, item) in _programsOn(channel))
+                                                              if (guideCell(program, _from, _to) case final cell?)
+                                                                Positioned(
+                                                                  left: cell.start * _minuteWidth,
+                                                                  width: cell.length * _minuteWidth,
+                                                                  top: 0,
+                                                                  bottom: 0,
+                                                                  child: _ProgramCell(
+                                                                    // Opens on what's on now, first channel.
+                                                                    autofocus: channel == first && program.airsAt(now),
+                                                                    width: cell.length * _minuteWidth,
+                                                                    item: item,
+                                                                    reminder: reminders.has(channel.id, program.start),
+                                                                    onLongPress: () => unawaited(
+                                                                      _options(channel, program: program, item: item),
+                                                                    ),
+                                                                    continued: program.start.isBefore(_from),
+                                                                    onAir: program.airsAt(now),
+                                                                    onFocus: () => setState(
+                                                                      () => _highlight = (
+                                                                        channel: channel,
+                                                                        program: program,
+                                                                        item: item,
+                                                                      ),
+                                                                    ),
+                                                                    onSelect: () => _select(channel, program, item),
+                                                                  ),
+                                                                ),
+                                                          ],
+                                                        )
+                                                      : ZtvBox(
+                                                          child: Align(
+                                                            alignment: Alignment.centerLeft,
+                                                            child: Text(
+                                                              vc.loading,
+                                                              style: Ztv.text(14, color: Ztv.sky),
+                                                            ),
+                                                          ),
+                                                        ),
+                                                ),
+                                              ),
+                                          ],
+                                        ),
                                       ),
                                     ),
                                   ),
-                                ),
-                              ],
+                                ],
+                              ),
                             ),
-                          ),
-                  ),
-                  // The remote's keys, like a set-top box's help bar.
-                  Container(
-                    height: 34,
-                    padding: const EdgeInsets.symmetric(horizontal: 40),
-                    decoration: const BoxDecoration(
-                      gradient: LinearGradient(
-                        begin: Alignment.topCenter,
-                        end: Alignment.bottomCenter,
-                        colors: [Color(0xFF24135E), Color(0xFF120A3A)],
-                      ),
-                      border: Border(top: BorderSide(color: Ztv.headerBottom, width: 2)),
                     ),
-                    alignment: Alignment.centerLeft,
-                    child: Text(vc.guideKeys, style: Ztv.text(14, weight: FontWeight.w500, color: Ztv.mist)),
-                  ),
-                ],
+                    // The remote's keys, like a set-top box's help bar.
+                    Container(
+                      height: 34,
+                      padding: const EdgeInsets.symmetric(horizontal: 40),
+                      decoration: const BoxDecoration(
+                        gradient: LinearGradient(
+                          begin: Alignment.topCenter,
+                          end: Alignment.bottomCenter,
+                          colors: [Color(0xFF24135E), Color(0xFF120A3A)],
+                        ),
+                        border: Border(top: BorderSide(color: Ztv.headerBottom, width: 2)),
+                      ),
+                      alignment: Alignment.centerLeft,
+                      child: Text(vc.guideKeys, style: Ztv.text(14, weight: FontWeight.w500, color: Ztv.mist)),
+                    ),
+                  ],
+                ),
               ),
             ),
           ),
@@ -646,6 +656,7 @@ class _Details extends StatelessWidget {
 
 class _ProgramCell extends StatelessWidget {
   const _ProgramCell({
+    this.autofocus = false,
     required this.width,
     required this.item,
     required this.reminder,
@@ -655,6 +666,8 @@ class _ProgramCell extends StatelessWidget {
     required this.onFocus,
     required this.onSelect,
   });
+
+  final bool autofocus;
 
   /// The cell's width in the grid; very short programs get no text.
   final double width;
@@ -678,6 +691,7 @@ class _ProgramCell extends StatelessWidget {
     return Padding(
       padding: const EdgeInsets.only(right: 3),
       child: FocusableWrapper(
+        autofocus: autofocus,
         autoScroll: true,
         disableScale: true,
         delegateFocusBorder: true,

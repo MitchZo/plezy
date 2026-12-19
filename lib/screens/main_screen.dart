@@ -73,6 +73,7 @@ import 'libraries/libraries_screen.dart';
 import 'livetv/live_tv_screen.dart';
 import '../virtual_channels/ui/channel_guide_screen.dart';
 import '../virtual_channels/ui/channels_tab.dart';
+import '../virtual_channels/ui/default_focus.dart';
 import '../virtual_channels/ui/ztv_style.dart' show Ztv;
 import '../virtual_channels/virtual_channels_provider.dart';
 import 'search_screen.dart';
@@ -2276,11 +2277,14 @@ class _MainScreenState extends State<MainScreen>
             viewportWidth: constraints.maxWidth,
             child: Scaffold(
               backgroundColor: Ztv.navy,
-              body: ChannelsTab(
-                home: true,
-                onBack: () {
-                  _handleMainBack();
-                },
+              // Always something focused, so Select and Back work from the start.
+              body: DefaultFocus(
+                child: ChannelsTab(
+                  home: true,
+                  onBack: () {
+                    _handleMainBack();
+                  },
+                ),
               ),
             ),
           ),

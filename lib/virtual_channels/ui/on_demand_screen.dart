@@ -18,6 +18,7 @@ import '../../providers/hidden_libraries_provider.dart';
 import '../../providers/libraries_provider.dart';
 import '../../screens/libraries/libraries_screen.dart';
 import '../../theme/mono_tokens.dart';
+import 'default_focus.dart';
 import 'ztv_style.dart';
 
 class OnDemandScreen extends StatefulWidget {
@@ -91,69 +92,72 @@ class _OnDemandScreenState extends State<OnDemandScreen> {
 
     return Theme(
       data: ztvTheme(Theme.of(context)),
-      child: Scaffold(
-        backgroundColor: Ztv.navy,
-        body: DecoratedBox(
-          decoration: Ztv.background,
-          child: SafeArea(
-            child: Row(
-              crossAxisAlignment: .stretch,
-              children: [
-                SizedBox(
-                  width: _menuWidth,
-                  child: Focus(
-                    canRequestFocus: false,
-                    skipTraversal: true,
-                    onKeyEvent: (_, event) => handleBackKeyNavigation(context, event),
-                    child: ListView(
-                      padding: const EdgeInsets.fromLTRB(28, 28, 12, 28),
-                      children: [
-                        Row(
-                          children: [
-                            const ZtvBadge(),
-                            const SizedBox(width: 10),
-                            Text(
-                              vc.onDemand.toUpperCase(),
-                              style: Ztv.text(22, weight: FontWeight.w800, letterSpacing: 1.5),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 18),
-                        if (libraries.isEmpty)
-                          Text(vc.onDemandEmpty, style: Ztv.text(16, color: Ztv.mist))
-                        else
-                          for (final library in libraries)
-                            Padding(
-                              padding: const EdgeInsets.only(bottom: 4),
-                              child: _LibraryRow(
-                                library: library,
-                                showServer: groupByServer,
-                                selected: library.globalKey == _selected,
-                                focusNode: _focusFor(library.globalKey),
-                                autofocus: library == libraries.first,
-                                onSelect: () => _open(library),
+      // Always something focused, so Select and Back work from the start.
+      child: DefaultFocus(
+        child: Scaffold(
+          backgroundColor: Ztv.navy,
+          body: DecoratedBox(
+            decoration: Ztv.background,
+            child: SafeArea(
+              child: Row(
+                crossAxisAlignment: .stretch,
+                children: [
+                  SizedBox(
+                    width: _menuWidth,
+                    child: Focus(
+                      canRequestFocus: false,
+                      skipTraversal: true,
+                      onKeyEvent: (_, event) => handleBackKeyNavigation(context, event),
+                      child: ListView(
+                        padding: const EdgeInsets.fromLTRB(28, 28, 12, 28),
+                        children: [
+                          Row(
+                            children: [
+                              const ZtvBadge(),
+                              const SizedBox(width: 10),
+                              Text(
+                                vc.onDemand.toUpperCase(),
+                                style: Ztv.text(22, weight: FontWeight.w800, letterSpacing: 1.5),
                               ),
-                            ),
-                      ],
+                            ],
+                          ),
+                          const SizedBox(height: 18),
+                          if (libraries.isEmpty)
+                            Text(vc.onDemandEmpty, style: Ztv.text(16, color: Ztv.mist))
+                          else
+                            for (final library in libraries)
+                              Padding(
+                                padding: const EdgeInsets.only(bottom: 4),
+                                child: _LibraryRow(
+                                  library: library,
+                                  showServer: groupByServer,
+                                  selected: library.globalKey == _selected,
+                                  focusNode: _focusFor(library.globalKey),
+                                  autofocus: library == libraries.first,
+                                  onSelect: () => _open(library),
+                                ),
+                              ),
+                        ],
+                      ),
                     ),
                   ),
-                ),
-                Expanded(
-                  child: selected == null
-                      ? const SizedBox.shrink()
-                      // The browser hands focus "to the sidebar" on Back and
-                      // Left from its tabs: here, that is the library list.
-                      : MainScreenFocusScope(
-                          focusSidebar: _focusMenu,
-                          sideNavigationWidth: 0,
-                          selectLibrary: (key) {
-                            final library = libraries.where((l) => l.globalKey == key).firstOrNull;
-                            if (library != null) _open(library);
-                          },
-                          child: LibrariesScreen(key: _browser),
-                        ),
-                ),
-              ],
+                  Expanded(
+                    child: selected == null
+                        ? const SizedBox.shrink()
+                        // The browser hands focus "to the sidebar" on Back and
+                        // Left from its tabs: here, that is the library list.
+                        : MainScreenFocusScope(
+                            focusSidebar: _focusMenu,
+                            sideNavigationWidth: 0,
+                            selectLibrary: (key) {
+                              final library = libraries.where((l) => l.globalKey == key).firstOrNull;
+                              if (library != null) _open(library);
+                            },
+                            child: LibrariesScreen(key: _browser),
+                          ),
+                  ),
+                ],
+              ),
             ),
           ),
         ),
