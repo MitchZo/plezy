@@ -225,6 +225,33 @@ class Translations$virtualChannels$en {
 	/// en: 'Edit channel'
 	String get editChannel => 'Edit channel';
 
+	/// en: 'Skip this airing'
+	String get skipAiring => 'Skip this airing';
+
+	/// en: 'Never play this episode on this channel'
+	String get hideEpisode => 'Never play this episode on this channel';
+
+	/// en: 'Never play this movie on this channel'
+	String get hideMovie => 'Never play this movie on this channel';
+
+	/// en: 'Never play this show on this channel'
+	String get hideSeries => 'Never play this show on this channel';
+
+	/// en: 'Restore hidden programs'
+	String get restoreHidden => 'Restore hidden programs';
+
+	/// en: 'Couldn’t update this channel. Try again.'
+	String get guideSaveFailed => 'Couldn’t update this channel. Try again.';
+
+	/// en: 'Airing skipped'
+	String get airingSkipped => 'Airing skipped';
+
+	/// en: 'Hidden on this channel'
+	String get programHidden => 'Hidden on this channel';
+
+	/// en: 'Restored to this channel'
+	String get programRestored => 'Restored to this channel';
+
 	/// en: 'Channel name'
 	String get channelName => 'Channel name';
 

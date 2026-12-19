@@ -8,6 +8,7 @@ import '../../focus/focusable_wrapper.dart';
 import '../../focus/key_event_utils.dart';
 import '../../i18n/strings.g.dart';
 import '../../media/media_item.dart';
+import '../../media/media_kind.dart';
 import '../../utils/app_logger.dart';
 import '../../utils/dialogs.dart';
 import '../../utils/formatters.dart';
@@ -15,7 +16,9 @@ import '../../utils/snackbar_helper.dart';
 import '../../widgets/optimized_media_image.dart';
 import '../channel_launcher.dart';
 import '../channel_schedule.dart';
+import '../guide_controls.dart';
 import '../program_title.dart';
+import '../seasons.dart';
 import '../virtual_channel.dart';
 import '../virtual_channels_provider.dart';
 import 'channel_editor_screen.dart';
@@ -257,7 +260,7 @@ class _ChannelGuideScreenState extends State<ChannelGuideScreen> {
         : null;
     final choice = await showOptionPickerDialog<_GuideAction>(
       context,
-      title: later == null ? where : '${programTitle(later.item)} · $where',
+      title: item == null ? where : '${programTitle(item)} · $where',
       options: [
         (icon: Symbols.play_arrow_rounded, label: vc.watchChannel(channel: where), value: .watch),
         if (later != null)
@@ -268,6 +271,16 @@ class _ChannelGuideScreenState extends State<ChannelGuideScreen> {
                   label: vc.remindMeAt(time: ztvClock(later.program.start, is24Hour: is24Hour)),
                   value: .remind,
                 ),
+        if (program != null && item != null && program.end.isAfter(DateTime.now())) ...[
+          (icon: Symbols.skip_next_rounded, label: vc.skipAiring, value: .skip),
+          (
+            icon: Symbols.visibility_off_rounded,
+            label: item.kind == MediaKind.episode ? vc.hideEpisode : vc.hideMovie,
+            value: .hide,
+          ),
+          if (showKeyOf(item) != null) (icon: Symbols.block_rounded, label: vc.hideSeries, value: .hideShow),
+        ],
+        if (channel.hiddenPrograms.isNotEmpty) (icon: Symbols.undo_rounded, label: vc.restoreHidden, value: .restore),
         (icon: Symbols.edit_rounded, label: vc.editChannel, value: .edit),
         (icon: Symbols.add_rounded, label: vc.newChannel, value: .add),
         (icon: Symbols.settings_rounded, label: vc.channelSettings, value: .settings),
@@ -281,6 +294,59 @@ class _ChannelGuideScreenState extends State<ChannelGuideScreen> {
       case _GuideAction.remind:
         if (later == null) return;
         await setReminder(context, channel, item: later.item, start: later.program.start, on: !later.set);
+      case _GuideAction.skip:
+      case _GuideAction.hide:
+      case _GuideAction.hideShow:
+      case _GuideAction.restore:
+        final provider = context.read<VirtualChannelsProvider>();
+        String? restoreKey;
+        if (choice == .restore) {
+          restoreKey = await showOptionPickerDialog<String>(
+            context,
+            title: vc.restoreHidden,
+            options: [
+              for (final entry in channel.hiddenPrograms.entries)
+                (icon: Symbols.undo_rounded, label: entry.value, value: entry.key),
+            ],
+          );
+          if (restoreKey == null || !mounted) return;
+        } else if (choice != .skip && item != null) {
+          final label = choice == .hideShow
+              ? vc.hideSeries
+              : item.kind == MediaKind.episode
+              ? vc.hideEpisode
+              : vc.hideMovie;
+          final title = choice == .hideShow ? item.grandparentTitle! : programTitle(item);
+          final confirmed = await showConfirmDialog(
+            context,
+            title: label,
+            message: '$title · $where',
+            confirmText: t.common.confirm,
+          );
+          if (!mounted || !confirmed) return;
+        }
+        final latest = provider.channelById(channel.id);
+        if (latest == null) return;
+        final updated = switch (choice) {
+          _GuideAction.restore => latest.restoreProgram(restoreKey!),
+          _GuideAction.skip => latest.skipAiring(program!, DateTime.now()),
+          _ => latest.hideProgram(item!, wholeShow: choice == .hideShow),
+        };
+        if (identical(latest, updated)) return;
+        try {
+          await provider.save(updated);
+          if (choice != .restore && later != null && later.set) await reminders.remove(channel.id, later.program.start);
+          if (!mounted) return;
+          _reload();
+          showSuccessSnackBar(context, switch (choice) {
+            _GuideAction.skip => vc.airingSkipped,
+            _GuideAction.restore => vc.programRestored,
+            _ => vc.programHidden,
+          });
+        } catch (e, st) {
+          appLogger.w('Could not update channel guide', error: e, stackTrace: st);
+          if (mounted) showErrorSnackBar(context, vc.guideSaveFailed);
+        }
       case _GuideAction.edit:
         await _openOver(ChannelEditorScreen(channel: channel));
       case _GuideAction.add:
@@ -733,7 +799,7 @@ class _ProgramCell extends StatelessWidget {
   }
 }
 
-enum _GuideAction { watch, remind, edit, add, settings }
+enum _GuideAction { watch, remind, skip, hide, hideShow, restore, edit, add, settings }
 
 /// A channel's number and name at the left of the guide. Select opens its
 /// options; holding Select edits it.

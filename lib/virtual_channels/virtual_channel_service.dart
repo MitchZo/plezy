@@ -9,6 +9,7 @@ import 'dart:convert';
 import '../media/media_item.dart';
 import '../utils/app_logger.dart';
 import 'channel_schedule.dart';
+import 'guide_controls.dart';
 import 'lineup_resolver.dart';
 import 'seasons.dart';
 import 'virtual_channel.dart';
@@ -117,26 +118,32 @@ class VirtualChannelService {
     bool persist = true,
   }) async {
     final items = <String, MediaItem>{};
-    final lineupItems = await _items('pool:${jsonEncode(channel.lineup.toJson())}', () {
-      return _resolver.resolvePool(channel.lineup);
-    }, refresh: refresh);
+    final lineupItems = channel.visiblePrograms(
+      await _items('pool:${jsonEncode(channel.lineup.toJson())}', () {
+        return _resolver.resolvePool(channel.lineup);
+      }, refresh: refresh),
+    );
     _addAll(items, lineupItems);
 
     final blocks = <PlayoutBlock>[];
     for (final block in channel.blocks) {
       switch (block) {
         case final MarathonBlock marathon:
-          final movies = await _items('marathon:${jsonEncode(marathon.toJson())}', () {
-            return _resolver.resolveMarathon(marathon);
-          }, refresh: refresh);
+          final movies = channel.visiblePrograms(
+            await _items('marathon:${jsonEncode(marathon.toJson())}', () {
+              return _resolver.resolveMarathon(marathon);
+            }, refresh: refresh),
+          );
           _addAll(items, movies);
           blocks.add(
             PlayoutBlock.marathon(id: marathon.id, recurrence: marathon.recurrence, entries: _entries(movies)),
           );
         case final TimeSlotBlock slot:
-          final slotItems = await _items('pool:${jsonEncode(slot.pool.toJson())}', () {
-            return _resolver.resolvePool(slot.pool);
-          }, refresh: refresh);
+          final slotItems = channel.visiblePrograms(
+            await _items('pool:${jsonEncode(slot.pool.toJson())}', () {
+              return _resolver.resolvePool(slot.pool);
+            }, refresh: refresh),
+          );
           _addAll(items, slotItems);
           blocks.add(
             PlayoutBlock.timeSlot(
@@ -152,7 +159,10 @@ class VirtualChannelService {
     var seasons = const <SeasonalLineup>[];
     final plan = channel.seasonal;
     if (plan != null) {
-      final byEntry = await seasonalItems(plan, refresh: refresh);
+      final byEntry = (await seasonalItems(
+        plan,
+        refresh: refresh,
+      )).map((id, list) => MapEntry(id, channel.visiblePrograms(list)));
       for (final list in byEntry.values) {
         _addAll(items, list);
       }
@@ -163,6 +173,7 @@ class VirtualChannelService {
 
     final playout = ChannelPlayout(
       channelId: channel.id,
+      skippedAirings: channel.skippedAirings,
       lineup: Lineup(_entries(lineupItems), order: channel.lineup.order),
       seasons: seasons,
       blocks: blocks,

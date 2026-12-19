@@ -923,10 +923,18 @@ class VirtualChannel {
     this.seasonal,
     this.holidayEpisodes = const HolidayEpisodes(),
     this.bug,
+    this.hiddenPrograms = const {},
+    this.skippedAirings = const {},
   });
 
   /// The logo in a corner while it plays; null for Ztv's own.
   final ChannelBug? bug;
+
+  /// Stable item/show identity to display name, across every pool in this channel.
+  final Map<String, String> hiddenPrograms;
+
+  /// Airing identity to the instant the replacement should begin (epoch ms).
+  final Map<String, int> skippedAirings;
 
   /// A seasonal channel's seasons and holidays.
   final SeasonalPlan? seasonal;
@@ -979,8 +987,12 @@ class VirtualChannel {
     HolidayEpisodes? holidayEpisodes,
     ChannelBug? bug,
     bool clearBug = false,
+    Map<String, String>? hiddenPrograms,
+    Map<String, int>? skippedAirings,
   }) => VirtualChannel(
     id: id,
+    hiddenPrograms: hiddenPrograms ?? this.hiddenPrograms,
+    skippedAirings: skippedAirings ?? this.skippedAirings,
     number: number ?? this.number,
     name: name ?? this.name,
     lineup: lineup ?? this.lineup,
@@ -997,6 +1009,8 @@ class VirtualChannel {
     'number': number,
     'name': name,
     'lineup': lineup.toJson(),
+    if (hiddenPrograms.isNotEmpty) 'hiddenPrograms': hiddenPrograms,
+    if (skippedAirings.isNotEmpty) 'skippedAirings': skippedAirings,
     if (kind != null) 'kind': kind!.id,
     if (countsTowardHistory) 'countsTowardHistory': true,
     if (blocks.isNotEmpty) 'blocks': [for (final b in blocks) b.toJson()],
@@ -1011,6 +1025,14 @@ class VirtualChannel {
       id: json['id'] as String? ?? '',
       number: _int(json['number']) ?? 0,
       name: json['name'] as String? ?? '',
+      hiddenPrograms: {
+        for (final e in _map(json['hiddenPrograms']).entries)
+          if (e.value is String) e.key: e.value as String,
+      },
+      skippedAirings: {
+        for (final e in _map(json['skippedAirings']).entries)
+          if (e.value is int) e.key: e.value as int,
+      },
       lineup: ContentPool.fromJson(_map(json['lineup'])),
       kind: ChannelKind.fromId(json['kind']),
       seasonal: json['seasonal'] is Map ? SeasonalPlan.fromJson(_map(json['seasonal'])) : null,
