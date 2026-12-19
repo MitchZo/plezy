@@ -8,12 +8,15 @@
 /// - `BACKUP_DIR` (default `DATA_DIR`/backups): where nightly channel
 ///   backups are written
 /// - `BACKUP_KEEP` (default 30): how many backups are kept
+/// - `BUGS_DIR` (default `DATA_DIR`/bugs): the channel bugs (SVG or PNG
+///   logos) the TVs can put in a corner of a channel's picture
 library;
 
 import 'dart:async';
 import 'dart:io';
 
 import 'package:plezy_hub/hub_backup.dart';
+import 'package:plezy_hub/hub_bugs.dart';
 import 'package:plezy_hub/hub_server.dart';
 import 'package:plezy_hub/hub_store.dart';
 
@@ -30,7 +33,9 @@ Future<void> main() async {
     Directory(env['BACKUP_DIR'] ?? '$dataDir/backups'),
     keep: int.tryParse(env['BACKUP_KEEP'] ?? '') ?? 30,
   )..start();
-  final server = await HubServer(store, token: token, backups: backups).listen(port);
+  final bugs = HubBugs(Directory(env['BUGS_DIR'] ?? '$dataDir/bugs'));
+  await bugs.directory.create(recursive: true);
+  final server = await HubServer(store, token: token, backups: backups, bugs: bugs).listen(port);
   stdout.writeln(
     'plezy-hub: listening on port ${server.port}, ${store.count} documents at revision ${store.rev} in $dataDir',
   );

@@ -41,6 +41,19 @@ To restore one:
 
 The backups sit on the same machine as the hub, so copy that folder somewhere else too (another drive, or a synced folder). To change where they go or how many are kept, set `BACKUP_DIR` (a path inside the container) or `BACKUP_KEEP` under `environment:` in `docker-compose.yml`. With `PLEZY_HUB_TOKEN` set, the backups page needs the token too, so a browser can't open it; copy the files from the folder instead.
 
+## Channel bugs
+
+A bug is the small logo a channel shows in a corner of the picture. Put SVG or PNG files in `plezy/hub/data/bugs` (the folder is made when the hub starts). On a TV, open a channel's settings and choose **Bug** to pick one; new files show up there without restarting anything.
+
+What works best:
+
+- **SVG**, so it stays sharp. PNGs should be at least 256 pixels on their short side.
+- **A transparent background**, cropped tight to the logo. Anything else shows as a box in the corner.
+- **One simple shape** if you want it shown the way real channels do, white and see-through: the TV turns every visible part of the logo white, so a logo drawn on a solid background becomes a white box. Logos with colours that matter can be shown as they are instead.
+- **File names** of letters, numbers, spaces and `. _ - ( ) & +` only, ending in `.svg` or `.png`.
+
+To keep them somewhere else, set `BUGS_DIR` (a path inside the container) under `environment:` in `docker-compose.yml`.
+
 ## Tune the Plex server for several TVs
 
 These are Plex settings, not hub settings. They help when several TVs watch at once.

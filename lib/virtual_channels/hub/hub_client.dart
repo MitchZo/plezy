@@ -4,6 +4,7 @@ library;
 
 import 'dart:async';
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:http/http.dart' as http;
 
@@ -87,7 +88,20 @@ abstract interface class HubTransport {
   void close();
 }
 
-class HttpHubTransport implements HubTransport {
+/// A channel bug (logo) the hub keeps: its file name, size, and when it
+/// last changed (milliseconds since the epoch).
+typedef HubBug = ({String name, int bytes, int modified});
+
+/// The hub's files, beside its documents. Only the HTTP hub has them.
+abstract interface class HubFiles {
+  /// The channel bugs; empty from a hub too old to keep any.
+  Future<List<HubBug>> bugs();
+
+  /// One bug's SVG or PNG.
+  Future<Uint8List> bug(String name);
+}
+
+class HttpHubTransport implements HubTransport, HubFiles {
   HttpHubTransport(this.base, {http.Client? client}) : _client = client ?? http.Client();
 
   /// e.g. `http://192.168.1.20:32700`.
@@ -163,6 +177,32 @@ class HttpHubTransport implements HubTransport {
             ),
       ],
     );
+  }
+
+  @override
+  Future<List<HubBug>> bugs() async {
+    final response = await _send(() => _client.get(base.replace(pathSegments: const ['v1', 'bugs'])));
+    // A hub from before bugs.
+    if (response.statusCode == 404) return const [];
+    _expectOk(response);
+    final body = jsonDecode(response.body);
+    return [
+      if (body is Map && body['bugs'] is List)
+        for (final bug in body['bugs'] as List)
+          if (bug is Map && bug['name'] is String)
+            (
+              name: bug['name'] as String,
+              bytes: (bug['bytes'] as num?)?.toInt() ?? 0,
+              modified: (bug['modified'] as num?)?.toInt() ?? 0,
+            ),
+    ];
+  }
+
+  @override
+  Future<Uint8List> bug(String name) async {
+    final response = await _send(() => _client.get(base.replace(pathSegments: ['v1', 'bugs', name])));
+    _expectOk(response);
+    return response.bodyBytes;
   }
 
   @override

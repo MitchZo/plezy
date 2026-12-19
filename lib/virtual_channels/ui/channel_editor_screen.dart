@@ -26,6 +26,7 @@ import '../virtual_channel.dart';
 import '../virtual_channel_store.dart';
 import '../virtual_channels_provider.dart';
 import 'block_editor_screen.dart';
+import 'bug_picker_screen.dart';
 import 'collection_choice.dart';
 import 'editor_widgets.dart';
 import 'library_browser_screen.dart';
@@ -142,6 +143,9 @@ class _ChannelEditorScreenState extends State<ChannelEditorScreen> {
   /// A show channel's holiday episodes.
   HolidayEpisodes _holiday = const HolidayEpisodes();
 
+  /// The logo in a corner while it plays; null for Ztv's own.
+  ChannelBug? _bug;
+
   /// Each season's and holiday's items, by id, once counted.
   Map<String, List<MediaItem>>? _seasonItems;
 
@@ -173,6 +177,7 @@ class _ChannelEditorScreenState extends State<ChannelEditorScreen> {
     _number = channel?.number ?? nextFreeChannelNumber(provider.channels);
     _seasonal = channel?.seasonal ?? SeasonalPlan(entries: suggestedSeasons());
     _holiday = channel?.holidayEpisodes ?? const HolidayEpisodes();
+    _bug = channel?.bug;
     if (channel != null) {
       _kind = channel.effectiveKind;
       _name = channel.name;
@@ -334,6 +339,7 @@ class _ChannelEditorScreenState extends State<ChannelEditorScreen> {
     blocks: List.of(_blocks),
     seasonal: _kind == ChannelKind.seasonal ? _seasonal : null,
     holidayEpisodes: _hasHolidayEpisodes ? _holiday : const HolidayEpisodes(),
+    bug: _bug,
   );
 
   /// Whether this kind of channel offers holiday episodes.
@@ -1216,6 +1222,13 @@ class _ChannelEditorScreenState extends State<ChannelEditorScreen> {
           onSelect: _editName,
         ),
         SettingRow(title: vc.channelNumber, value: '$_number', onSelect: _editNumber),
+        SettingRow(
+          title: vc.bug,
+          value: _bug?.label ?? vc.bugZtv,
+          subtitle: vc.bugHint,
+          icon: Symbols.branding_watermark_rounded,
+          onSelect: () => unawaited(_chooseBug()),
+        ),
         if (_otherSources.isNotEmpty) _Caption(vc.otherSources(n: _otherSources.length)),
         if (!_isNew) ...[
           const SizedBox(height: 16),
@@ -1223,6 +1236,12 @@ class _ChannelEditorScreenState extends State<ChannelEditorScreen> {
         ],
       ],
     ];
+  }
+
+  Future<void> _chooseBug() async {
+    final choice = await pickChannelBug(context, _bug);
+    if (choice == null || !mounted) return;
+    setState(() => _bug = choice.bug);
   }
 
   /// Picked titles beyond this many show as one Manage row, so the page

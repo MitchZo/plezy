@@ -1709,6 +1709,51 @@ class Translations$virtualChannels$en {
 
 	/// en: 'Technical difficulties. Please stand by.'
 	String get technicalDifficulties => 'Technical difficulties. Please stand by.';
+
+	/// en: 'Bug'
+	String get bug => 'Bug';
+
+	/// en: 'The logo in a corner while it plays'
+	String get bugHint => 'The logo in a corner while it plays';
+
+	/// en: 'Ztv'
+	String get bugZtv => 'Ztv';
+
+	/// en: 'Style'
+	String get bugStyle => 'Style';
+
+	/// en: 'White works best for logos of one simple shape'
+	String get bugStyleHint => 'White works best for logos of one simple shape';
+
+	/// en: 'White, see-through'
+	String get bugWhite => 'White, see-through';
+
+	/// en: 'Its own colours'
+	String get bugAsIs => 'Its own colours';
+
+	/// en: 'Corner'
+	String get bugCorner => 'Corner';
+
+	/// en: 'Top right'
+	String get bugTopRight => 'Top right';
+
+	/// en: 'Top left'
+	String get bugTopLeft => 'Top left';
+
+	/// en: 'Bottom right'
+	String get bugBottomRight => 'Bottom right';
+
+	/// en: 'Bottom left'
+	String get bugBottomLeft => 'Bottom left';
+
+	/// en: 'Logo'
+	String get bugChoose => 'Logo';
+
+	/// en: 'Bugs come from the channel hub, which isn\'t connected right now.'
+	String get bugNoHub => 'Bugs come from the channel hub, which isn\'t connected right now.';
+
+	/// en: 'No bugs yet. Put SVG or PNG files in plezy/hub/data/bugs on the hub machine and they\'ll show up here.'
+	String get bugNone => 'No bugs yet. Put SVG or PNG files in plezy/hub/data/bugs on the hub machine and they\'ll show up here.';
 }
 
 // Path: app

@@ -8,6 +8,8 @@
 /// GET    /v1/changes?since=<n>&wait=<s> what changed after rev n, waiting up to s seconds
 /// GET    /backups                       a page listing the channel backups
 /// GET    /backups/<name>                one backup, to download
+/// GET    /v1/bugs                       the channel bugs (logos): name, size, when changed
+/// GET    /v1/bugs/<name>                one bug's SVG or PNG
 /// ```
 library;
 
@@ -17,6 +19,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'hub_backup.dart';
+import 'hub_bugs.dart';
 import 'hub_store.dart';
 
 const apiVersion = 1;
@@ -28,12 +31,15 @@ const _maxBody = 64 * 1024 * 1024;
 const _maxWait = Duration(seconds: 55);
 
 class HubServer {
-  HubServer(this.store, {this.token, this.backups});
+  HubServer(this.store, {this.token, this.backups, this.bugs});
 
   final HubStore store;
 
   /// The nightly channel backups, when they are kept.
   final HubBackups? backups;
+
+  /// The channel bugs, when there is a folder for them.
+  final HubBugs? bugs;
 
   /// When set, every request but /health must carry it in `x-plezy-hub-token`.
   final String? token;
@@ -102,6 +108,29 @@ class HubServer {
           ..headers.contentType = ContentType.json
           ..headers.set('Content-Disposition', 'attachment; filename="${segments[1]}"')
           ..headers.set(HttpHeaders.cacheControlHeader, 'no-store');
+        await response.addStream(file.openRead());
+        return;
+      }
+    }
+
+    final logos = bugs;
+    if (segments.length >= 2 && segments[0] == 'v1' && segments[1] == 'bugs' && method == 'GET') {
+      if (segments.length == 2 || (segments.length == 3 && segments[2].isEmpty)) {
+        _json(response, HttpStatus.ok, {
+          'bugs': [
+            for (final bug in await logos?.list() ?? const <({String name, int bytes, int modified})>[])
+              {'name': bug.name, 'bytes': bug.bytes, 'modified': bug.modified},
+          ],
+        });
+        return;
+      }
+      if (segments.length == 3) {
+        final file = await logos?.find(segments[2]);
+        if (file == null) throw const _HttpError(HttpStatus.notFound, 'no such bug');
+        response
+          ..statusCode = HttpStatus.ok
+          ..headers.contentType = HubBugs.contentTypeOf(segments[2])
+          ..headers.set(HttpHeaders.cacheControlHeader, 'no-cache');
         await response.addStream(file.openRead());
         return;
       }

@@ -11,6 +11,7 @@ import '../media/media_item.dart';
 import '../media/media_kind.dart';
 import '../media/media_server_client.dart';
 import '../utils/app_logger.dart';
+import 'channel_bugs.dart';
 import 'channel_files.dart';
 import 'channel_playback_controller.dart';
 import 'channel_schedule.dart';
@@ -47,6 +48,9 @@ class VirtualChannelsProvider extends ChangeNotifier {
 
   /// What every TV in the house has on, through the channel hub.
   late final HouseholdRooms rooms = HouseholdRooms(_hub);
+
+  /// The channel bugs (corner logos) the hub keeps.
+  late final ChannelBugs bugs = ChannelBugs(_hub, _files);
 
   /// Reminders to switch this TV to a program when it starts. Made on first
   /// use (the app sets [ChannelReminders.onDue]).

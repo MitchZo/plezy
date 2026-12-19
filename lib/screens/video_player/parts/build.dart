@@ -396,8 +396,9 @@ extension _VideoPlayerBuildMethods on VideoPlayerScreenState {
                   onLater: _announceLaterProgram,
                   onClose: _closeMiniGuide,
                 ),
-              // Ztv's faint corner logo, while a channel plays.
-              if (_channel != null) const ZtvBug(),
+              // The channel's bug (its own logo from the hub, else Ztv's),
+              // while it plays.
+              if (_channel case final channel?) ChannelBugOverlay(channelId: channel.channelId),
               // The channel banner, shown as soon as a channel button is pressed.
               if (_channelBanner case final banner?) ChannelChangeBanner(peek: banner),
               // A channel's "Seen it?" card during the credits.

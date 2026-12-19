@@ -2950,6 +2950,21 @@
       "one": "Last backup: ${n} month ago",
       "other": "Last backup: ${n} months ago"
     },
-    "technicalDifficulties": "Technical difficulties. Please stand by."
+    "technicalDifficulties": "Technical difficulties. Please stand by.",
+    "bug": "Bug",
+    "bugHint": "The logo in a corner while it plays",
+    "bugZtv": "Ztv",
+    "bugStyle": "Style",
+    "bugStyleHint": "White works best for logos of one simple shape",
+    "bugWhite": "White, see-through",
+    "bugAsIs": "Its own colours",
+    "bugCorner": "Corner",
+    "bugTopRight": "Top right",
+    "bugTopLeft": "Top left",
+    "bugBottomRight": "Bottom right",
+    "bugBottomLeft": "Bottom left",
+    "bugChoose": "Logo",
+    "bugNoHub": "Bugs come from the channel hub, which isn't connected right now.",
+    "bugNone": "No bugs yet. Put SVG or PNG files in plezy/hub/data/bugs on the hub machine and they'll show up here."
   }
 }

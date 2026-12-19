@@ -847,6 +847,70 @@ class HolidayEpisodes {
   );
 }
 
+/// How a channel's bug is drawn.
+enum BugStyle {
+  /// Flat white and see-through, the way real channels show theirs.
+  white('white'),
+
+  /// In its own colours.
+  asIs('asIs');
+
+  const BugStyle(this.id);
+  final String id;
+
+  static BugStyle fromId(Object? id) => values.firstWhere((s) => s.id == id, orElse: () => white);
+}
+
+/// Which corner of the picture a channel's bug sits in.
+enum BugCorner {
+  topRight('topRight'),
+  topLeft('topLeft'),
+  bottomRight('bottomRight'),
+  bottomLeft('bottomLeft');
+
+  const BugCorner(this.id);
+  final String id;
+
+  static BugCorner fromId(Object? id) => values.firstWhere((c) => c.id == id, orElse: () => topRight);
+}
+
+/// A channel's bug: a logo from the channel hub's bugs folder, shown in a
+/// corner while the channel plays.
+class ChannelBug {
+  const ChannelBug({required this.file, this.style = BugStyle.white, this.corner = BugCorner.topRight});
+
+  /// Its file name on the hub, e.g. `Trek.svg`.
+  final String file;
+  final BugStyle style;
+  final BugCorner corner;
+
+  /// The name to show: the file name without its extension.
+  String get label {
+    final dot = file.lastIndexOf('.');
+    return dot > 0 ? file.substring(0, dot) : file;
+  }
+
+  ChannelBug copyWith({String? file, BugStyle? style, BugCorner? corner}) =>
+      ChannelBug(file: file ?? this.file, style: style ?? this.style, corner: corner ?? this.corner);
+
+  Map<String, Object?> toJson() => {'file': file, 'style': style.id, 'corner': corner.id};
+
+  /// Null when [json] names no file.
+  static ChannelBug? fromJson(Object? json) {
+    if (json is! Map) return null;
+    final file = json['file'];
+    if (file is! String || file.isEmpty) return null;
+    return ChannelBug(file: file, style: BugStyle.fromId(json['style']), corner: BugCorner.fromId(json['corner']));
+  }
+
+  @override
+  bool operator ==(Object other) =>
+      other is ChannelBug && other.file == file && other.style == style && other.corner == corner;
+
+  @override
+  int get hashCode => Object.hash(file, style, corner);
+}
+
 class VirtualChannel {
   const VirtualChannel({
     required this.id,
@@ -858,7 +922,11 @@ class VirtualChannel {
     this.blocks = const [],
     this.seasonal,
     this.holidayEpisodes = const HolidayEpisodes(),
+    this.bug,
   });
+
+  /// The logo in a corner while it plays; null for Ztv's own.
+  final ChannelBug? bug;
 
   /// A seasonal channel's seasons and holidays.
   final SeasonalPlan? seasonal;
@@ -909,6 +977,8 @@ class VirtualChannel {
     List<ChannelBlock>? blocks,
     SeasonalPlan? seasonal,
     HolidayEpisodes? holidayEpisodes,
+    ChannelBug? bug,
+    bool clearBug = false,
   }) => VirtualChannel(
     id: id,
     number: number ?? this.number,
@@ -919,6 +989,7 @@ class VirtualChannel {
     blocks: blocks ?? this.blocks,
     seasonal: seasonal ?? this.seasonal,
     holidayEpisodes: holidayEpisodes ?? this.holidayEpisodes,
+    bug: clearBug ? null : bug ?? this.bug,
   );
 
   Map<String, Object?> toJson() => {
@@ -931,6 +1002,7 @@ class VirtualChannel {
     if (blocks.isNotEmpty) 'blocks': [for (final b in blocks) b.toJson()],
     if (seasonal != null) 'seasonal': seasonal!.toJson(),
     if (holidayEpisodes.enabled || holidayEpisodes.excluded.isNotEmpty) 'holidayEpisodes': holidayEpisodes.toJson(),
+    if (bug != null) 'bug': bug!.toJson(),
   };
 
   factory VirtualChannel.fromJson(Map<String, Object?> json) {
@@ -946,6 +1018,7 @@ class VirtualChannel {
           ? HolidayEpisodes.fromJson(_map(json['holidayEpisodes']))
           : const HolidayEpisodes(),
       countsTowardHistory: json['countsTowardHistory'] == true,
+      bug: ChannelBug.fromJson(json['bug']),
       blocks: [
         if (rawBlocks is List)
           for (final b in rawBlocks)
