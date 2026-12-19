@@ -58,7 +58,11 @@ void main() {
     addTearDown(() => dir.delete(recursive: true));
     final fake = FakeBugHub();
     fake.files['Trek.svg'] = (bytes: Uint8List.fromList(utf8.encode('<svg/>')), modified: 1);
-    final hub = ChannelHub(connect: (_) => fake, changeWait: Duration.zero);
+    final hub = ChannelHub(
+      connect: (_) => fake,
+      changeWait: Duration.zero,
+      retryEvery: const Duration(milliseconds: 20),
+    );
     addTearDown(hub.dispose);
     await hub.find(['192.168.1.5']);
     final files = ChannelFiles(root: () async => dir);
@@ -82,7 +86,13 @@ void main() {
     expect(utf8.decode(kept!.bytes), '<svg/>');
 
     // The file is replaced on the hub: fetched again once the list is read.
+    // (While it was down this TV stopped using it, and keeps asking until it
+    // answers again.)
     fake.down = false;
+    for (var tries = 0; hub.status != HubStatus.connected && tries < 100; tries++) {
+      await Future<void>.delayed(const Duration(milliseconds: 10));
+    }
+    expect(hub.status, HubStatus.connected);
     fake.files['Trek.svg'] = (bytes: Uint8List.fromList(utf8.encode('<svg id="new"/>')), modified: 2);
     now = now.add(ChannelBugs.listFor + const Duration(seconds: 1));
     final fresh = await bugs.load('Trek.svg');
