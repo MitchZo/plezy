@@ -37,7 +37,7 @@ class BugPickerScreen extends StatefulWidget {
 
 class _BugPickerScreenState extends State<BugPickerScreen> {
   late String? _file = widget.current?.file;
-  late BugStyle _style = widget.current?.style ?? BugStyle.white;
+  late BugStyle _style = widget.current?.style ?? BugStyle.asIs;
   late BugCorner _corner = widget.current?.corner ?? BugCorner.topRight;
   List<HubBug>? _bugs;
   bool _loaded = false;
@@ -236,7 +236,7 @@ class _BugTileState extends State<_BugTile> {
         ? Text('Ztv', style: Ztv.text(30, weight: FontWeight.w800, color: Colors.white))
         : picture == null
         ? const SizedBox.shrink()
-        : BugImage(picture: picture, style: widget.style ?? BugStyle.white, height: 48);
+        : BugImage(picture: picture, style: widget.style ?? BugStyle.asIs, height: 48);
     return FocusableWrapper(
       autoScroll: true,
       borderRadius: 10,

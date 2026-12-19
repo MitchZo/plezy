@@ -849,16 +849,16 @@ class HolidayEpisodes {
 
 /// How a channel's bug is drawn.
 enum BugStyle {
-  /// Flat white and see-through, the way real channels show theirs.
-  white('white'),
+  /// In its own colours (the default).
+  asIs('asIs'),
 
-  /// In its own colours.
-  asIs('asIs');
+  /// Flat white and see-through, the way real channels show theirs.
+  white('white');
 
   const BugStyle(this.id);
   final String id;
 
-  static BugStyle fromId(Object? id) => values.firstWhere((s) => s.id == id, orElse: () => white);
+  static BugStyle fromId(Object? id) => values.firstWhere((s) => s.id == id, orElse: () => asIs);
 }
 
 /// Which corner of the picture a channel's bug sits in.
@@ -877,7 +877,7 @@ enum BugCorner {
 /// A channel's bug: a logo from the channel hub's bugs folder, shown in a
 /// corner while the channel plays.
 class ChannelBug {
-  const ChannelBug({required this.file, this.style = BugStyle.white, this.corner = BugCorner.topRight});
+  const ChannelBug({required this.file, this.style = BugStyle.asIs, this.corner = BugCorner.topRight});
 
   /// Its file name on the hub, e.g. `Trek.svg`.
   final String file;

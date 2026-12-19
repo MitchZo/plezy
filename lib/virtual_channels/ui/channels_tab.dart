@@ -373,11 +373,10 @@ class _Muted extends StatelessWidget {
 
 const _numberWidth = 84.0;
 const _rowHeight = 44.0;
-const _editWidth = 44.0;
 const _gap = 3.0;
 
-/// A channel on one line: its number, its name (Select tunes in, a long
-/// press edits) and an Edit button.
+/// A channel on one line: its number and its name. Select tunes in;
+/// holding Select (a long press) edits it, as in the guide.
 class _ChannelRow extends StatelessWidget {
   const _ChannelRow({
     required this.channel,
@@ -440,25 +439,6 @@ class _ChannelRow extends StatelessWidget {
                         style: Ztv.text(17, weight: FontWeight.w700, height: 1, letterSpacing: 0.5),
                       ),
                     ),
-                  ),
-                ),
-              ),
-            ),
-            const SizedBox(width: _gap),
-            SizedBox(
-              width: _editWidth,
-              child: FocusableWrapper(
-                disableScale: true,
-                delegateFocusBorder: true,
-                onSelect: onEdit,
-                onBack: onBack,
-                semanticLabel: vc.editNamed(name: channel.name),
-                child: GestureDetector(
-                  onTap: onEdit,
-                  child: const ZtvBox(
-                    tone: ZtvTone.bare,
-                    padding: EdgeInsets.zero,
-                    child: Center(child: Icon(Symbols.edit_rounded, size: 20)),
                   ),
                 ),
               ),
