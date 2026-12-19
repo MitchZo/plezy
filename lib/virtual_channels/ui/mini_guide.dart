@@ -368,7 +368,7 @@ class _MiniGuideState extends State<MiniGuide> {
     final shown = _later < programs.length ? programs[_later] : null;
     return [
       vc.channelSemantic(number: channel.number, name: channel.name),
-      if (shown != null) programTitle(shown.item),
+      if (shown != null) guideTitle(shown.item, channel.effectiveKind),
       if (shown != null && !shown.start.isAfter(now))
         vc.untilTime(time: formatClockTime(shown.end.toLocal(), is24Hour: is24Hour))
       else if (shown != null)
@@ -404,6 +404,7 @@ class _GuideRow extends StatelessWidget {
     final shown = later < programs.length ? programs[later] : null;
     final after = later + 1 < programs.length ? programs[later + 1] : null;
     final onNow = shown != null && !shown.start.isAfter(now);
+    final kind = channel.effectiveKind;
     String clock(DateTime time) => ztvClock(time, is24Hour: is24Hour);
     final progress = shown != null && onNow
         ? (now.difference(shown.start).inSeconds / shown.end.difference(shown.start).inSeconds).clamp(0.0, 1.0)
@@ -464,7 +465,7 @@ class _GuideRow extends StatelessWidget {
                       children: [
                         Expanded(
                           child: Text(
-                            loading ? '…' : (shown == null ? vc.offAir : programTitle(shown.item)),
+                            loading ? '…' : (shown == null ? vc.offAir : guideTitle(shown.item, kind)),
                             maxLines: 1,
                             overflow: .ellipsis,
                             style: Ztv.text(16, weight: FontWeight.w600),
@@ -516,7 +517,7 @@ class _GuideRow extends StatelessWidget {
                 child: Align(
                   alignment: Alignment.centerLeft,
                   child: Text(
-                    after == null ? '' : '${clock(after.start)}  ${programTitle(after.item)}',
+                    after == null ? '' : '${clock(after.start)}  ${guideTitle(after.item, kind)}',
                     maxLines: 1,
                     overflow: .ellipsis,
                     style: Ztv.text(14, weight: FontWeight.w500, color: Ztv.mist),
