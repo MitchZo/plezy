@@ -122,6 +122,13 @@ void main() {
       }
     });
 
+    test('a single short clip airs once in every break, never twice in one', () {
+      // Every 8-minute break has room for the 2-minute clip four times.
+      final po = grid([episode('A', 22)], filler: [clip('c1', 120)]);
+      final clips = generate(po, fri(10), fri(12)).where((p) => p.isFiller).toList();
+      expect(clips.map((p) => p.start), [fri(10, 22), fri(10, 52), fri(11, 22), fri(11, 52)]);
+    });
+
     test('clips too long for any break never air', () {
       final po = grid([episode('A', 25)], filler: [clip('long', 600)]);
       expect(generate(po, fri(10), fri(12)).where((p) => p.isFiller), isEmpty);
@@ -177,6 +184,19 @@ void main() {
       expect((onAir.entry.key, onAir.start, onAir.end), ('B', fri(10, 22), fri(10, 44)));
       final next = gridded.programs.firstWhere((p) => p.entry.key == 'C');
       expect(next.start, fri(11));
+    });
+
+    test('a break saved on a grid ends when the channel goes back to continuous', () {
+      final lineup = [episode('A', 22), episode('B', 22)];
+      // At 10:24 the clip is on air: the saved state is in the 10:22–10:30 break.
+      final gridded = grid(lineup, filler: [clip('c1', 240)]);
+      final saved = gridded.run(gridded.run(null, fri(10)).committed, fri(10, 24)).committed;
+      expect(saved.breakEnd, fri(10, 30));
+      // Back to continuous (no grid, or now a movie channel), with no clips.
+      final continuous = grid(lineup, starts: ProgramStarts.continuous).run(saved, fri(10, 24));
+      final onAir = continuous.programAt(fri(10, 24))!;
+      expect((onAir.entry.key, onAir.start), ('B', fri(10, 22)), reason: 'no dead air until the old mark');
+      expect(continuous.committed.breakEnd, isNull);
     });
   });
 }

@@ -292,6 +292,7 @@ class PlayoutState {
     this.lastBlockStart,
     this.active,
     this.breakEnd,
+    this.breakClip,
     Map<String, RotationState>? rotations,
   }) : rotations = rotations ?? {};
 
@@ -301,6 +302,10 @@ class PlayoutState {
   /// When the break under way (on a channel whose programs start on a grid)
   /// ends and the next program starts; null outside a break.
   DateTime? breakEnd;
+
+  /// The clip shown last in the break under way, which may not follow
+  /// itself; null before its first clip and outside a break.
+  String? breakClip;
 
   /// Scheduled start of the latest block airing begun (or passed over), so
   /// each airing is considered exactly once.
@@ -316,6 +321,7 @@ class PlayoutState {
     lastBlockStart: lastBlockStart,
     active: active?.copy(),
     breakEnd: breakEnd,
+    breakClip: breakClip,
     rotations: {for (final e in rotations.entries) e.key: e.value.copy()},
   );
 
@@ -325,13 +331,20 @@ class PlayoutState {
         ..cursor = time
         ..lastBlockStart = null
         ..active = null
-        ..breakEnd = null;
+        ..endBreak();
+
+  /// Out of any break, so the next program starts at [cursor].
+  void endBreak() {
+    breakEnd = null;
+    breakClip = null;
+  }
 
   Map<String, Object?> toJson() => {
     'cursor': cursor.toUtc().millisecondsSinceEpoch,
     if (lastBlockStart != null) 'lastBlockStart': lastBlockStart!.toUtc().millisecondsSinceEpoch,
     if (active != null) 'active': active!.toJson(),
     if (breakEnd != null) 'breakEnd': breakEnd!.toUtc().millisecondsSinceEpoch,
+    'breakClip': ?breakClip,
     'rotations': {for (final e in rotations.entries) e.key: e.value.toJson()},
   };
 
@@ -347,6 +360,7 @@ class PlayoutState {
       lastBlockStart: lastBlock is int ? DateTime.fromMillisecondsSinceEpoch(lastBlock, isUtc: true) : null,
       active: ActiveBlock.fromJson(raw['active']),
       breakEnd: breakEnd is int ? DateTime.fromMillisecondsSinceEpoch(breakEnd, isUtc: true) : null,
+      breakClip: raw['breakClip'] is String ? raw['breakClip'] as String : null,
       rotations: {
         if (rawRotations is Map)
           for (final e in rawRotations.entries)
@@ -507,6 +521,9 @@ class ChannelPlayout {
     DateTime? until,
   }) {
     var state = saved ?? PlayoutState(cursor: now);
+    // A break saved while the channel was on a grid; off the grid now (or a
+    // movie channel), the next program starts where the last one ended.
+    if (programStarts == ProgramStarts.continuous && state.breakEnd != null) state = state.copy()..endBreak();
     final idle = now.difference(state.cursor);
     if (idle > maxIdle) {
       // What was on when the channel was last watched counts as aired, so
@@ -667,7 +684,7 @@ class ChannelPlayout {
     final left = breakEnd.difference(s.cursor);
     final before = s.rotations[fillerPoolId]?.copy();
     var clip = left > Duration.zero ? _take(s, fillerPoolId, filler, fitWithin: left) : null;
-    if (clip != null && clip.key == before?.lastKey) {
+    if (clip != null && clip.key == s.breakClip) {
       // Only the clip just shown fits (a small collection): the countdown
       // instead of the same clip twice in a row.
       s.rotations[fillerPoolId] = before!;
@@ -675,9 +692,10 @@ class ChannelPlayout {
     }
     if (clip == null) {
       if (s.cursor.isBefore(breakEnd)) s.cursor = breakEnd;
-      s.breakEnd = null;
+      s.endBreak();
       return null;
     }
+    s.breakClip = clip.key;
     final start = s.cursor;
     s.cursor = start.add(clip.duration);
     return ScheduledProgram(entry: clip, start: start, end: s.cursor, source: ProgramSource.filler);
