@@ -15,8 +15,12 @@ class DefaultFocus extends StatefulWidget {
 
   final Widget child;
 
-  /// How often to check, after the first frame: content that loads later
-  /// (a guide row, a list from a server) gets focus soon after it appears.
+  /// The first check: late enough that a screen's own choice (an autofocus,
+  /// or a focus it asks for once built) has landed and is left alone.
+  static const firstCheck = Duration(milliseconds: 150);
+
+  /// How often to check after that: content that loads later (a guide row, a
+  /// list from a server) gets focus soon after it appears.
   static const checkEvery = Duration(milliseconds: 400);
 
   @override
@@ -25,18 +29,21 @@ class DefaultFocus extends StatefulWidget {
 
 class _DefaultFocusState extends State<DefaultFocus> {
   final _anchor = FocusNode(debugLabel: 'default_focus', canRequestFocus: false, skipTraversal: true);
+  Timer? _first;
   Timer? _timer;
 
   @override
   void initState() {
     super.initState();
-    // After the screen's own autofocus has had its turn.
-    WidgetsBinding.instance.addPostFrameCallback((_) => _check());
+    // Not straight after the first frame: the screen's own autofocus is only
+    // applied after it, and taking focus first would override it.
+    _first = Timer(DefaultFocus.firstCheck, _check);
     _timer = Timer.periodic(DefaultFocus.checkEvery, (_) => _check());
   }
 
   @override
   void dispose() {
+    _first?.cancel();
     _timer?.cancel();
     _anchor.dispose();
     super.dispose();

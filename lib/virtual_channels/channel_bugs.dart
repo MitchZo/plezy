@@ -3,7 +3,6 @@
 /// away.
 library;
 
-import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
@@ -83,11 +82,11 @@ class ChannelBugs {
         final bytes = await (transport as HubFiles).bug(name);
         final fetched = (modified: known.modified, picture: (bytes: bytes, svg: isSvg(name)));
         _memory[name] = fetched;
-        unawaited(
-          _files.write(
-            cacheName,
-            jsonEncode({'name': name, 'modified': known.modified, 'data': base64Encode(bytes)}),
-          ),
+        // Kept before it is shown, so the copy here is always there to fall
+        // back on (a write left running could lose to the app closing).
+        await _files.write(
+          cacheName,
+          jsonEncode({'name': name, 'modified': known.modified, 'data': base64Encode(bytes)}),
         );
         return fetched.picture;
       } on HubUnavailable catch (e) {

@@ -20,6 +20,7 @@ void main() {
         ),
       ),
     );
+    await tester.pump(DefaultFocus.firstCheck);
     await tester.pump();
     expect(first.hasFocus, isTrue);
 
@@ -34,6 +35,7 @@ void main() {
       ),
     );
     await tester.pump(DefaultFocus.checkEvery);
+    await tester.pump();
     expect(first.hasFocus, isTrue);
   });
 
@@ -54,6 +56,7 @@ void main() {
     );
     await tester.pump();
     await tester.pump(DefaultFocus.checkEvery);
+    await tester.pump();
     expect(second.hasFocus, isTrue);
   });
 }
