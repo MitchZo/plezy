@@ -224,23 +224,29 @@ class _ChoiceDialogState<T> extends State<_ChoiceDialog<T>> {
   @override
   Widget build(BuildContext context) {
     final vc = t.virtualChannels;
-    return AlertDialog(
-      title: Text(widget.title),
+    final dialog = AlertDialog(
+      title: Column(
+        mainAxisSize: .min,
+        crossAxisAlignment: .start,
+        children: [
+          Text(widget.title),
+          if (widget.multiple)
+            SettingRow(
+              title: vc.done,
+              value: vc.chosenOfTotal(n: _selected.length, total: widget.options.length),
+              icon: Symbols.check_rounded,
+              emphasized: true,
+              autofocus: true,
+              onSelect: () => Navigator.of(context).pop(_selected),
+            ),
+        ],
+      ),
       content: SizedBox(
         width: 420,
         child: SingleChildScrollView(
           child: Column(
             mainAxisSize: .min,
             children: [
-              if (widget.multiple)
-                SettingRow(
-                  title: vc.done,
-                  value: vc.chosenOfTotal(n: _selected.length, total: widget.options.length),
-                  icon: Symbols.check_rounded,
-                  emphasized: true,
-                  autofocus: true,
-                  onSelect: () => Navigator.of(context).pop(_selected),
-                ),
               for (final (index, (value, label)) in widget.options.indexed)
                 SettingRow(
                   title: label,
@@ -252,6 +258,15 @@ class _ChoiceDialogState<T> extends State<_ChoiceDialog<T>> {
           ),
         ),
       ),
+    );
+    if (!widget.multiple) return dialog;
+    // Match the full-screen picker: Back commits the selection to the editor.
+    return PopScope<Set<T>>(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) Navigator.of(context).pop(_selected);
+      },
+      child: dialog,
     );
   }
 }
