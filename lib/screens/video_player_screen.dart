@@ -1518,6 +1518,29 @@ class VideoPlayerScreenState extends State<VideoPlayerScreen>
     if (channel != null) {
       _channelTiming = ChannelStartTiming('${channel.channelNumber} ${channel.channelName} (first program)');
       _firstFrame.uiReady.addListener(() => _onChannelStartStage('first frame'));
+      // Start the banner's three seconds with the picture, even on a slow tune.
+      void showOpeningProgram() {
+        if (!_firstFrame.rendered || !_firstFrame.uiReady.value) return;
+        _firstFrame.uiReady.removeListener(showOpeningProgram);
+        if (!mounted ||
+            _shuttingDown ||
+            _channelChanging ||
+            _miniGuideOpen ||
+            _channelComingUp != null ||
+            !identical(_channel, channel) ||
+            _channelBanner != null) {
+          return;
+        }
+        final target = ChannelTuneTarget(
+          controller: channel,
+          item: _currentMetadata,
+          offset: widget.initialPosition ?? Duration.zero,
+        );
+        _showChannelBanner(_peekOf(target));
+        _scheduleChannelBannerHide();
+      }
+
+      _firstFrame.uiReady.addListener(showOpeningProgram);
     }
     // Tuned to a channel that is off air until its next program: wait for it.
     _beginChannelHold(widget.metadata, rebuild: false);

@@ -71,6 +71,7 @@ import 'explore_screen.dart';
 import 'libraries/library_quick_picker_sheet.dart';
 import 'libraries/libraries_screen.dart';
 import 'livetv/live_tv_screen.dart';
+import '../virtual_channels/channel_launcher.dart';
 import '../virtual_channels/ui/channel_guide_screen.dart';
 import '../virtual_channels/ui/channels_tab.dart';
 import '../virtual_channels/ui/default_focus.dart';
@@ -564,7 +565,7 @@ class _MainScreenState extends State<MainScreen>
     }
 
     // Open to the channel guide, when this TV is set to.
-    if (!_isOffline) WidgetsBinding.instance.addPostFrameCallback((_) => unawaited(_openGuideAtStart()));
+    if (!_isOffline) WidgetsBinding.instance.addPostFrameCallback((_) => unawaited(_openChannelStartup()));
 
     // Set up Watch Together callbacks immediately (must be synchronous to catch early messages)
     if (!_isOffline) {
@@ -1275,16 +1276,20 @@ class _MainScreenState extends State<MainScreen>
     return _defaultTabForMode(isOffline);
   }
 
-  /// Open the channel guide over the home screen when the app starts, if the
-  /// "Start in the guide" setting is on (Back leaves it).
-  Future<void> _openGuideAtStart() async {
+  Future<void> _openChannelStartup() async {
     if (!mounted) return;
-    // The profile's navigator, not the root one: a channel tuned from the
-    // guide opens the player there, among the profile's providers.
-    final navigator = Navigator.of(context);
-    final open = await context.read<VirtualChannelsProvider>().takeStartupGuide();
-    if (!open || !mounted) return;
-    await navigator.push(MaterialPageRoute<void>(builder: (_) => const ChannelGuideScreen()));
+    final route = ModalRoute.of(context);
+    try {
+      final destination = await context.read<VirtualChannelsProvider>().takeStartup();
+      if (!mounted || destination == null || route?.isCurrent == false) return;
+      if (destination.guide) {
+        await Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const ChannelGuideScreen()));
+      } else if (destination.channel case final channel?) {
+        await tuneToChannel(context, channel, onlyIfCurrent: true);
+      }
+    } catch (e, st) {
+      appLogger.w('Could not open the startup channel or guide', error: e, stackTrace: st);
+    }
   }
 
   NavigationTabId _defaultTabForMode(bool isOffline) => NavigationTab.resolveDefaultTab(
