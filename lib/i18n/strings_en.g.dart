@@ -1575,11 +1575,14 @@ class Translations$virtualChannels$en {
 	/// en: 'Stay here'
 	String get reminderStay => 'Stay here';
 
-	/// en: 'Start in the guide'
-	String get openToGuide => 'Start in the guide';
+	/// en: 'On startup'
+	String get channelStartup => 'On startup';
 
-	/// en: 'Plezy opens to the channel guide on this TV. Back leaves it.'
-	String get openToGuideDescription => 'Plezy opens to the channel guide on this TV. Back leaves it.';
+	/// en: 'Channel picker'
+	String get channelPicker => 'Channel picker';
+
+	/// en: 'Last played channel'
+	String get lastChannel => 'Last played channel';
 
 	/// en: 'Watch ${channel}'
 	String watchChannel({required Object channel}) => 'Watch ${channel}';
@@ -1701,8 +1704,8 @@ class Translations$virtualChannels$en {
 	/// en: 'Search'
 	String get homeSearch => 'Search';
 
-	/// en: 'Plezy settings'
-	String get homeAppSettings => 'Plezy settings';
+	/// en: 'ZTV Settings'
+	String get homeAppSettings => 'ZTV Settings';
 
 	/// en: 'Profile'
 	String get homeProfile => 'Profile';

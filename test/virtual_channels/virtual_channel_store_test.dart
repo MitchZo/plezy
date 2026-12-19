@@ -16,6 +16,15 @@ VirtualChannel channel(String id, int number) => VirtualChannel(
 void main() {
   setUp(resetSharedPreferencesForTest);
 
+  test('startup defaults to picker and preserves the previous guide toggle until changed', () async {
+    final store = VirtualChannelStore();
+    expect(await store.loadStartup(), ChannelStartup.picker);
+    await (await SharedPreferences.getInstance()).setBool('virtual_channels.v1.open_to_guide', true);
+    expect(await store.loadStartup(), ChannelStartup.guide);
+    await store.saveStartup(ChannelStartup.picker);
+    expect(await store.loadStartup(), ChannelStartup.picker);
+  });
+
   test('channels are kept per profile and sorted by number', () async {
     final store = VirtualChannelStore();
     await store.upsert('p1', channel('b', 102));

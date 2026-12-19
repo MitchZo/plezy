@@ -17,6 +17,8 @@ import 'hub/hub_client.dart';
 import 'lineup_snapshot.dart';
 import 'virtual_channel.dart';
 
+enum ChannelStartup { picker, guide, lastChannel }
+
 /// Per-profile channel list and per-channel playout state, stored as JSON in
 /// shared preferences; or, with a channel [hub] in use, one list and one
 /// playout state per channel shared by every TV, with a copy kept here for
@@ -464,10 +466,24 @@ class VirtualChannelStore {
 
   static const _openToGuideKey = 'virtual_channels.v1.open_to_guide';
 
-  Future<bool> loadOpenToGuide() async => (await _prefs()).getBool(_openToGuideKey) ?? false;
+  static const _startupKey = 'virtual_channels.v1.startup';
 
-  Future<void> saveOpenToGuide(bool value) async {
-    await (await _prefs()).setBool(_openToGuideKey, value);
+  Future<ChannelStartup> loadStartup() async {
+    final prefs = await _prefs();
+    final saved = prefs.getString(_startupKey);
+    return ChannelStartup.values.where((mode) => mode.name == saved).firstOrNull ??
+        (prefs.getBool(_openToGuideKey) == true ? ChannelStartup.guide : ChannelStartup.picker);
+  }
+
+  Future<void> saveStartup(ChannelStartup mode) async {
+    await (await _prefs()).setString(_startupKey, mode.name);
+  }
+
+  Future<String?> loadLastChannel(String profileId) async =>
+      (await _prefs()).getString('virtual_channels.v1.last_channel.$profileId');
+
+  Future<void> saveLastChannel(String profileId, String id) async {
+    await (await _prefs()).setString('virtual_channels.v1.last_channel.$profileId', id);
   }
 }
 

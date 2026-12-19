@@ -96,11 +96,11 @@ class VirtualChannelsProvider extends ChangeNotifier {
   List<VirtualChannel> _channels = const [];
   bool _quickStart = false;
   bool _keepDisplayMode = false;
-  bool _openToGuide = false;
+  ChannelStartup _startup = ChannelStartup.picker;
   bool _ztvHome = true;
   DateTime? _lastBackup;
   bool _lastBackupLoaded = false;
-  bool _startupGuideTaken = false;
+  bool _startupTaken = false;
   final Completer<void> _firstLoad = Completer<void>();
 
   /// Schedules worked out ahead (by a tune, or [prepareNeighbors]), by
@@ -167,24 +167,37 @@ class VirtualChannelsProvider extends ChangeNotifier {
     await _store.saveZtvHome(value);
   }
 
-  /// Whether the app opens to the channel guide (on this TV).
-  bool get openToGuide => _openToGuide;
+  ChannelStartup get startup => _startup;
 
-  Future<void> setOpenToGuide(bool value) async {
-    if (value == _openToGuide) return;
-    _openToGuide = value;
+  Future<void> setStartup(ChannelStartup mode) async {
+    if (mode == _startup) return;
+    _startup = mode;
     notifyListeners();
-    await _store.saveOpenToGuide(value);
+    await _store.saveStartup(mode);
   }
 
-  /// Whether to open the guide now, as the app starts: once per launch,
-  /// with [openToGuide] on and channels to show. Waits for the first
-  /// profile's channels to load.
-  Future<bool> takeStartupGuide() async {
-    if (_startupGuideTaken) return false;
-    _startupGuideTaken = true;
+  /// Only the first profile loaded at launch can open a startup destination.
+  Future<({bool guide, VirtualChannel? channel})?> takeStartup() async {
+    if (_startupTaken) return null;
+    _startupTaken = true;
     await _firstLoad.future.timeout(const Duration(seconds: 20), onTimeout: () {});
-    return _openToGuide && _channels.isNotEmpty;
+    final profile = _profileId;
+    if (profile == null || _channels.isEmpty || _startup == ChannelStartup.picker) return null;
+    if (_startup == ChannelStartup.guide) return (guide: true, channel: null);
+    final id = await _store.loadLastChannel(profile);
+    if (profile != _profileId || id == null) return null;
+    final channel = channelById(id);
+    return channel == null ? null : (guide: false, channel: channel);
+  }
+
+  Future<void> _rememberChannel(String id) async {
+    final profile = _profileId;
+    if (profile == null) return;
+    try {
+      await _store.saveLastChannel(profile, id);
+    } catch (e, st) {
+      appLogger.w('Could not remember the last channel', error: e, stackTrace: st);
+    }
   }
 
   /// Whether channels are shared through the channel hub, and where it is.
@@ -273,7 +286,7 @@ class VirtualChannelsProvider extends ChangeNotifier {
       _service.clearCache();
     }
     _keepDisplayMode = await _store.loadKeepDisplayMode();
-    _openToGuide = await _store.loadOpenToGuide();
+    _startup = await _store.loadStartup();
     _ztvHome = await _store.loadZtvHome();
     _lastBackup = await _store.loadLastBackup();
     _lastBackupLoaded = true;
@@ -643,6 +656,7 @@ class _ChannelController implements ChannelPlaybackController {
 
   @override
   void watching(MediaItem item, {VoidCallback? stop}) {
+    if (_provider._watchingChannelId != _channel.id) unawaited(_provider._rememberChannel(_channel.id));
     _provider._watchingChannelId = _channel.id;
     final length = Duration(milliseconds: item.durationMs ?? 0);
     unawaited(
