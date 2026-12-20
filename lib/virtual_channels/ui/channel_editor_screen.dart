@@ -332,6 +332,8 @@ class _ChannelEditorScreenState extends State<ChannelEditorScreen> {
 
   VirtualChannel _draft() => VirtualChannel(
     id: _id,
+    hiddenPrograms: widget.channel?.hiddenPrograms ?? const {},
+    skippedAirings: widget.channel?.skippedAirings ?? const {},
     number: _number,
     name: _effectiveName,
     lineup: _pool(),

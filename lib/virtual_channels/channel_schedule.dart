@@ -76,6 +76,8 @@ class ScheduledProgram {
     this.blockId,
   });
 
+  String get airingKey => '${start.millisecondsSinceEpoch}:${entry.key}';
+
   final ScheduleEntry entry;
   final DateTime start;
   final DateTime end;
@@ -409,6 +411,7 @@ class ChannelPlayout {
     required this.channelId,
     required this.lineup,
     this.seasons = const [],
+    this.skippedAirings = const {},
     List<PlayoutBlock> blocks = const [],
     this.lateStartGrace = const Duration(minutes: 10),
     this.maxIdle = const Duration(days: 60),
@@ -422,6 +425,7 @@ class ChannelPlayout {
   static const lineupPoolId = 'lineup';
 
   final String channelId;
+  final Map<String, int> skippedAirings;
   final Lineup lineup;
 
   /// Seasons and holidays that replace [lineup] on their days. A take-over
@@ -514,11 +518,35 @@ class ChannelPlayout {
     final s = _inZone(from.copy());
     final out = <(ScheduledProgram, PlayoutState)>[];
     PlayoutState? since;
+    final consumed = <String>{};
+    ScheduledProgram? skipped;
     for (var guard = 0; s.cursor.isBefore(until) && guard < 50000; guard++) {
       since ??= s.copy();
       final (program, stop) = _step(s);
       if (stop) break;
       if (program != null) {
+        // The rotation has consumed this entry. Give its time to the next
+        // program, retaining the pre-skip state until a replacement starts.
+        if (skippedAirings.isNotEmpty) {
+          // With no alternative, leave this airing empty instead of
+          // restarting the same episode immediately.
+          if (skipped != null && skipped.entry.key == program.entry.key && program.start.isBefore(skipped.end)) {
+            s.cursor = skipped.end;
+            skipped = null;
+            continue;
+          }
+          skipped = null;
+          final resume = skippedAirings[program.airingKey];
+          if (resume != null && consumed.add(program.airingKey)) {
+            skipped = program;
+            s.cursor = _zoned(
+              DateTime.fromMillisecondsSinceEpoch(
+                resume.clamp(program.start.millisecondsSinceEpoch, program.end.millisecondsSinceEpoch),
+              ),
+            );
+            continue;
+          }
+        }
         out.add((program, since));
         since = null;
       }

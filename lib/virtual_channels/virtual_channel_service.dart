@@ -7,8 +7,10 @@ import 'dart:collection';
 import 'dart:convert';
 
 import '../media/media_item.dart';
+import '../media/media_kind.dart';
 import '../utils/app_logger.dart';
 import 'channel_schedule.dart';
+import 'guide_controls.dart';
 import 'lineup_resolver.dart';
 import 'seasons.dart';
 import 'virtual_channel.dart';
@@ -117,26 +119,32 @@ class VirtualChannelService {
     bool persist = true,
   }) async {
     final items = <String, MediaItem>{};
-    final lineupItems = await _items('pool:${jsonEncode(channel.lineup.toJson())}', () {
-      return _resolver.resolvePool(channel.lineup);
-    }, refresh: refresh);
+    final lineupItems = channel.visiblePrograms(
+      await _items('pool:${jsonEncode(channel.lineup.toJson())}', () {
+        return _resolver.resolvePool(channel.lineup);
+      }, refresh: refresh),
+    );
     _addAll(items, lineupItems);
 
     final blocks = <PlayoutBlock>[];
     for (final block in channel.blocks) {
       switch (block) {
         case final MarathonBlock marathon:
-          final movies = await _items('marathon:${jsonEncode(marathon.toJson())}', () {
-            return _resolver.resolveMarathon(marathon);
-          }, refresh: refresh);
+          final movies = channel.visiblePrograms(
+            await _items('marathon:${jsonEncode(marathon.toJson())}', () {
+              return _resolver.resolveMarathon(marathon);
+            }, refresh: refresh),
+          );
           _addAll(items, movies);
           blocks.add(
             PlayoutBlock.marathon(id: marathon.id, recurrence: marathon.recurrence, entries: _entries(movies)),
           );
         case final TimeSlotBlock slot:
-          final slotItems = await _items('pool:${jsonEncode(slot.pool.toJson())}', () {
-            return _resolver.resolvePool(slot.pool);
-          }, refresh: refresh);
+          final slotItems = channel.visiblePrograms(
+            await _items('pool:${jsonEncode(slot.pool.toJson())}', () {
+              return _resolver.resolvePool(slot.pool);
+            }, refresh: refresh),
+          );
           _addAll(items, slotItems);
           blocks.add(
             PlayoutBlock.timeSlot(
@@ -152,7 +160,10 @@ class VirtualChannelService {
     var seasons = const <SeasonalLineup>[];
     final plan = channel.seasonal;
     if (plan != null) {
-      final byEntry = await seasonalItems(plan, refresh: refresh);
+      final byEntry = (await seasonalItems(
+        plan,
+        refresh: refresh,
+      )).map((id, list) => MapEntry(id, channel.visiblePrograms(list)));
       for (final list in byEntry.values) {
         _addAll(items, list);
       }
@@ -163,6 +174,7 @@ class VirtualChannelService {
 
     final playout = ChannelPlayout(
       channelId: channel.id,
+      skippedAirings: channel.skippedAirings,
       lineup: Lineup(_entries(lineupItems), order: channel.lineup.order),
       seasons: seasons,
       blocks: blocks,
@@ -208,6 +220,14 @@ class VirtualChannelService {
     ];
     Future<List<MediaItem>>? candidates;
     Future<List<MediaItem>> allCandidates() => candidates ??= loadCandidates();
+    // Some servers only rate the series. Fetch its rating once per library
+    // scan, only when a matching episode needs it.
+    Future<Map<(String?, String), String?>>? ratings;
+    Future<Map<(String?, String), String?>> showRatings() async {
+      final shows = await _items('season-show-ratings', _resolver.allShows, refresh: refresh, keep: false);
+      return {for (final show in shows) (show.serverId, show.id): show.contentRating};
+    }
+
     final planKey = {
       'movies': plan.movies,
       'episodes': plan.episodes,
@@ -216,15 +236,34 @@ class VirtualChannelService {
     final result = <String, List<MediaItem>>{};
     for (final entry in plan.entries) {
       final key = 'season:${jsonEncode({...planKey, 'entry': entry.toJson()})}';
-      result[entry.id] = await _items(key, () async {
-        final listedPool = ContentPool(sources: entry.sources);
-        final listed = entry.sources.isEmpty
-            ? const <MediaItem>[]
-            : await _items('pool:${jsonEncode(listedPool.toJson())}', () {
-                return _resolver.resolvePool(listedPool);
-              }, refresh: refresh);
-        return seasonItems(entry, await allCandidates(), listed: listed);
-      }, refresh: refresh, gated: false);
+      result[entry.id] = await _items(
+        key,
+        () async {
+          final listedPool = ContentPool(sources: entry.sources);
+          final listed = entry.sources.isEmpty
+              ? const <MediaItem>[]
+              : await _items('pool:${jsonEncode(listedPool.toJson())}', () {
+                  return _resolver.resolvePool(listedPool);
+                }, refresh: refresh);
+          final matches = seasonItems(entry, await allCandidates(), listed: listed);
+          if (entry.excludedContentRatings.isEmpty) return matches;
+          final excluded = entry.excludedContentRatings.map(seasonalRating).toSet();
+          final allowed = <MediaItem>[];
+          for (final item in matches) {
+            var rating = item.contentRating;
+            if (item.kind == MediaKind.episode &&
+                item.grandparentId != null &&
+                (rating == null || rating.trim().isEmpty)) {
+              final byShow = await (ratings ??= showRatings());
+              rating = byShow[(item.serverId, item.grandparentId!)];
+            }
+            if (!excluded.contains(seasonalRating(rating))) allowed.add(item);
+          }
+          return allowed;
+        },
+        refresh: refresh,
+        gated: false,
+      );
     }
     return result;
   }
