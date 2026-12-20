@@ -13,6 +13,7 @@ import '../../utils/dialogs.dart';
 import '../../utils/platform_detector.dart';
 import '../../utils/snackbar_helper.dart';
 import '../hub/channel_hub.dart';
+import '../virtual_channel_store.dart';
 import '../virtual_channels_provider.dart';
 import 'editor_widgets.dart';
 import 'share_channels_screen.dart';
@@ -108,10 +109,24 @@ class _ChannelSettingsScreenState extends State<ChannelSettingsScreen> {
           ),
           SettingRow(
             icon: Symbols.calendar_view_week_rounded,
-            title: vc.openToGuide,
-            value: provider.openToGuide ? vc.on : vc.off,
-            subtitle: vc.openToGuideDescription,
-            onSelect: () => unawaited(provider.setOpenToGuide(!provider.openToGuide)),
+            title: vc.channelStartup,
+            value: switch (provider.startup) {
+              ChannelStartup.picker => vc.channelPicker,
+              ChannelStartup.guide => vc.guide,
+              ChannelStartup.lastChannel => vc.lastChannel,
+            },
+            onSelect: () async {
+              final choice = await showOptionPickerDialog<ChannelStartup>(
+                context,
+                title: vc.channelStartup,
+                options: [
+                  (icon: Symbols.live_tv_rounded, label: vc.channelPicker, value: ChannelStartup.picker),
+                  (icon: Symbols.calendar_view_week_rounded, label: vc.guide, value: ChannelStartup.guide),
+                  (icon: Symbols.play_arrow_rounded, label: vc.lastChannel, value: ChannelStartup.lastChannel),
+                ],
+              );
+              if (mounted && choice != null) await provider.setStartup(choice);
+            },
           ),
           SettingRow(
             icon: Symbols.qr_code_rounded,

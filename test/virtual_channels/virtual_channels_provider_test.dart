@@ -51,6 +51,39 @@ void main() {
 
   setUp(() => now = DateTime.utc(2026, 12, 18, 20));
 
+  test('startup waits for the profile and opens the guide only once', () async {
+    final store = VirtualChannelStore();
+    await store.saveStartup(ChannelStartup.guide);
+    await store.upsert('p1', channel('a', 101));
+    final p = provider(const {});
+    final startup = p.takeStartup();
+    await p.setActiveProfileId('p1');
+    expect((await startup)?.guide, isTrue);
+    expect(await p.takeStartup(), isNull);
+  });
+
+  test('only opened channels resume, scoped to the profile and still present', () async {
+    final p = provider({'a': [episode('A0', 30)]});
+    await p.setActiveProfileId('p1');
+    await p.save(channel('a', 101));
+    await p.save(channel('b', 102));
+    await p.setStartup(ChannelStartup.lastChannel);
+    final target = (await p.tune(p.channels.first))!;
+    final store = VirtualChannelStore();
+    expect(await store.loadLastChannel('p1'), isNull);
+    target.controller.watching(target.item);
+    await Future<void>.delayed(Duration.zero);
+    expect(await store.loadLastChannel('p1'), 'a');
+    expect(await store.loadLastChannel('p2'), isNull);
+    final next = provider(const {});
+    await next.setActiveProfileId('p1');
+    expect((await next.takeStartup())?.channel?.id, 'a');
+    await next.remove('a');
+    final afterRemoval = provider(const {});
+    await afterRemoval.setActiveProfileId('p1');
+    expect(await afterRemoval.takeStartup(), isNull);
+  });
+
   test('loads the active profile\'s channels and saves changes', () async {
     final p = provider(const {});
     await p.setActiveProfileId('p1');

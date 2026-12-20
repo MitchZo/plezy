@@ -13,9 +13,10 @@ import 'virtual_channels_provider.dart';
 /// player that follows the channel from then on. Returns false when nothing
 /// airs now or soon (the caller shows why); otherwise completes when the
 /// player closes.
-Future<bool> tuneToChannel(BuildContext context, VirtualChannel channel) async {
+Future<bool> tuneToChannel(BuildContext context, VirtualChannel channel, {bool onlyIfCurrent = false}) async {
   final target = await context.read<VirtualChannelsProvider>().tune(channel);
   if (target == null || !context.mounted) return false;
+  if (onlyIfCurrent && ModalRoute.of(context)?.isCurrent == false) return false;
   await navigateToVideoPlayer(
     context,
     metadata: target.item,
