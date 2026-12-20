@@ -276,21 +276,7 @@ class _AuthScreenState extends State<AuthScreen> {
                 ? Row(
                     crossAxisAlignment: .center,
                     children: [
-                      Expanded(
-                        child: Column(
-                          mainAxisAlignment: .center,
-                          crossAxisAlignment: .center,
-                          children: [
-                            Image.asset('assets/plezy.png', width: 120, height: 120),
-                            const SizedBox(height: 24),
-                            Text(
-                              t.app.title,
-                              style: Theme.of(context).textTheme.headlineMedium?.copyWith(fontWeight: .bold),
-                              textAlign: TextAlign.center,
-                            ),
-                          ],
-                        ),
-                      ),
+                      Expanded(child: Center(child: _buildLogo())),
                       const SizedBox(width: 48),
                       Expanded(
                         child: Center(
@@ -310,13 +296,7 @@ class _AuthScreenState extends State<AuthScreen> {
                       mainAxisSize: .min,
                       crossAxisAlignment: .stretch,
                       children: [
-                        Image.asset('assets/plezy.png', width: 120, height: 120),
-                        const SizedBox(height: 24),
-                        Text(
-                          t.app.title,
-                          style: Theme.of(context).textTheme.headlineMedium?.copyWith(fontWeight: .bold),
-                          textAlign: TextAlign.center,
-                        ),
+                        Center(child: _buildLogo()),
                         const SizedBox(height: 48),
                         _buildAuthBody(),
                       ],
@@ -327,6 +307,8 @@ class _AuthScreenState extends State<AuthScreen> {
       ),
     );
   }
+
+  Widget _buildLogo() => Image.asset('assets/ztv_logo.png', width: 280, fit: BoxFit.contain, semanticLabel: 'ZTV');
 
   Widget _buildAuthBody() {
     if (_isAuthenticating) {
