@@ -254,6 +254,9 @@ extension _VideoPlayerPlaybackServiceMethods on VideoPlayerScreenState {
         // budget for the next stream death.
         _eofRecovery.onPositionAdvanced(position.inMilliseconds);
 
+        // A channel episode aired in parts: on to its commercial break.
+        _checkChannelCut(position);
+
         final duration = activePlayer.state.duration;
         _episode.completionLatch.classifyPosition(
           positionMs: position.inMilliseconds,

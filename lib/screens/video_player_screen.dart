@@ -1,5 +1,6 @@
 import 'dart:async';
 import '../services/playback_launch_observer.dart';
+import '../services/original_language.dart';
 import '../media/ids.dart';
 import 'dart:io';
 
@@ -21,6 +22,7 @@ import '../media/media_backend.dart';
 import '../media/media_display_criteria.dart';
 import '../media/media_server_user_profile.dart';
 import '../media/media_item.dart';
+import '../media/media_kind.dart';
 import '../media/media_item_types.dart';
 import '../media/media_server_client.dart';
 import '../media/episode_collection.dart';
@@ -165,6 +167,10 @@ part 'video_player/parts/watch_together.dart';
 part 'video_player/parts/virtual_channel.dart';
 
 final WakelockController _wakelockController = WakelockController();
+
+/// Whether a movie or show (by server and id) was made in English, once
+/// worked out: episodes ask their show, and a channel airs many of one show.
+final Map<String, bool?> _englishOriginalByOwner = {};
 
 /// Property names the free-form mpv config is not allowed to write.
 ///
@@ -845,6 +851,13 @@ class VideoPlayerScreenState extends State<VideoPlayerScreen>
   /// Whether the channel's mini guide is up over the picture.
   bool _miniGuideOpen = false;
 
+  /// The channel on now was picked in the mini guide, so the viewer's next
+  /// Back reopens the guide instead of leaving the player.
+  bool _backReturnsToMiniGuide = false;
+
+  /// The mini guide is up because Back reopened it: Back again leaves.
+  bool _miniGuideOpenedByBack = false;
+
   /// Times the channel program now starting, stage by stage, for the log.
   ChannelStartTiming? _channelTiming;
 
@@ -1508,7 +1521,7 @@ class VideoPlayerScreenState extends State<VideoPlayerScreen>
         videoPlayerNavigationEnabled: videoPlayerNavigationPreference(),
         playerEnteredFullscreen: FullscreenStateManager().scopeOwnsFullscreen,
       ),
-      exitPlayer: () => unawaited(_handleBackButton()),
+      exitPlayer: () => unawaited(_handleViewerBack()),
       navigateHome: _handleHomeButton,
       isActive: () => mounted,
     );
@@ -2789,6 +2802,8 @@ class VideoPlayerScreenState extends State<VideoPlayerScreen>
   /// commands. Each accepted command site opts in explicitly instead (#1676).
   void _announceTransportCommand({required bool willPlay}) {
     if (!mounted) return;
+    // A broadcast channel cannot be paused, so there is nothing to announce.
+    if (_channel != null) return;
     // Visible chrome already renders the play/pause state.
     if (_chromeController.controlsVisible) return;
     _toastController.showTransport(
@@ -2831,6 +2846,13 @@ class VideoPlayerScreenState extends State<VideoPlayerScreen>
       return;
     }
 
+    // A broadcast channel that is playing cannot be paused: the key opens
+    // the channel's guide instead.
+    if (_channel != null && currentPlayer.state.playing) {
+      _openMiniGuide();
+      return;
+    }
+
     // Rewind-on-resume follows the resolved intent, never the current state: a
     // directed pause on an already-paused video must not jump backwards.
     final resumes = switch (command) {
@@ -2846,8 +2868,7 @@ class VideoPlayerScreenState extends State<VideoPlayerScreen>
       }
       await switch (command) {
         TransportCommand.play => _playWithPlaybackIntent(currentPlayer),
-        TransportCommand.pause =>
-          _channel != null ? Future<void>.value() : _pauseWithPlaybackIntent(currentPlayer),
+        TransportCommand.pause => _channel != null ? Future<void>.value() : _pauseWithPlaybackIntent(currentPlayer),
         TransportCommand.toggle => _playOrPauseWithPlaybackIntent(currentPlayer),
       };
       _announceTransportCommand(willPlay: _playbackIntentShouldPlay);
@@ -2865,8 +2886,7 @@ class VideoPlayerScreenState extends State<VideoPlayerScreen>
     try {
       await switch (command) {
         TransportCommand.play => _playWithPlaybackIntent(currentPlayer),
-        TransportCommand.pause =>
-          _channel != null ? Future<void>.value() : _pauseWithPlaybackIntent(currentPlayer),
+        TransportCommand.pause => _channel != null ? Future<void>.value() : _pauseWithPlaybackIntent(currentPlayer),
         TransportCommand.toggle => _playOrPauseWithPlaybackIntent(currentPlayer),
       };
       _announceTransportCommand(willPlay: _playbackIntentShouldPlay);

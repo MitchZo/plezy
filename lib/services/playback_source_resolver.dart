@@ -2,6 +2,7 @@ import '../database/app_database.dart';
 import '../media/ids.dart';
 import '../media/media_backend.dart';
 import '../media/media_server_client.dart';
+import '../virtual_channels/commercial_breaks.dart' show archiveStreamUrl;
 import 'multi_server_manager.dart';
 import 'playback_context.dart';
 import 'playback_initialization_service.dart';
@@ -23,6 +24,18 @@ class PlaybackSourceResolver {
     bool downloadOutranksQuality = false,
   }) async {
     final metadata = options.metadata;
+    // A channel break's Internet Archive clip streams straight from the break
+    // service: no media server, nothing reported anywhere.
+    if (archiveStreamUrl(metadata) case final url?) {
+      return PlaybackContext(
+        metadata: metadata,
+        result: PlaybackInitializationResult(availableVersions: const [], videoUrl: url, playMethod: 'DirectPlay'),
+        sourceKind: PlaybackSourceKind.remoteDirect,
+        reportingMode: PlaybackReportingMode.disabled,
+        reportingClient: null,
+        streamHeaders: null,
+      );
+    }
     final reportingClient = _playbackClient(serverIdOrNull(metadata.serverId), offlineLibraryMode: offlineLibraryMode);
     final service = PlaybackInitializationService(client: reportingClient, database: database);
     final result = await service.getPlaybackData(

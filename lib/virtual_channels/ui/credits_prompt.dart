@@ -9,7 +9,6 @@ import '../../focus/key_event_utils.dart';
 import '../../i18n/strings.g.dart';
 import '../../media/media_item.dart';
 import '../../media/media_server_client.dart';
-import '../../mpv/mpv.dart';
 import '../../utils/app_logger.dart';
 import '../program_title.dart';
 
@@ -22,28 +21,17 @@ String starsLabel(double stars) {
   return stars - whole >= 0.5 ? (whole == 0 ? '½' : '$whole½') : '$whole';
 }
 
-/// When the credits prompt of a program [duration] long appears: where the
-/// server's credits marker starts, or else 2 minutes before the end (the last
-/// 5% of a program under 40 minutes). Null for a program of unknown length.
-Duration? creditsStartFor(Duration duration, {Duration? markerStart}) {
-  if (markerStart != null && markerStart > Duration.zero && markerStart < duration) return markerStart;
-  if (duration <= Duration.zero) return null;
-  final tail = duration < const Duration(minutes: 40) ? duration * 0.05 : const Duration(minutes: 2);
-  return duration - tail;
-}
-
-/// The card a channel shows during a program's credits: "Seen it?", with
-/// Mark as watched and a rating (five stars on Plex; thumbs up or down on
-/// Jellyfin and Emby, which keep only likes). Rating also marks it watched.
-/// Watching a channel marks nothing on its own; this is the only way.
+/// A channel's "Seen it?" card for the program on air, with Mark as watched
+/// and a rating (five stars on Plex; thumbs up or down on Jellyfin and Emby,
+/// which keep only likes). Rating also marks it watched. Watching a channel
+/// marks nothing on its own; this is the only way.
 ///
-/// The card never takes focus by itself, so the remote keeps changing
-/// channels: [ChannelCreditsPromptState.takeFocus] (on Down) moves focus
-/// into it, and Back closes it. A new program brings a new card.
+/// The card never shows by itself: the viewer asks for it from the player's
+/// options ([ChannelCreditsPromptState.open]), and Back closes it. A new
+/// program closes it too.
 class ChannelCreditsPrompt extends StatefulWidget {
-  const ChannelCreditsPrompt({super.key, required this.player, required this.item, required this.client});
+  const ChannelCreditsPrompt({super.key, required this.item, required this.client});
 
-  final Player player;
   final MediaItem item;
 
   /// The server [item] is on, or null when it is offline: then nothing shows.
@@ -57,10 +45,7 @@ enum _Saved { none, watched, rated, failed }
 
 class ChannelCreditsPromptState extends State<ChannelCreditsPrompt> {
   final _scopeNode = FocusScopeNode(debugLabel: 'channel-credits-prompt');
-  StreamSubscription<Duration>? _positionSubscription;
-  Duration? _markerStart;
   bool _visible = false;
-  bool _dismissed = false;
 
   /// Closes the card a moment after a rating or "watched" is saved.
   Timer? _closeTimer;
@@ -87,9 +72,7 @@ class ChannelCreditsPromptState extends State<ChannelCreditsPrompt> {
   void initState() {
     super.initState();
     _scopeNode.addListener(_onFocusChange);
-    _positionSubscription = widget.player.streams.position.listen(_onPosition);
     _applyServerState(widget.item);
-    unawaited(_loadMarker());
     unawaited(_loadServerState());
   }
 
@@ -97,26 +80,19 @@ class ChannelCreditsPromptState extends State<ChannelCreditsPrompt> {
   void didUpdateWidget(ChannelCreditsPrompt oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.item.globalKey != widget.item.globalKey) {
-      // The next program: a fresh card.
+      // The next program: the card for the last one closes.
       _closeTimer?.cancel();
+      if (_visible) _scopeNode.unfocus();
       _visible = false;
-      _dismissed = false;
       _saved = _Saved.none;
-      _markerStart = null;
       _applyServerState(widget.item);
-      unawaited(_loadMarker());
       unawaited(_loadServerState());
-    }
-    if (oldWidget.player != widget.player) {
-      unawaited(_positionSubscription?.cancel());
-      _positionSubscription = widget.player.streams.position.listen(_onPosition);
     }
   }
 
   @override
   void dispose() {
     _closeTimer?.cancel();
-    unawaited(_positionSubscription?.cancel());
     _scopeNode
       ..removeListener(_onFocusChange)
       ..dispose();
@@ -125,23 +101,6 @@ class ChannelCreditsPromptState extends State<ChannelCreditsPrompt> {
 
   void _onFocusChange() {
     if (mounted && _focused != _scopeNode.hasFocus) setState(() => _focused = _scopeNode.hasFocus);
-  }
-
-  Future<void> _loadMarker() async {
-    final client = widget.client;
-    final itemKey = widget.item.globalKey;
-    if (client == null) return;
-    try {
-      final extras = await client.fetchPlaybackExtras(widget.item.id);
-      final credits = extras.markers.where((m) => m.isCredits).toList()
-        ..sort((a, b) => a.startTimeOffset.compareTo(b.startTimeOffset));
-      // The last credits marker: an early one can be a cold-open recap.
-      if (mounted && itemKey == widget.item.globalKey && credits.isNotEmpty) {
-        _markerStart = credits.last.startTime;
-      }
-    } catch (e) {
-      appLogger.d('Virtual channels: no markers for ${widget.item.id}', error: e);
-    }
   }
 
   /// What the server says about [item]: watched before, and the rating
@@ -186,28 +145,27 @@ class ChannelCreditsPromptState extends State<ChannelCreditsPrompt> {
     }
   }
 
-  void _onPosition(Duration position) {
-    if (_dismissed || widget.client == null) return;
-    final durationMs = widget.item.durationMs;
-    final duration = durationMs != null ? Duration(milliseconds: durationMs) : widget.player.state.duration;
-    final start = creditsStartFor(duration, markerStart: _markerStart);
-    final show = start != null && position >= start;
-    if (show != _visible && mounted) setState(() => _visible = show);
-  }
-
-  /// Move focus into the card if it is showing; false when it is not.
-  bool takeFocus() {
-    if (!_visible || _dismissed) return false;
-    _scopeNode.requestFocus();
+  /// Show the card and move focus into it; false when the program's server
+  /// is offline (there is nothing to save to).
+  bool open() {
+    if (widget.client == null) return false;
+    _closeTimer?.cancel();
+    setState(() {
+      _visible = true;
+      _saved = _Saved.none;
+    });
+    // The card's buttons exist only after this frame.
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted && !_scopeNode.hasFocus) _scopeNode.nextFocus();
+      if (!mounted || !_visible) return;
+      _scopeNode.requestFocus();
+      if (!_scopeNode.hasFocus || _scopeNode.focusedChild == null) _scopeNode.nextFocus();
     });
     return true;
   }
 
   void _close() {
     _scopeNode.unfocus();
-    setState(() => _dismissed = true);
+    setState(() => _visible = false);
   }
 
   Future<void> _markWatched() => _send(() => widget.client!.markWatched(widget.item), _Saved.watched);
@@ -262,7 +220,7 @@ class ChannelCreditsPromptState extends State<ChannelCreditsPrompt> {
 
   @override
   Widget build(BuildContext context) {
-    final show = _visible && !_dismissed;
+    final show = _visible;
     return Positioned(
       right: 32,
       bottom: 32,

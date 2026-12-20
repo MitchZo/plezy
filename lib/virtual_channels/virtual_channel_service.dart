@@ -9,7 +9,9 @@ import 'dart:convert';
 import '../media/media_item.dart';
 import '../media/media_kind.dart';
 import '../utils/app_logger.dart';
+import 'break_service.dart';
 import 'channel_schedule.dart';
+import 'commercial_breaks.dart';
 import 'guide_controls.dart';
 import 'lineup_resolver.dart';
 import 'seasons.dart';
@@ -44,13 +46,45 @@ class ChannelRun {
 
   MediaItem? itemFor(ScheduledProgram program) => _items[program.entry.key];
 
-  /// Programs overlapping `[from, to)`, each with its item. Programs whose
-  /// item is unknown, and break clips, are left out.
-  List<(ScheduledProgram, MediaItem)> guide(DateTime from, DateTime to) => [
-    for (final program in run.between(from, to))
-      if (!program.isFiller)
-        if (_items[program.entry.key] case final item?) (program, item),
-  ];
+  /// Programs overlapping `[from, to)` (to the end of the schedule without
+  /// [to]), each with its item. Programs whose item is unknown, and break
+  /// clips, are left out. An episode aired in parts around commercials is
+  /// one program, from its first part's start to its last part's end.
+  ///
+  /// Anything that shows a program's times reads them from here: a part's
+  /// own times stop at its commercial.
+  List<(ScheduledProgram, MediaItem)> guide(DateTime from, [DateTime? to]) {
+    final rows = <(ScheduledProgram, MediaItem)>[];
+    var continuing = false;
+    for (final program in run.programs) {
+      if (program.isFiller) continue;
+      if (to != null && !program.start.isBefore(to)) break;
+      final item = _items[program.entry.key];
+      if (item == null) continue;
+      final open = continuing ? rows.lastOrNull?.$1 : null;
+      if (open != null && open.entry.key == program.entry.key) {
+        rows.last = (
+          ScheduledProgram(
+            entry: open.entry,
+            start: open.start,
+            end: program.end,
+            source: open.source,
+            entryOffset: open.entryOffset,
+            blockId: open.blockId,
+            continues: program.continues,
+          ),
+          item,
+        );
+      } else {
+        rows.add((program, item));
+      }
+      continuing = program.continues;
+    }
+    return [
+      for (final row in rows)
+        if (row.$1.end.isAfter(from)) row,
+    ];
+  }
 
   /// Upcoming starts of a block, for the editor's preview.
   List<DateTime> nextAirings(String blockId, DateTime from, {int count = 3}) =>
@@ -78,7 +112,12 @@ class VirtualChannelService {
     this.utc = false,
     this._now = DateTime.now,
     int maxServerLoads = 3,
-  }) : _gate = _LoadGate(maxServerLoads);
+    BreakService? breaks,
+  }) : _gate = _LoadGate(maxServerLoads),
+       breaks = breaks ?? BreakService();
+
+  /// The break service client: commercial break marks and Archive clips.
+  final BreakService breaks;
 
   final LineupResolver _resolver;
   final VirtualChannelStore _store;
@@ -177,16 +216,21 @@ class VirtualChannelService {
     // collection that can't load leaves the breaks to the countdown rather
     // than taking the channel off air.
     final starts = channel.effectiveProgramStarts;
-    var filler = const <MediaItem>[];
-    final fillerSource = channel.breakFiller;
-    if (starts != ProgramStarts.continuous && fillerSource != null) {
-      try {
-        filler = await _items('filler:${jsonEncode(fillerSource.toJson())}', () {
-          return _resolver.resolveCollection(fillerSource);
-        }, refresh: refresh);
-        _addAll(items, filler);
-      } catch (e, st) {
-        appLogger.w('Virtual channels: could not load break clips for ${channel.name}', error: e, stackTrace: st);
+    final filler = starts == ProgramStarts.continuous
+        ? const <MediaItem>[]
+        : await breakClips(channel, refresh: refresh, programs: lineupItems);
+    _addAll(items, filler);
+
+    // Commercial breaks: where to cut into each episode, from the break
+    // service. Nothing is asked of it unless the channel opted in.
+    final commercials = channel.effectiveCommercialBreaks;
+    final marks = <String, List<Duration>>{};
+    final service = channel.breakServiceBase;
+    if (commercials && service != null) {
+      final feed = await breaks.marks(service);
+      for (final item in items.values) {
+        final cuts = confidentBreaks(item, feed[item.id]);
+        if (cuts.isNotEmpty) marks[item.globalKey] = cuts;
       }
     }
 
@@ -199,6 +243,8 @@ class VirtualChannelService {
       utc: utc,
       programStarts: starts,
       filler: Lineup(_entries(filler)),
+      commercialBreaks: commercials,
+      breakMarks: marks,
     );
     // With a channel hub, another TV may advance the same channel at the
     // same moment: start again from its state when it does, so every TV airs
@@ -214,6 +260,42 @@ class VirtualChannelService {
       if (await _store.savePlayoutIf(profileId, channel.id, result.committed, rev: saved.rev)) break;
     }
     return ChannelRun(channel: channel, playout: playout, run: result!, items: items);
+  }
+
+  /// The clips that fill [channel]'s breaks: a Plex collection's, or the
+  /// break service's Internet Archive clips. Empty when it has none or they
+  /// can't load (its breaks then show the countdown).
+  ///
+  /// Archive clips are narrowed to the channel's choice: the ones that suit
+  /// its [programs] (their era and audience), any, or picked categories.
+  Future<List<MediaItem>> breakClips(
+    VirtualChannel channel, {
+    bool refresh = false,
+    Iterable<MediaItem> programs = const [],
+  }) async {
+    switch (channel.breakClips) {
+      case null:
+        return const [];
+      case PlexBreakClips(:final collection):
+        try {
+          return await _items('filler:${jsonEncode(collection.toJson())}', () {
+            return _resolver.resolveCollection(collection);
+          }, refresh: refresh);
+        } catch (e, st) {
+          appLogger.w('Virtual channels: could not load break clips for ${channel.name}', error: e, stackTrace: st);
+          return const [];
+        }
+      case ArchiveBreakClips(:final match, :final categories):
+        final service = channel.breakServiceBase;
+        if (service == null) return const [];
+        return chooseArchiveClips(
+          await breaks.archiveClips(service),
+          matchChannel: match == ArchiveClipMatch.channel,
+          categories: match == ArchiveClipMatch.categories ? categories : const [],
+          profile: channelProfile(programs),
+          now: _now(),
+        );
+    }
   }
 
   /// The movies and episodes of each season and holiday of [plan], by id.

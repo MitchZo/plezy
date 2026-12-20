@@ -670,6 +670,7 @@ int _mediaTrackStreamIndex(int id, int? index) => index ?? id;
 /// with something the server had already rejected.
 enum TrackSelectionPriority {
   navigation, // Priority 1: User's manual selection from previous episode
+  originalLanguage, // English audio of an English-made title (audio only)
   serverSelected, // Priority 2: server's pre-selected track
   profile, // Priority 3: User profile preferences
   defaultTrack, // Priority 4: Default or first track
@@ -692,7 +693,30 @@ class TrackSelectionService {
   final MediaItem metadata;
   final MediaSourceInfo? plexMediaInfo;
 
-  TrackSelectionService({this.player, this.profileSettings, required this.metadata, this.plexMediaInfo});
+  /// Whether the title was made in English (see `original_language.dart`);
+  /// null when unknown. When true, its English audio outranks the server's
+  /// and the file's default track.
+  final bool? englishOriginal;
+
+  TrackSelectionService({
+    this.player,
+    this.profileSettings,
+    required this.metadata,
+    this.plexMediaInfo,
+    this.englishOriginal,
+  });
+
+  /// The English track of an English-made title: the default one if it is
+  /// English, else the first English track that is not a commentary.
+  AudioTrack? _englishOriginalTrack(List<AudioTrack> tracks) {
+    if (englishOriginal != true) return null;
+    final english = tracks.where((t) => languageMatches(t.language, 'en')).toList();
+    if (english.isEmpty) return null;
+    bool commentary(AudioTrack t) => (t.title ?? '').toLowerCase().contains('commentary');
+    return english.where((t) => t.isDefault).firstOrNull ??
+        english.where((t) => !commentary(t)).firstOrNull ??
+        english.first;
+  }
 
   /// The profile's preferred language for one track kind, or null when unset.
   static String? _preferredLanguage(MediaServerUserProfile profile, {required bool isAudio}) {
@@ -973,6 +997,11 @@ class TrackSelectionService {
       }
       appLogger.d('Audio carry declined: ${preferredAudioTrack.language}/${preferredAudioTrack.title}');
     }
+
+    // An English-made title plays in English, whatever track the server or
+    // the file marks as default (a dub is often first in the file).
+    final english = _englishOriginalTrack(availableTracks);
+    if (english != null) return TrackSelectionResult(english, TrackSelectionPriority.originalLanguage);
 
     // Priority 2: Check server-selected track from media info
     final info = plexMediaInfo;

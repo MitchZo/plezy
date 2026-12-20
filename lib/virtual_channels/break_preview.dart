@@ -118,6 +118,13 @@ class BreakPreviewController implements ChannelPlaybackController {
   @override
   final ChannelPeek? upNext;
 
+  // A preview plays its program whole (it closes after a few seconds).
+  @override
+  Duration? get cutAt => null;
+
+  @override
+  Future<ChannelTuneTarget?> skipBreak() async => _target(_show, _show.entryOffset);
+
   @override
   String get channelId => _channel.id;
 

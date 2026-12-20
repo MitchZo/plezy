@@ -78,6 +78,10 @@ class DesktopVideoControls extends StatefulWidget {
   /// Show a live-TV symbol instead of pause while a virtual channel plays.
   final bool isBroadcast;
 
+  /// On a broadcast channel, turns the live symbol into a "Seen it?" button
+  /// that opens the mark-watched and rating card; null to keep the symbol.
+  final VoidCallback? onBroadcastSeenIt;
+
   // Live TV time-shift
   final CaptureBuffer? captureBuffer;
   final bool isAtLiveEdge;
@@ -145,6 +149,7 @@ class DesktopVideoControls extends StatefulWidget {
     this.thumbnailDataBuilder,
     this.liveChannelName,
     this.isBroadcast = false,
+    this.onBroadcastSeenIt,
     this.captureBuffer,
     this.isAtLiveEdge = true,
     this.liveEpochForPosition,
@@ -801,6 +806,20 @@ class DesktopVideoControlsState extends State<DesktopVideoControls> {
                   child: PlayPauseStreamBuilder(
                     player: widget.player,
                     builder: (context, isPlaying) {
+                      // A broadcast cannot be paused: its button marks or
+                      // rates the program on air instead.
+                      final seenIt = isPlaying && widget.isBroadcast ? widget.onBroadcastSeenIt : null;
+                      if (seenIt != null) {
+                        return _buildFocusableButton(
+                          focusNode: _playPauseFocusNode,
+                          index: 3,
+                          icon: Symbols.check_circle_rounded,
+                          iconSize: 32,
+                          onPressed: seenIt,
+                          semanticLabel: t.virtualChannels.seenIt,
+                          tooltip: t.virtualChannels.seenIt,
+                        );
+                      }
                       return _buildFocusableButton(
                         focusNode: _playPauseFocusNode,
                         index: 3,

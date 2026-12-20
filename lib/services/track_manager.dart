@@ -138,7 +138,15 @@ class TrackManager {
     this.persistAutomaticSubtitleSelection = true,
     this.showMessage,
     this.playbackRateOwnedExternally,
+    this.resolveEnglishOriginal,
   });
+
+  /// Answers whether [metadata] was made in English (null: unknown), for the
+  /// audio rule in [TrackSelectionService]. Asked once, before the first
+  /// selection pass; it may need the show's details from the server.
+  final Future<bool?> Function()? resolveEnglishOriginal;
+  bool? _englishOriginal;
+  bool _englishOriginalResolved = false;
 
   /// Invalidates every pending automatic selection before the player is
   /// reused for another media generation and returns a bounded drain for the
@@ -233,7 +241,11 @@ class TrackManager {
     final realSubtitleTracks = tracks.subtitle
         .where((track) => track.id != SubtitleTrack.auto.id && track.id != SubtitleTrack.off.id)
         .toList(growable: false);
-    final service = TrackSelectionService(metadata: metadata, plexMediaInfo: mediaInfo);
+    final service = TrackSelectionService(
+      metadata: metadata,
+      plexMediaInfo: mediaInfo,
+      englishOriginal: _englishOriginal,
+    );
 
     // A burned-in primary is already in the picture, so no native track is ever coming for it.
     // Waiting for one holds up audio and rate setup for the five-second fallback and then logs a
@@ -328,11 +340,22 @@ class TrackManager {
       await SettingsService.getInstance();
       if (!selectionIsActive()) return false;
 
+      if (!_englishOriginalResolved) {
+        try {
+          _englishOriginal = await resolveEnglishOriginal?.call();
+        } catch (e) {
+          appLogger.d('Could not tell whether ${metadata.id} is English-made', error: e);
+        }
+        _englishOriginalResolved = true;
+        if (!selectionIsActive()) return false;
+      }
+
       final trackService = TrackSelectionService(
         player: player,
         profileSettings: profileSettings,
         metadata: metadata,
         plexMediaInfo: mediaInfo,
+        englishOriginal: _englishOriginal,
       );
 
       return await trackService.selectAndApplyTracks(

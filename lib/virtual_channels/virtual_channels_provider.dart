@@ -15,6 +15,7 @@ import 'channel_bugs.dart';
 import 'channel_files.dart';
 import 'channel_playback_controller.dart';
 import 'channel_schedule.dart';
+import 'commercial_breaks.dart';
 import 'hub/channel_hub.dart';
 import 'hub/hub_client.dart';
 import 'hub/rooms.dart';
@@ -321,7 +322,18 @@ class VirtualChannelsProvider extends ChangeNotifier {
   Future<List<MediaItem>> allShows() => _resolver.allShows();
 
   /// The playable clips of a break-clip collection, for the break preview.
-  Future<List<MediaItem>> breakClips(CollectionSource source) => _resolver.resolveCollection(source);
+  Future<List<MediaItem>> breakClips(VirtualChannel channel) => _service.breakClips(channel);
+
+  /// The break service address to offer when commercial breaks or Archive
+  /// clips are turned on: this build's default, else the break service port
+  /// on a local Plex server's host. Null when there is neither.
+  String? suggestedBreakService() => suggestedBreakServiceUrl(
+    defined: definedBreakService,
+    plexHosts: hubHostsFrom([
+      for (final client in _clients().values)
+        if (client.backend == MediaBackend.plex) ?serverUrlOf(client),
+    ]),
+  );
 
   /// Which of [copies] of one show (on different servers) a channel should
   /// air: a local server's copy, otherwise the best picture.
@@ -571,17 +583,22 @@ class VirtualChannelsProvider extends ChangeNotifier {
     final channel = candidates[(delta.abs() - 1).clamp(0, candidates.length - 1)];
     final run = _readyRun(channel);
     final now = _now();
-    final onAir = run?.run.programAt(now);
-    final after = onAir?.end ?? now;
-    final next = run?.run.programs.where((p) => !p.isFiller && !p.start.isBefore(after)).firstOrNull;
+    // As listed: an episode in parts around commercials is one program, on
+    // through its commercials too. A break clip between programs is not
+    // listed, and shows as itself.
+    final listed = run?.guide(now) ?? const [];
+    final onNow = listed.where((row) => row.$1.airsAt(now)).firstOrNull;
+    final clip = onNow == null ? run?.run.programAt(now) : null;
+    final after = onNow?.$1.end ?? clip?.end ?? now;
+    final next = listed.where((row) => !row.$1.start.isBefore(after)).firstOrNull;
     return ChannelPeek(
       number: channel.number,
       name: channel.name,
-      onAir: onAir == null ? null : run!.itemFor(onAir),
-      start: onAir?.start,
-      end: onAir?.end,
-      next: next == null ? null : run!.itemFor(next),
-      nextStart: next?.start,
+      onAir: onNow?.$2 ?? (clip == null ? null : run!.itemFor(clip)),
+      start: onNow?.$1.start ?? clip?.start,
+      end: onNow?.$1.end ?? clip?.end,
+      next: next?.$2,
+      nextStart: next?.$1.start,
     );
   }
 
@@ -617,7 +634,14 @@ class VirtualChannelsProvider extends ChangeNotifier {
     if (item == null) return null;
     // Off air until [program]: the player waits for its start.
     final startsAt = program.start.isAfter(_now()) ? program.start : null;
-    final controller = _ChannelController(this, run.channel, startsAt: startsAt, upNext: _upNext(run, program));
+    final controller = _ChannelController(
+      this,
+      run.channel,
+      startsAt: startsAt,
+      upNext: _upNext(run, program),
+      cutAt: program.continues ? program.itemEnd : null,
+    );
+    _prefetchBreaks(run, program);
     if (!_quickStart) return ChannelTuneTarget(controller: controller, item: item, offset: offset);
     // From a server away from home, the lightest HD version; a local server
     // sends any version as it is.
@@ -634,6 +658,44 @@ class VirtualChannelsProvider extends ChangeNotifier {
   }
 }
 
+/// Archive clips airing within this long after a program starts are cached
+/// ahead by the break service.
+const _prefetchWithin = Duration(minutes: 35);
+
+extension on VirtualChannelsProvider {
+  /// Ask the break service to cache the Archive clips of the breaks nearest
+  /// after [program] starts (a few at most), so they start at once. Nothing
+  /// for channels without Archive clips.
+  void _prefetchBreaks(ChannelRun run, ScheduledProgram program) {
+    final base = run.channel.breakServiceBase;
+    if (run.channel.breakClips is! ArchiveBreakClips || base == null) return;
+    final until = program.start.add(_prefetchWithin);
+    var asked = 0;
+    for (final p in run.run.programs) {
+      if (asked >= 4 || p.start.isAfter(until)) break;
+      if (!p.isFiller || p.start.isBefore(program.start)) continue;
+      final item = run.itemFor(p);
+      if (item == null || !isArchiveClip(item)) continue;
+      _service.breaks.prefetch(base, item.id);
+      asked++;
+    }
+  }
+
+  /// See [ChannelPlaybackController.skipBreak].
+  Future<ChannelTuneTarget?> _skipBreak(VirtualChannel channel) async {
+    final run = await _runNow(channel);
+    if (run == null) return null;
+    final now = _now();
+    for (final program in run.run.programs) {
+      if (program.isFiller || !program.end.isAfter(now)) continue;
+      // Already on (the break overran): joined partway in.
+      final offset = program.start.isAfter(now) ? program.entryOffset : program.offsetAt(now);
+      return _target(run, program, offset);
+    }
+    return null;
+  }
+}
+
 /// For a break clip of [run], the program the break leads to; null for the
 /// channel's own programs (or when nothing follows the break).
 ChannelPeek? _upNext(ChannelRun run, ScheduledProgram program) {
@@ -645,7 +707,7 @@ ChannelPeek? _upNext(ChannelRun run, ScheduledProgram program) {
 }
 
 class _ChannelController implements ChannelPlaybackController {
-  _ChannelController(this._provider, this._channel, {this.startsAt, this.upNext});
+  _ChannelController(this._provider, this._channel, {this.startsAt, this.upNext, this.cutAt});
 
   final VirtualChannelsProvider _provider;
   final VirtualChannel _channel;
@@ -655,6 +717,12 @@ class _ChannelController implements ChannelPlaybackController {
 
   @override
   final ChannelPeek? upNext;
+
+  @override
+  final Duration? cutAt;
+
+  @override
+  Future<ChannelTuneTarget?> skipBreak() => _provider._skipBreak(_channel);
 
   @override
   String get channelId => _channel.id;

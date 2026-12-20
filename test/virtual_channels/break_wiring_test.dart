@@ -49,7 +49,7 @@ VirtualChannel channel({ProgramStarts starts = ProgramStarts.halfHour, Collectio
         sources: [ShowSource(serverId: 'srv', showId: '1', title: 'Show')],
       ),
       programStarts: starts,
-      breakFiller: filler,
+      breakClips: filler == null ? null : PlexBreakClips(filler),
     );
 
 void main() {
@@ -65,7 +65,8 @@ void main() {
       };
       final loaded = VirtualChannel.fromJson(old);
       expect(loaded.programStarts, ProgramStarts.continuous);
-      expect(loaded.breakFiller, isNull);
+      expect(loaded.breakClips, isNull);
+      expect(loaded.commercialBreaks, isFalse);
       expect(loaded.toJson().containsKey('programStarts'), isFalse);
       expect(loaded.toJson().containsKey('breakFiller'), isFalse);
     });
@@ -73,8 +74,51 @@ void main() {
     test('program starts and break clips round-trip', () {
       final loaded = VirtualChannel.fromJson(jsonDecode(jsonEncode(channel().toJson())) as Map<String, Object?>);
       expect(loaded.programStarts, ProgramStarts.halfHour);
-      expect(loaded.breakFiller?.itemId, 'c1');
-      expect(loaded.breakFiller?.title, 'Trailers');
+      final clips = loaded.breakClips;
+      expect(clips, isA<PlexBreakClips>());
+      expect((clips! as PlexBreakClips).collection.itemId, 'c1');
+      expect((clips as PlexBreakClips).collection.title, 'Trailers');
+    });
+
+    test('which Archive clips a channel airs round-trips, matching the channel by default', () {
+      VirtualChannel reload(ArchiveBreakClips clips) => VirtualChannel.fromJson(
+        jsonDecode(jsonEncode(channel(filler: null).copyWith(breakClips: clips).toJson())) as Map<String, Object?>,
+      );
+      final matched = reload(const ArchiveBreakClips()).breakClips as ArchiveBreakClips;
+      expect(matched.match, ArchiveClipMatch.channel);
+      final any = reload(const ArchiveBreakClips(match: ArchiveClipMatch.any)).breakClips as ArchiveBreakClips;
+      expect(any.match, ArchiveClipMatch.any);
+      final picked =
+          reload(const ArchiveBreakClips(match: ArchiveClipMatch.categories, categories: ['kids', 'video-games']))
+                  .breakClips
+              as ArchiveBreakClips;
+      expect(picked.match, ArchiveClipMatch.categories);
+      expect(picked.categories, ['kids', 'video-games']);
+    });
+
+    test('Archive clips, commercial breaks and the break service round-trip', () {
+      final saved = channel(filler: null).copyWith(
+        breakClips: const ArchiveBreakClips(),
+        commercialBreaks: true,
+        breakService: ' http://media.local:3142/breaks.json ',
+      );
+      final json = saved.toJson();
+      expect(json['breakClips'], 'archive');
+      expect(json.containsKey('breakFiller'), isFalse);
+      final loaded = VirtualChannel.fromJson(jsonDecode(jsonEncode(json)) as Map<String, Object?>);
+      expect(loaded.breakClips, isA<ArchiveBreakClips>());
+      expect(loaded.commercialBreaks, isTrue);
+      expect(loaded.breakService, 'http://media.local:3142/breaks.json');
+      expect(loaded.breakServiceBase.toString(), 'http://media.local:3142');
+      expect(loaded.effectiveCommercialBreaks, isTrue);
+    });
+
+    test('commercial breaks need a grid and a valid break service', () {
+      final on = channel().copyWith(commercialBreaks: true, breakService: 'http://media.local:3142');
+      expect(on.effectiveCommercialBreaks, isTrue);
+      expect(on.copyWith(programStarts: ProgramStarts.continuous).effectiveCommercialBreaks, isFalse);
+      expect(channel().copyWith(commercialBreaks: true, breakService: 'ftp://x').effectiveCommercialBreaks, isFalse);
+      expect(channel().copyWith(commercialBreaks: true).effectiveCommercialBreaks, isFalse);
     });
 
     test('an unknown program-starts value falls back to back to back', () {
@@ -99,6 +143,16 @@ void main() {
       final guide = run.guide(now, now.add(const Duration(hours: 2)));
       expect(guide.map((g) => g.$1.isFiller), everyElement(isFalse));
       expect(guide.map((g) => g.$1.start).take(2), [now, now.add(const Duration(minutes: 30))]);
+    });
+
+    test('the guide without an end lists every program still to air', () async {
+      final resolver = FakeResolver()
+        ..lineupItems = [episode('e1', 22), episode('e2', 22)]
+        ..clips = [clip('t1', 120)];
+      final run = await service(resolver).run('p', channel());
+      final later = now.add(const Duration(minutes: 40));
+      final shows = run.run.programs.where((p) => !p.isFiller && p.end.isAfter(later));
+      expect(run.guide(later).map((g) => g.$1.start), shows.map((p) => p.start));
     });
 
     test('a back-to-back channel ignores its clips and never loads them', () async {

@@ -16,6 +16,40 @@ void main() {
       expect(rule.matches(testMediaItem()), isFalse);
     });
 
+    test('several decades with one skipped leave the skipped decade out', () {
+      final rule = MovieRule.ofDecades({1990, 1960});
+      expect(rule.matches(testMediaItem(year: 1965)), isTrue);
+      expect(rule.matches(testMediaItem(year: 1999)), isTrue);
+      expect(rule.matches(testMediaItem(year: 1985)), isFalse);
+      expect(rule.matches(testMediaItem(year: 2000)), isFalse);
+      expect(rule.matches(testMediaItem()), isFalse);
+      expect(rule.chosenDecades, [1960, 1990]);
+    });
+
+    test('neighbouring decades are stored as a plain year range', () {
+      final rule = MovieRule.ofDecades({1980, 1990});
+      expect(rule.toJson(), {'yearFrom': 1980, 'yearTo': 1999});
+      expect(rule.chosenDecades, [1980, 1990]);
+      expect(rule.matches(testMediaItem(year: 1989)), isTrue);
+    });
+
+    test('no decades means any year', () {
+      final rule = MovieRule.ofDecades({});
+      expect(rule.toJson(), isEmpty);
+      expect(rule.matches(testMediaItem()), isTrue);
+    });
+
+    test('skipped decades survive a JSON round trip', () {
+      final rule = MovieRule.fromJson(MovieRule.ofDecades({1960, 1990}).toJson());
+      expect(rule.chosenDecades, [1960, 1990]);
+      expect(rule.matches(testMediaItem(year: 1975)), isFalse);
+    });
+
+    test('a year range that cuts through a decade names no decades', () {
+      expect(const MovieRule(yearFrom: 1985, yearTo: 1994).chosenDecades, isEmpty);
+      expect(const MovieRule(yearFrom: 1980).chosenDecades, isEmpty);
+    });
+
     test('checks rating, length, watched state and content rating', () {
       const rule = MovieRule(
         minRating: 7,

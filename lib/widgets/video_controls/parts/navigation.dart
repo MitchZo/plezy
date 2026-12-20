@@ -41,6 +41,7 @@ extension _PlexVideoControlsNavigationMethods on _PlexVideoControlsState {
         thumbnailDataBuilder: widget.thumbnailDataBuilder,
         liveChannelName: widget.liveChannelName,
         isBroadcast: widget.isBroadcast,
+        onBroadcastSeenIt: widget.onBroadcastSeenIt,
         captureBuffer: widget.captureBuffer,
         isAtLiveEdge: widget.isAtLiveEdge,
         liveEpochForPosition: widget.liveEpochForPosition,

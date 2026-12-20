@@ -40,6 +40,7 @@ class MiniGuide extends StatefulWidget {
     required this.onTune,
     required this.onLater,
     required this.onClose,
+    this.onBack,
     this.now = DateTime.now,
   });
 
@@ -54,6 +55,9 @@ class MiniGuide extends StatefulWidget {
 
   /// Close the guide (focus has already gone back to the player).
   final VoidCallback onClose;
+
+  /// Back pressed in the guide; [onClose] when not given.
+  final VoidCallback? onBack;
 
   final DateTime Function() now;
 
@@ -168,21 +172,23 @@ class _MiniGuideState extends State<MiniGuide> {
     widget.onClose();
   }
 
+  void _back() {
+    _idle?.cancel();
+    _release();
+    (widget.onBack ?? widget.onClose)();
+  }
+
   /// The programs of [channel] from the one on now (or next, when off air).
   List<GuideProgram> _programsOf(VirtualChannel channel) {
     final run = _runs[channel.id];
     if (run == null) return const [];
     final now = widget.now();
-    return [
-      for (final program in run.run.programs)
-        if (program.end.isAfter(now) && !program.isFiller)
-          if (run.itemFor(program) case final item?) (item: item, start: program.start, end: program.end),
-    ];
+    return [for (final (program, item) in run.guide(now)) (item: item, start: program.start, end: program.end)];
   }
 
   KeyEventResult _onKey(FocusNode node, KeyEvent event) {
     if (_details != null) return _onDetailsKey(event);
-    if (handleBackKeyAction(event, _close) == KeyEventResult.handled) return KeyEventResult.handled;
+    if (handleBackKeyAction(event, _back) == KeyEventResult.handled) return KeyEventResult.handled;
     final n = _channels.length;
     if (n == 0) return KeyEventResult.ignored;
     // Select: a press tunes, holding it opens the program's details.

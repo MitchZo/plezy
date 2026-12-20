@@ -23,6 +23,7 @@ import '../block_times.dart';
 import '../break_preview.dart';
 import '../channel_playback_controller.dart';
 import '../channel_schedule.dart';
+import '../commercial_breaks.dart' show breakServiceBase;
 import '../program_title.dart';
 import '../seasons.dart';
 import '../virtual_channel.dart';
@@ -128,6 +129,9 @@ class _ChannelEditorScreenState extends State<ChannelEditorScreen> {
   final Set<String> _genres = {};
   int? _yearFrom;
   int? _yearTo;
+
+  /// [MovieRule.decades]: set only when the chosen decades skip one.
+  List<int> _decadeGaps = const [];
   double? _minRating;
   int? _maxMinutes;
   bool _unwatchedOnly = false;
@@ -152,7 +156,11 @@ class _ChannelEditorScreenState extends State<ChannelEditorScreen> {
 
   /// When programs start, and the clips that fill the breaks between them.
   ProgramStarts _programStarts = ProgramStarts.continuous;
-  CollectionSource? _breakFiller;
+  BreakClipSource? _breakClips;
+
+  /// Commercial breaks inside episodes, and the break service's address.
+  bool _commercialBreaks = false;
+  String? _breakService;
   bool _loadingBreakFiller = false;
   bool _previewingBreak = false;
 
@@ -189,7 +197,9 @@ class _ChannelEditorScreenState extends State<ChannelEditorScreen> {
     _holiday = channel?.holidayEpisodes ?? const HolidayEpisodes();
     _bug = channel?.bug;
     _programStarts = channel?.programStarts ?? ProgramStarts.continuous;
-    _breakFiller = channel?.breakFiller;
+    _breakClips = channel?.breakClips;
+    _commercialBreaks = channel?.commercialBreaks ?? false;
+    _breakService = channel?.breakService;
     if (channel != null) {
       _kind = channel.effectiveKind;
       _name = channel.name;
@@ -216,6 +226,7 @@ class _ChannelEditorScreenState extends State<ChannelEditorScreen> {
             _genres.addAll(rule.genres);
             _yearFrom = rule.yearFrom;
             _yearTo = rule.yearTo;
+            _decadeGaps = rule.decades;
             _minRating = rule.minRating;
             _maxMinutes = rule.maxDurationMinutes;
             _unwatchedOnly = rule.unwatchedOnly;
@@ -277,6 +288,7 @@ class _ChannelEditorScreenState extends State<ChannelEditorScreen> {
     genres: _genres.toList()..sort(),
     yearFrom: _yearFrom,
     yearTo: _yearTo,
+    decades: _decadeGaps,
     minRating: _minRating,
     maxDurationMinutes: _maxMinutes,
     unwatchedOnly: _unwatchedOnly,
@@ -325,8 +337,8 @@ class _ChannelEditorScreenState extends State<ChannelEditorScreen> {
         }
         return _shows.isEmpty && _showRules.isEmpty ? '' : t.virtualChannels.kindShows;
       case ChannelKind.movieFilters:
-        final decade = _decade;
-        final parts = [if (decade != null) _decadeLabel(decade), ...(_genres.toList()..sort())];
+        final decades = _decades;
+        final parts = [if (decades.isNotEmpty) _decadesLabel(decades, ' & '), ...(_genres.toList()..sort())];
         return parts.isEmpty ? t.virtualChannels.movies : parts.join(' ');
       case ChannelKind.pickedMovies:
         if (_movies.isEmpty && _collections.isEmpty && _movieRules.length == 1) {
@@ -356,7 +368,9 @@ class _ChannelEditorScreenState extends State<ChannelEditorScreen> {
     bug: _bug,
     // Movie channels run back to back; stale break settings are dropped.
     programStarts: _offersBreaks ? _programStarts : ProgramStarts.continuous,
-    breakFiller: _offersBreaks ? _breakFiller : null,
+    breakClips: _offersBreaks ? _breakClips : null,
+    commercialBreaks: _offersBreaks && _commercialBreaks,
+    breakService: _breakService,
   );
 
   /// Whether this kind of channel can start programs on a grid, with breaks.
@@ -573,19 +587,59 @@ class _ChannelEditorScreenState extends State<ChannelEditorScreen> {
           onSelect: () => _update(() => _programStarts = starts),
         ),
       const SizedBox(height: 16),
+      _Caption(onGrid ? vc.breakClipsHint : vc.breakClipsOnlyOnGrid),
       SettingRow(
-        title: vc.breakClips,
-        value: _loadingBreakFiller ? vc.loading : (_breakFiller?.title ?? vc.breakClipsNone),
-        subtitle: onGrid ? vc.breakClipsHint : vc.breakClipsOnlyOnGrid,
-        icon: Symbols.movie_rounded,
+        title: vc.breakClipsCollection,
+        value: _loadingBreakFiller
+            ? vc.loading
+            : switch (_breakClips) {
+                PlexBreakClips(:final collection) => collection.title,
+                _ => null,
+              },
+        icon: _breakClips is PlexBreakClips
+            ? Symbols.radio_button_checked_rounded
+            : Symbols.radio_button_unchecked_rounded,
         onSelect: () => unawaited(_chooseBreakFiller()),
       ),
-      if (_breakFiller != null)
+      SettingRow(
+        title: vc.breakClipsArchive,
+        subtitle: _breakServiceBase == null ? vc.breakServiceNeeded : vc.breakClipsArchiveHint,
+        icon: _breakClips is ArchiveBreakClips
+            ? Symbols.radio_button_checked_rounded
+            : Symbols.radio_button_unchecked_rounded,
+        onSelect: () => unawaited(_chooseArchiveClips()),
+      ),
+      if (_breakClips case ArchiveBreakClips(:final match, :final categories))
         SettingRow(
-          title: vc.breakClipsNone,
-          icon: Symbols.timer_rounded,
-          onSelect: () => _update(() => _breakFiller = null),
+          title: vc.archiveClipMatch,
+          value: switch (match) {
+            ArchiveClipMatch.channel => vc.archiveClipMatchChannel,
+            ArchiveClipMatch.any => vc.archiveClipMatchAny,
+            ArchiveClipMatch.categories => categories.isEmpty ? vc.archiveClipMatchAny : categories.join(', '),
+          },
+          subtitle: vc.archiveClipMatchHint,
+          onSelect: () => unawaited(_chooseArchiveClipMatch()),
         ),
+      SettingRow(
+        title: vc.breakClipsNone,
+        icon: _breakClips == null ? Symbols.radio_button_checked_rounded : Symbols.radio_button_unchecked_rounded,
+        onSelect: () => _update(() => _breakClips = null),
+      ),
+      const SizedBox(height: 16),
+      SettingRow(
+        title: vc.commercialBreaks,
+        value: _commercialBreaks ? vc.on : vc.off,
+        subtitle: _commercialBreaks && _breakServiceBase == null ? vc.breakServiceNeeded : vc.commercialBreaksHint,
+        icon: Symbols.content_cut_rounded,
+        onSelect: () => unawaited(_toggleCommercialBreaks()),
+      ),
+      SettingRow(
+        title: vc.breakService,
+        value: _breakService?.trim().isNotEmpty == true ? _breakService!.trim() : vc.notSet,
+        subtitle: vc.breakServiceHint,
+        icon: Symbols.lan_rounded,
+        onSelect: () => unawaited(_editBreakService()),
+      ),
       const SizedBox(height: 16),
       SettingRow(
         title: vc.previewBreak,
@@ -601,13 +655,113 @@ class _ChannelEditorScreenState extends State<ChannelEditorScreen> {
     if (_loadingBreakFiller) return;
     final picked = await chooseCollection(
       context,
-      current: _breakFiller,
+      current: switch (_breakClips) {
+        PlexBreakClips(:final collection) => collection,
+        _ => null,
+      },
       onLoading: (loading) {
         if (mounted) setState(() => _loadingBreakFiller = loading);
       },
     );
     if (picked == null || !mounted) return;
-    _update(() => _breakFiller = picked);
+    _update(() => _breakClips = PlexBreakClips(picked));
+  }
+
+  Uri? get _breakServiceBase => breakServiceBase(_breakService);
+
+  /// Makes sure the break service's address is set, without asking when
+  /// there is one to suggest (the service runs beside the Plex server). Only
+  /// with nothing to suggest is the viewer asked to type it. True when set.
+  Future<bool> _ensureBreakService() async {
+    if (_breakServiceBase != null) return true;
+    final suggested = context.read<VirtualChannelsProvider>().suggestedBreakService();
+    if (breakServiceBase(suggested) == null) return _editBreakService();
+    _update(() => _breakService = suggested);
+    return true;
+  }
+
+  /// Archive clips need the break service.
+  Future<void> _chooseArchiveClips() async {
+    if (!await _ensureBreakService()) return;
+    if (mounted && _breakClips is! ArchiveBreakClips) _update(() => _breakClips = const ArchiveBreakClips());
+  }
+
+  /// Which Archive clips the channel airs: the ones that suit it, any, or
+  /// categories picked from those the break service has.
+  Future<void> _chooseArchiveClipMatch() async {
+    final vc = t.virtualChannels;
+    final current = _breakClips;
+    if (current is! ArchiveBreakClips) return;
+    final picked = await showChoiceDialog<ArchiveClipMatch>(
+      context,
+      title: vc.archiveClipMatch,
+      options: [
+        (ArchiveClipMatch.channel, vc.archiveClipMatchChannel),
+        (ArchiveClipMatch.any, vc.archiveClipMatchAny),
+        (ArchiveClipMatch.categories, vc.archiveClipMatchCategories),
+      ],
+      selected: {current.match},
+    );
+    final match = picked?.firstOrNull;
+    if (match == null || !mounted) return;
+    if (match != ArchiveClipMatch.categories) {
+      _update(() => _breakClips = ArchiveBreakClips(match: match));
+      return;
+    }
+    // Every category the service's clips carry, whatever this channel airs.
+    final clips = await context.read<VirtualChannelsProvider>().breakClips(
+      _draft().copyWith(breakClips: const ArchiveBreakClips(match: ArchiveClipMatch.any)),
+    );
+    if (!mounted) return;
+    final all = {...current.categories, for (final clip in clips) ...?clip.genres}.toList()..sort();
+    if (all.isEmpty) {
+      showAppSnackBar(context, vc.archiveClipNoCategories);
+      return;
+    }
+    final categories = await showChoiceDialog<String>(
+      context,
+      title: vc.archiveClipMatchCategories,
+      options: [for (final c in all) (c, c)],
+      selected: current.categories.toSet(),
+      multiple: true,
+    );
+    if (categories == null || !mounted) return;
+    _update(
+      () => _breakClips = categories.isEmpty
+          ? const ArchiveBreakClips(match: ArchiveClipMatch.any)
+          : ArchiveBreakClips(match: ArchiveClipMatch.categories, categories: categories.toList()..sort()),
+    );
+  }
+
+  /// Commercial breaks need the break service; nothing is fetched until
+  /// they are on.
+  Future<void> _toggleCommercialBreaks() async {
+    if (_commercialBreaks) {
+      _update(() => _commercialBreaks = false);
+      return;
+    }
+    if (!await _ensureBreakService()) return;
+    if (mounted) _update(() => _commercialBreaks = true);
+  }
+
+  /// Edit the break service's address, suggesting one when none is set.
+  /// True when a valid address is set afterwards.
+  Future<bool> _editBreakService() async {
+    final vc = t.virtualChannels;
+    final current = _breakService?.trim() ?? '';
+    final suggested = current.isNotEmpty ? current : context.read<VirtualChannelsProvider>().suggestedBreakService();
+    final value = await showTextInputDialog(
+      context,
+      title: vc.breakService,
+      labelText: vc.breakService,
+      initialValue: suggested ?? 'http://',
+      keyboardType: TextInputType.url,
+      validator: (v) => v.trim().isEmpty || breakServiceBase(v) != null ? null : vc.breakServiceInvalid,
+    );
+    if (value == null || !mounted) return _breakServiceBase != null;
+    final trimmed = value.trim();
+    _update(() => _breakService = trimmed.isEmpty ? null : trimmed);
+    return _breakServiceBase != null;
   }
 
   /// Play a short break the way this channel (as edited, unsaved) would air
@@ -624,8 +778,7 @@ class _ChannelEditorScreenState extends State<ChannelEditorScreen> {
       final run = await provider.previewSchedule(draft, until: now.add(const Duration(hours: 3)));
       final next = run == null ? null : _nextProgram(run, now);
       if (next != null) {
-        final filler = _breakFiller;
-        final clips = filler == null ? const <MediaItem>[] : await provider.breakClips(filler);
+        final clips = await provider.breakClips(draft);
         target = BreakPreviewController.start(
           channel: draft,
           next: next,
@@ -920,35 +1073,34 @@ class _ChannelEditorScreenState extends State<ChannelEditorScreen> {
     });
   }
 
-  /// The decade [_yearFrom] to [_yearTo] spans, if they are exactly one.
-  int? get _decade => _yearFrom != null && _yearFrom! % 10 == 0 && _yearTo == _yearFrom! + 9 ? _yearFrom : null;
+  /// The decades the year filter covers; empty for any year, and for a
+  /// hand-set range that cuts through a decade.
+  List<int> get _decades => _movieRule.chosenDecades;
 
   String get _yearsLabel {
     if (_yearFrom == null && _yearTo == null) return t.virtualChannels.any;
-    final decade = _decade;
-    if (decade != null) return _decadeLabel(decade);
+    final decades = _decades;
+    if (decades.isNotEmpty) return _decadesLabel(decades, ', ');
     if (_yearTo == null) return t.virtualChannels.yearsFrom(year: _yearFrom!);
     if (_yearFrom == null) return t.virtualChannels.yearsTo(year: _yearTo!);
     return '$_yearFrom–$_yearTo';
   }
 
+  /// Ticks any number of decades. None ticked means any year.
   Future<void> _chooseDecade() async {
-    final custom = _decade == null && (_yearFrom != null || _yearTo != null);
     final chosen = await showChoiceDialog<int>(
       context,
       title: t.virtualChannels.decade,
-      options: [
-        (0, t.virtualChannels.any),
-        if (custom) (-1, _yearsLabel),
-        for (final d in movieDecades) (d, _decadeLabel(d)),
-      ],
-      selected: {_decade ?? (custom ? -1 : 0)},
+      options: [for (final d in movieDecades) (d, _decadeLabel(d))],
+      selected: _decades.toSet(),
+      multiple: true,
     );
-    if (chosen == null || chosen.isEmpty || chosen.first == -1) return;
-    final decade = chosen.first;
+    if (chosen == null) return;
+    final years = MovieRule.ofDecades(chosen);
     _update(() {
-      _yearFrom = decade == 0 ? null : decade;
-      _yearTo = decade == 0 ? null : decade + 9;
+      _yearFrom = years.yearFrom;
+      _yearTo = years.yearTo;
+      _decadeGaps = years.decades;
     });
   }
 
@@ -1353,7 +1505,16 @@ class _ChannelEditorScreenState extends State<ChannelEditorScreen> {
           SettingRow(
             title: vc.sectionBreaks,
             value: _programStartsLabel(_programStarts),
-            subtitle: _programStarts == ProgramStarts.continuous ? null : _breakFiller?.title ?? vc.breakClipsNone,
+            subtitle: _programStarts == ProgramStarts.continuous
+                ? null
+                : [
+                    switch (_breakClips) {
+                      PlexBreakClips(:final collection) => collection.title,
+                      ArchiveBreakClips() => vc.breakClipsArchive,
+                      null => vc.breakClipsNone,
+                    },
+                    if (_commercialBreaks) vc.commercialBreaks,
+                  ].join(' · '),
             icon: Symbols.schedule_rounded,
             onSelect: () => _openSection(vc.sectionBreaks, _breakRows),
           ),
@@ -1658,7 +1819,7 @@ class _SectionPageState extends State<_SectionPage> {
 String movieRuleSummary(MovieRule rule) {
   final parts = [
     if (rule.genres.isNotEmpty) rule.genres.join(' ${t.virtualChannels.or} '),
-    if (rule.yearFrom != null && rule.yearTo == rule.yearFrom! + 9) '${rule.yearFrom}s',
+    if (rule.chosenDecades.isNotEmpty) rule.chosenDecades.map((d) => '${d}s').join(', '),
   ];
   return parts.isEmpty ? t.virtualChannels.everyMovie : parts.join(' · ');
 }
@@ -1879,6 +2040,8 @@ String _orderHint(PoolOrder order, ChannelKind kind) => switch (order) {
 };
 
 String _ratingLabel(double rating) => rating == rating.roundToDouble() ? '${rating.toInt()}' : '$rating';
+
+String _decadesLabel(List<int> decades, String separator) => decades.map(_decadeLabel).join(separator);
 
 String _decadeLabel(int decade) => decade >= 2000 ? '${decade}s' : "'${(decade % 100).toString().padLeft(2, '0')}s";
 
