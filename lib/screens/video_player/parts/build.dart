@@ -330,7 +330,7 @@ extension _VideoPlayerBuildMethods on VideoPlayerScreenState {
                         onSeekRequested: _channel != null ? _ignoreViewerSeek : _seekPlayback,
                         onRateRequested: _setPlaybackRate,
                         onPlayPauseRequested: _handleControlsTransport,
-                        onBack: _handleBackButton,
+                        onBack: _handleViewerBack,
                         onReachedEnd: ({skipAutoPlayCountdown = false}) =>
                             _onVideoCompleted(true, skipAutoPlayCountdown: skipAutoPlayCountdown),
                         canControl: authority.canControlPlayback,
@@ -347,8 +347,10 @@ extension _VideoPlayerBuildMethods on VideoPlayerScreenState {
                         // and LIVE badge, no timeline, skips or speed control.
                         isLive: widget.isLive || _channel != null,
                         isBroadcast: _channel != null,
-                        onBroadcastDown: _channel != null ? _focusChannelCreditsPrompt : null,
-                        onBroadcastUp: _channel != null ? _openMiniGuide : null,
+                        onBroadcastSeenIt: _channel != null && _channel!.upNext == null && _channelItemClient() != null
+                            ? _openChannelSeenIt
+                            : null,
+                        onBroadcastGuide: _channel != null ? _openMiniGuide : null,
                         liveChannelName: switch (_channel) {
                           final channel? => '${channel.channelNumber} · ${channel.channelName}',
                           null => _live.channelName,
@@ -387,6 +389,9 @@ extension _VideoPlayerBuildMethods on VideoPlayerScreenState {
                   startsAt: comingUp.startsAt,
                   client: _onlineClientFor(comingUp.peek.onAir?.serverId),
                 ),
+              // A break clip: what the channel airs next, and when.
+              if (_channelComingUp == null && _channelBanner == null && !_miniGuideOpen)
+                if (_channel?.upNext case final upNext?) BreakStrip(upNext: upNext),
               // The channel's mini guide, over the picture.
               if (_miniGuideOpen && _channel != null)
                 MiniGuide(
@@ -395,17 +400,17 @@ extension _VideoPlayerBuildMethods on VideoPlayerScreenState {
                   onTune: _tuneFromMiniGuide,
                   onLater: _announceLaterProgram,
                   onClose: _closeMiniGuide,
+                  onBack: _backFromMiniGuide,
                 ),
               // The channel's bug (its own logo from the hub, else Ztv's),
               // while it plays.
               if (_channel case final channel?) ChannelBugOverlay(channelId: channel.channelId),
               // The channel banner, shown as soon as a channel button is pressed.
               if (_channelBanner case final banner?) ChannelChangeBanner(peek: banner),
-              // A channel's "Seen it?" card during the credits.
-              if (_channel != null && player != null)
+              // A channel's "Seen it?" card, when asked for from the options.
+              if (_channel != null && _channel!.upNext == null && player != null)
                 ChannelCreditsPrompt(
                   key: _channelCreditsKey,
-                  player: player!,
                   item: _currentMetadata,
                   client: _channelItemClient(),
                 ),

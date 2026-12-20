@@ -537,6 +537,7 @@ class _ChannelGuideScreenState extends State<ChannelGuideScreen> {
                                                                     autofocus: channel == first && program.airsAt(now),
                                                                     width: cell.length * _minuteWidth,
                                                                     item: item,
+                                                                    kind: channel.effectiveKind,
                                                                     reminder: reminders.has(channel.id, program.start),
                                                                     onLongPress: () => unawaited(
                                                                       _options(channel, program: program, item: item),
@@ -725,6 +726,7 @@ class _ProgramCell extends StatelessWidget {
     this.autofocus = false,
     required this.width,
     required this.item,
+    required this.kind,
     required this.reminder,
     required this.onLongPress,
     required this.continued,
@@ -738,6 +740,9 @@ class _ProgramCell extends StatelessWidget {
   /// The cell's width in the grid; very short programs get no text.
   final double width;
   final MediaItem item;
+
+  /// The channel's kind, which decides how [item] is named.
+  final ChannelKind kind;
 
   /// A reminder is set for it.
   final bool reminder;
@@ -753,7 +758,7 @@ class _ProgramCell extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final title = programTitle(item);
+    final title = guideTitle(item, kind);
     return Padding(
       padding: const EdgeInsets.only(right: 3),
       child: FocusableWrapper(

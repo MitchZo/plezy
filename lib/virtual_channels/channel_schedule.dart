@@ -24,6 +24,15 @@
 ///   counted as aired. Only after [ChannelPlayout.maxIdle] (two months) does
 ///   a channel restart at the current time instead, with its rotations
 ///   intact, starting after the program that was on last.
+/// - **Programs on a grid start on the mark, never cut.** With
+///   [ChannelPlayout.programStarts] on the hour or half hour, a program runs
+///   to its end and the time to the next mark is a break: filler clips that
+///   fit, then off air (the player's countdown) for the rest.
+/// - **Commercial breaks stay inside the grid.** With
+///   [ChannelPlayout.commercialBreaks], an episode with trusted break marks
+///   airs in parts: at each mark one whole clip airs, if one fits in what the
+///   slot has spare, and whatever is left over stays at the end. Short
+///   programs share a half hour, with one clip between them.
 library;
 
 import 'virtual_channel.dart';
@@ -62,8 +71,10 @@ class Lineup {
   }
 }
 
-/// Which part of the channel a program comes from.
-enum ProgramSource { lineup, marathon, timeSlot }
+/// Which part of the channel a program comes from. A [filler] is a short
+/// clip airing in a break between programs: it plays like any program but
+/// is left out of the listings.
+enum ProgramSource { lineup, marathon, timeSlot, filler }
 
 /// One airing of an entry.
 class ScheduledProgram {
@@ -74,7 +85,15 @@ class ScheduledProgram {
     required this.source,
     this.entryOffset = Duration.zero,
     this.blockId,
+    this.continues = false,
   });
+
+  /// A part of the item that stops at a commercial break: the item continues
+  /// (from [itemEnd]) in a later program.
+  final bool continues;
+
+  /// Position inside the item where this airing stops.
+  Duration get itemEnd => entryOffset + end.difference(start);
 
   String get airingKey => '${start.millisecondsSinceEpoch}:${entry.key}';
 
@@ -93,6 +112,9 @@ class ScheduledProgram {
 
   /// Position inside the item at [time].
   Duration offsetAt(DateTime time) => entryOffset + time.difference(start);
+
+  /// A break clip rather than a program of the channel's own.
+  bool get isFiller => source == ProgramSource.filler;
 
   bool airsAt(DateTime time) => !time.isBefore(start) && time.isBefore(end);
 
@@ -276,17 +298,75 @@ class ActiveBlock {
   }
 }
 
+/// The rest of an episode interrupted by a commercial break.
+class PendingPart {
+  const PendingPart({required this.key, required this.offset, required this.slotEnd});
+
+  /// The episode's entry key.
+  final String key;
+
+  /// Where in the episode it resumes.
+  final Duration offset;
+
+  /// When its slot ends (the next start mark, or a block): the episode and
+  /// its breaks fit before it.
+  final DateTime slotEnd;
+
+  Map<String, Object?> toJson() => {
+    'key': key,
+    'offsetMs': offset.inMilliseconds,
+    'slotEnd': slotEnd.toUtc().millisecondsSinceEpoch,
+  };
+
+  static PendingPart? fromJson(Object? raw) {
+    if (raw is! Map) return null;
+    final key = raw['key'];
+    final offset = raw['offsetMs'];
+    final slotEnd = raw['slotEnd'];
+    if (key is! String || offset is! int || slotEnd is! int) return null;
+    return PendingPart(
+      key: key,
+      offset: Duration(milliseconds: offset),
+      slotEnd: DateTime.fromMillisecondsSinceEpoch(slotEnd, isUtc: true),
+    );
+  }
+}
+
 /// Everything needed to continue a channel's schedule.
 class PlayoutState {
   PlayoutState({
     required this.cursor,
     this.lastBlockStart,
     this.active,
+    this.breakEnd,
+    this.breakClip,
+    this.clipBy,
+    this.part,
+    this.groupEnd,
     Map<String, RotationState>? rotations,
   }) : rotations = rotations ?? {};
 
+  /// A commercial break is due next: one clip that ends by this time (when
+  /// one fits), then the program continues. Null otherwise.
+  DateTime? clipBy;
+
+  /// The rest of an episode interrupted by a commercial break; null when
+  /// none is.
+  PendingPart? part;
+
+  /// While short programs share a half hour: when it ends. Null otherwise.
+  DateTime? groupEnd;
+
   /// The time up to which the schedule has been generated.
   DateTime cursor;
+
+  /// When the break under way (on a channel whose programs start on a grid)
+  /// ends and the next program starts; null outside a break.
+  DateTime? breakEnd;
+
+  /// The clip shown last in the break under way, which may not follow
+  /// itself; null before its first clip and outside a break.
+  String? breakClip;
 
   /// Scheduled start of the latest block airing begun (or passed over), so
   /// each airing is considered exactly once.
@@ -301,20 +381,44 @@ class PlayoutState {
     cursor: cursor,
     lastBlockStart: lastBlockStart,
     active: active?.copy(),
+    breakEnd: breakEnd,
+    breakClip: breakClip,
+    clipBy: clipBy,
+    part: part,
+    groupEnd: groupEnd,
     rotations: {for (final e in rotations.entries) e.key: e.value.copy()},
   );
 
   /// The same rotations, restarted at [time] with nothing on air.
-  PlayoutState restartedAt(DateTime time) =>
-      copy()
-        ..cursor = time
-        ..lastBlockStart = null
-        ..active = null;
+  PlayoutState restartedAt(DateTime time) => copy()
+    ..cursor = time
+    ..lastBlockStart = null
+    ..active = null
+    ..endBreak()
+    ..endCommercials();
+
+  /// Out of any commercial break, episode part, or shared half hour.
+  void endCommercials() {
+    clipBy = null;
+    part = null;
+    groupEnd = null;
+  }
+
+  /// Out of any break, so the next program starts at [cursor].
+  void endBreak() {
+    breakEnd = null;
+    breakClip = null;
+  }
 
   Map<String, Object?> toJson() => {
     'cursor': cursor.toUtc().millisecondsSinceEpoch,
     if (lastBlockStart != null) 'lastBlockStart': lastBlockStart!.toUtc().millisecondsSinceEpoch,
     if (active != null) 'active': active!.toJson(),
+    if (breakEnd != null) 'breakEnd': breakEnd!.toUtc().millisecondsSinceEpoch,
+    'breakClip': ?breakClip,
+    if (clipBy != null) 'clipBy': clipBy!.toUtc().millisecondsSinceEpoch,
+    if (part != null) 'part': part!.toJson(),
+    if (groupEnd != null) 'groupEnd': groupEnd!.toUtc().millisecondsSinceEpoch,
     'rotations': {for (final e in rotations.entries) e.key: e.value.toJson()},
   };
 
@@ -323,11 +427,19 @@ class PlayoutState {
     final cursor = raw['cursor'];
     if (cursor is! int) return null;
     final lastBlock = raw['lastBlockStart'];
+    final breakEnd = raw['breakEnd'];
+    final clipBy = raw['clipBy'];
+    final groupEnd = raw['groupEnd'];
     final rawRotations = raw['rotations'];
     return PlayoutState(
       cursor: DateTime.fromMillisecondsSinceEpoch(cursor, isUtc: true),
       lastBlockStart: lastBlock is int ? DateTime.fromMillisecondsSinceEpoch(lastBlock, isUtc: true) : null,
       active: ActiveBlock.fromJson(raw['active']),
+      breakEnd: breakEnd is int ? DateTime.fromMillisecondsSinceEpoch(breakEnd, isUtc: true) : null,
+      breakClip: raw['breakClip'] is String ? raw['breakClip'] as String : null,
+      clipBy: clipBy is int ? DateTime.fromMillisecondsSinceEpoch(clipBy, isUtc: true) : null,
+      part: PendingPart.fromJson(raw['part']),
+      groupEnd: groupEnd is int ? DateTime.fromMillisecondsSinceEpoch(groupEnd, isUtc: true) : null,
       rotations: {
         if (rawRotations is Map)
           for (final e in rawRotations.entries)
@@ -405,6 +517,19 @@ bool isInYearWindow(int month, int day, int fromMonth, int fromDay, int toMonth,
   return from <= to ? at >= from && at <= to : at >= from || at <= to;
 }
 
+/// The first start mark of [starts] at or after [time] (on the wall clock of
+/// [time]'s zone, or UTC with [utc]); null when programs run back to back.
+DateTime? nextStartMark(DateTime time, ProgramStarts starts, {bool utc = false}) {
+  final grid = starts.gridMinutes;
+  if (grid == null) return null;
+  final t = utc ? time.toUtc() : time.toLocal();
+  final minute = t.minute - t.minute % grid;
+  final floor = utc
+      ? DateTime.utc(t.year, t.month, t.day, t.hour, minute)
+      : DateTime(t.year, t.month, t.day, t.hour, minute);
+  return floor.isAtSameMomentAs(t) ? floor : floor.add(Duration(minutes: grid));
+}
+
 /// One channel's playout rules: its lineup and blocks.
 class ChannelPlayout {
   ChannelPlayout({
@@ -416,13 +541,46 @@ class ChannelPlayout {
     this.lateStartGrace = const Duration(minutes: 10),
     this.maxIdle = const Duration(days: 60),
     this.utc = false,
-  }) : blocks = {
+    this.programStarts = ProgramStarts.continuous,
+    Lineup? filler,
+    this.commercialBreaks = false,
+    this.breakMarks = const {},
+  }) : filler = filler ?? Lineup(const []),
+       blocks = {
          for (final b in blocks)
            if (!b.isEmpty) b.id: b,
        };
 
   /// Pool id of the channel's own lineup in [PlayoutState.rotations].
   static const lineupPoolId = 'lineup';
+
+  /// Pool id of the break clips in [PlayoutState.rotations].
+  static const fillerPoolId = 'filler';
+
+  /// When lineup programs may start. On a grid, the time from a program's
+  /// end to the next mark (or an earlier block) is a break: [filler] clips
+  /// that fit air back to back, and the rest is off air (the player counts
+  /// down to the next program). Programs are never cut to make a mark.
+  final ProgramStarts programStarts;
+
+  /// Break clips, each aired once before any repeats (a clip only airs when
+  /// it fits in what is left of the break).
+  final Lineup filler;
+
+  /// On a grid: episodes air in parts at their [breakMarks], with one clip
+  /// at each mark that fits in the slot's spare time (the rest stays at the
+  /// end), and programs shorter than [shortProgram] share a half hour, with
+  /// one clip between them.
+  final bool commercialBreaks;
+
+  /// Where to cut into each entry (by key), in order; entries without marks
+  /// play whole.
+  final Map<String, List<Duration>> breakMarks;
+
+  /// Programs shorter than this share a half hour.
+  static const shortProgram = Duration(minutes: 15);
+
+  bool get _commercials => commercialBreaks && programStarts != ProgramStarts.continuous;
 
   final String channelId;
   final Map<String, int> skippedAirings;
@@ -459,6 +617,16 @@ class ChannelPlayout {
     DateTime? until,
   }) {
     var state = saved ?? PlayoutState(cursor: now);
+    // A break saved while the channel was on a grid; off the grid now (or a
+    // movie channel), the next program starts where the last one ended.
+    if (programStarts == ProgramStarts.continuous && state.breakEnd != null) state = state.copy()..endBreak();
+    // Commercial breaks turned off: no more clips mid-episode or between
+    // shared programs (an episode under way still plays to its end).
+    if (!_commercials && (state.clipBy != null || state.groupEnd != null)) {
+      state = state.copy()
+        ..clipBy = null
+        ..groupEnd = null;
+    }
     final idle = now.difference(state.cursor);
     if (idle > maxIdle) {
       // What was on when the channel was last watched counts as aired, so
@@ -491,6 +659,12 @@ class ChannelPlayout {
     return s
       ..cursor = zoned(s.cursor)
       ..lastBlockStart = s.lastBlockStart == null ? null : zoned(s.lastBlockStart!)
+      ..breakEnd = s.breakEnd == null ? null : zoned(s.breakEnd!)
+      ..clipBy = s.clipBy == null ? null : zoned(s.clipBy!)
+      ..groupEnd = s.groupEnd == null ? null : zoned(s.groupEnd!)
+      ..part = s.part == null
+          ? null
+          : PendingPart(key: s.part!.key, offset: s.part!.offset, slotEnd: zoned(s.part!.slotEnd))
       ..active = active == null
           ? null
           : ActiveBlock(
@@ -539,6 +713,14 @@ class ChannelPlayout {
           final resume = skippedAirings[program.airingKey];
           if (resume != null && consumed.add(program.airingKey)) {
             skipped = program;
+            // A skipped episode part: the rest of the episode is skipped too,
+            // and the time to its slot's end is a break.
+            final part = s.part;
+            if (program.continues && part != null) {
+              s
+                ..endCommercials()
+                ..breakEnd = part.slotEnd;
+            }
             s.cursor = _zoned(
               DateTime.fromMillisecondsSinceEpoch(
                 resume.clamp(program.start.millisecondsSinceEpoch, program.end.millisecondsSinceEpoch),
@@ -577,15 +759,37 @@ class ChannelPlayout {
     final active = s.active;
     if (active != null) return (_stepBlock(s, active), false);
 
+    final breakEnd = s.breakEnd;
+    if (breakEnd != null) return (_stepBreak(s, breakEnd), false);
+
+    final clipBy = s.clipBy;
+    if (clipBy != null) return (_stepCommercial(s, clipBy), false);
+
+    final part = s.part;
+    if (part != null) return (_stepPart(s, part), false);
+
     final next = _nextOccurrence(s);
     if (next != null && !next.$2.isAfter(s.cursor)) {
       _beginBlock(s, next.$1, next.$2);
       return (null, false);
     }
 
-    // Before a block, only an item that ends in time may start.
-    final fitWithin = next == null ? null : next.$2.difference(s.cursor) + lateStartGrace;
+    // Before a block, only an item that ends in time may start; in a shared
+    // half hour, only one that ends with it.
+    var fitWithin = next == null ? null : next.$2.difference(s.cursor) + lateStartGrace;
+    final groupEnd = s.groupEnd;
+    if (groupEnd != null) {
+      final left = groupEnd.difference(s.cursor);
+      if (fitWithin == null || left < fitWithin) fitWithin = left;
+    }
     final entry = _takeLineup(s, fitWithin: fitWithin);
+    if (entry == null && groupEnd != null) {
+      // The half hour is full after all: its break, to the next mark.
+      s
+        ..groupEnd = null
+        ..breakEnd = _breakAfter(s.cursor, next?.$2);
+      return (null, false);
+    }
     if (entry == null) {
       if (seasons.isNotEmpty) {
         // Nothing for today's season: off air until tomorrow (or the next
@@ -604,8 +808,157 @@ class ChannelPlayout {
     }
 
     final start = s.cursor;
-    s.cursor = start.add(entry.duration);
+    final end = start.add(entry.duration);
+    final slotEnd = _breakAfter(end, next?.$2);
+    final marks = _commercials && slotEnd != null && groupEnd == null ? _marksOf(entry) : const <Duration>[];
+    if (marks.isNotEmpty && _clipFits(s, slotEnd!.difference(end))) {
+      // The first part, to the first mark; a commercial follows.
+      _cutAt(s, entry, marks.first, slotEnd);
+      return (
+        ScheduledProgram(entry: entry, start: start, end: s.cursor, source: ProgramSource.lineup, continues: true),
+        false,
+      );
+    }
+    s.cursor = end;
+    if (!_shareHalfHour(s, entry, next?.$2)) {
+      s
+        ..groupEnd = null
+        ..breakEnd = slotEnd;
+    }
     return (ScheduledProgram(entry: entry, start: start, end: s.cursor, source: ProgramSource.lineup), false);
+  }
+
+  /// [entry]'s break marks strictly inside it, in order.
+  List<Duration> _marksOf(ScheduleEntry entry) => [
+    for (final mark in breakMarks[entry.key] ?? const <Duration>[])
+      if (mark > Duration.zero && mark < entry.duration) mark,
+  ];
+
+  /// Whether a commercial of at most [spare] would air now. An episode is
+  /// only cut where one does, so its parts never follow each other directly.
+  /// Looked up on a copy; the real pick next step is the same clip.
+  bool _clipFits(PlayoutState s, Duration spare) =>
+      spare > Duration.zero && _take(s.copy(), fillerPoolId, filler, fitWithin: spare) != null;
+
+  /// End the part of [entry] under way at [mark] (from the cursor, which is
+  /// that far into it less where the part began): the rest is pending, and a
+  /// commercial that leaves room for it before [slotEnd] is due.
+  void _cutAt(PlayoutState s, ScheduleEntry entry, Duration mark, DateTime slotEnd, {Duration from = Duration.zero}) {
+    s
+      ..cursor = s.cursor.add(mark - from)
+      ..part = PendingPart(key: entry.key, offset: mark, slotEnd: slotEnd)
+      ..clipBy = slotEnd.subtract(entry.duration - mark);
+  }
+
+  /// After a short program [entry] (now ended at the cursor), whether
+  /// another short program fits in the rest of its half hour (and before
+  /// [nextBlock]); if so, the half hour is shared: one clip, then that
+  /// program.
+  bool _shareHalfHour(PlayoutState s, ScheduleEntry entry, DateTime? nextBlock) {
+    if (!_commercials || entry.duration >= shortProgram) return false;
+    final end = s.cursor;
+    final groupEnd = s.groupEnd ?? nextStartMark(end, ProgramStarts.halfHour, utc: utc)!;
+    if (!groupEnd.isAfter(end) || (nextBlock != null && nextBlock.isBefore(groupEnd))) return false;
+    // Look ahead on a copy: the real pick after the clip is the same one,
+    // as the clip's rotation is separate and leaves at least as much room.
+    final following = _takeLineup(s.copy(), fitWithin: groupEnd.difference(end));
+    if (following == null) return false;
+    s
+      ..groupEnd = groupEnd
+      ..clipBy = groupEnd.subtract(following.duration);
+    return true;
+  }
+
+  /// A commercial: one whole clip that ends by [clipBy], when one fits.
+  ScheduledProgram? _stepCommercial(PlayoutState s, DateTime clipBy) {
+    s.clipBy = null;
+    final left = clipBy.difference(s.cursor);
+    final clip = left > Duration.zero ? _take(s, fillerPoolId, filler, fitWithin: left) : null;
+    if (clip == null) return null;
+    final start = s.cursor;
+    s.cursor = start.add(clip.duration);
+    return ScheduledProgram(entry: clip, start: start, end: s.cursor, source: ProgramSource.filler);
+  }
+
+  /// The next part of an episode interrupted by a commercial: to its next
+  /// mark (another commercial follows), or to its end (then its break).
+  ScheduledProgram? _stepPart(PlayoutState s, PendingPart part) {
+    final entry = _lineupEntry(part.key);
+    if (entry == null || part.offset >= entry.duration) {
+      // No longer in the lineup: what is left of the slot is a break.
+      s
+        ..part = null
+        ..breakEnd = _breakAfter(s.cursor, _nextOccurrence(s)?.$2);
+      return null;
+    }
+    final start = s.cursor;
+    final mark = _marksOf(entry).where((m) => m > part.offset).firstOrNull;
+    final spare = part.slotEnd.difference(start.add(entry.duration - part.offset));
+    if (mark != null && _clipFits(s, spare)) {
+      _cutAt(s, entry, mark, part.slotEnd, from: part.offset);
+      return ScheduledProgram(
+        entry: entry,
+        start: start,
+        end: s.cursor,
+        entryOffset: part.offset,
+        source: ProgramSource.lineup,
+        continues: true,
+      );
+    }
+    s
+      ..part = null
+      ..cursor = start.add(entry.duration - part.offset);
+    s.breakEnd = _breakAfter(s.cursor, _nextOccurrence(s)?.$2);
+    return ScheduledProgram(
+      entry: entry,
+      start: start,
+      end: s.cursor,
+      entryOffset: part.offset,
+      source: ProgramSource.lineup,
+    );
+  }
+
+  /// The lineup entry (of the channel's lineup or any season) with [key].
+  ScheduleEntry? _lineupEntry(String key) {
+    final entry = lineup.byKey[key];
+    if (entry != null) return entry;
+    for (final season in seasons) {
+      if (season.lineup.byKey[key] case final found?) return found;
+    }
+    return null;
+  }
+
+  /// One step of a break: the next clip that fits in what is left of it, or,
+  /// when none does, off air until it ends.
+  ScheduledProgram? _stepBreak(PlayoutState s, DateTime breakEnd) {
+    final left = breakEnd.difference(s.cursor);
+    final before = s.rotations[fillerPoolId]?.copy();
+    var clip = left > Duration.zero ? _take(s, fillerPoolId, filler, fitWithin: left) : null;
+    if (clip != null && clip.key == s.breakClip) {
+      // Only the clip just shown fits (a small collection): the countdown
+      // instead of the same clip twice in a row.
+      s.rotations[fillerPoolId] = before!;
+      clip = null;
+    }
+    if (clip == null) {
+      if (s.cursor.isBefore(breakEnd)) s.cursor = breakEnd;
+      s.endBreak();
+      return null;
+    }
+    s.breakClip = clip.key;
+    final start = s.cursor;
+    s.cursor = start.add(clip.duration);
+    return ScheduledProgram(entry: clip, start: start, end: s.cursor, source: ProgramSource.filler);
+  }
+
+  /// The end of the break after a lineup program ending at [end]: the next
+  /// start mark, or [nextBlock] when that comes first. Null when the next
+  /// program may start at [end] (no grid, already on a mark, or a block due).
+  DateTime? _breakAfter(DateTime end, DateTime? nextBlock) {
+    final mark = nextStartMark(end, programStarts, utc: utc);
+    if (mark == null || !mark.isAfter(end)) return null;
+    if (nextBlock != null && nextBlock.isBefore(mark)) return nextBlock.isAfter(end) ? nextBlock : null;
+    return mark;
   }
 
   ScheduledProgram? _stepBlock(PlayoutState s, ActiveBlock active) {

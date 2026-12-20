@@ -6,6 +6,7 @@
 library;
 
 import '../media/media_item.dart';
+import 'commercial_breaks.dart' as commercial;
 
 // ---------------------------------------------------------------------------
 // Rules
@@ -18,6 +19,7 @@ class MovieRule {
     this.genres = const [],
     this.yearFrom,
     this.yearTo,
+    this.decades = const [],
     this.minRating,
     this.maxDurationMinutes,
     this.unwatchedOnly = false,
@@ -25,12 +27,40 @@ class MovieRule {
     this.serverIds = const [],
   });
 
+  /// The rule for movies from any of [decades] (first years, e.g. 1980);
+  /// none = any year. [yearFrom] and [yearTo] span them all, and [decades]
+  /// is kept only when some decade in between is left out, so builds that
+  /// predate it still read an unbroken run exactly.
+  factory MovieRule.ofDecades(Set<int> decades) {
+    final sorted = decades.toList()..sort();
+    final unbroken = sorted.isEmpty || sorted.last - sorted.first == (sorted.length - 1) * 10;
+    return MovieRule(
+      yearFrom: sorted.firstOrNull,
+      yearTo: sorted.isEmpty ? null : sorted.last + 9,
+      decades: unbroken ? const [] : sorted,
+    );
+  }
+
   /// Genre names, matched case-insensitively. Empty = any genre.
   final List<String> genres;
 
   /// Inclusive release-year bounds.
   final int? yearFrom;
   final int? yearTo;
+
+  /// Decades (first years) allowed inside the year bounds. Empty = all of
+  /// them.
+  final List<int> decades;
+
+  /// The decades this rule draws from, in order: [decades], or every decade
+  /// of a year range that covers whole ones. Empty for any year, and for a
+  /// range that cuts through a decade.
+  List<int> get chosenDecades {
+    if (decades.isNotEmpty) return decades.toList()..sort();
+    final from = yearFrom, to = yearTo;
+    if (from == null || to == null || from % 10 != 0 || to % 10 != 9) return const [];
+    return [for (var d = from; d < to; d += 10) d];
+  }
 
   /// Minimum rating on the server's 0–10 scale.
   final double? minRating;
@@ -52,7 +82,9 @@ class MovieRule {
   /// not always include them, and the resolver already asks the server to
   /// filter by genre.
   bool matches(MediaItem item) {
-    if (!_inYearRange(item.year, yearFrom, yearTo)) return false;
+    final year = item.year;
+    if (!_inYearRange(year, yearFrom, yearTo)) return false;
+    if (decades.isNotEmpty && (year == null || !decades.contains(year - year % 10))) return false;
     if (minRating != null) {
       final rating = item.rating;
       if (rating == null || rating < minRating!) return false;
@@ -70,6 +102,7 @@ class MovieRule {
     if (genres.isNotEmpty) 'genres': genres,
     if (yearFrom != null) 'yearFrom': yearFrom,
     if (yearTo != null) 'yearTo': yearTo,
+    if (decades.isNotEmpty) 'decades': decades,
     if (minRating != null) 'minRating': minRating,
     if (maxDurationMinutes != null) 'maxDurationMinutes': maxDurationMinutes,
     if (unwatchedOnly) 'unwatchedOnly': true,
@@ -81,6 +114,11 @@ class MovieRule {
     genres: _stringList(json['genres']),
     yearFrom: _int(json['yearFrom']),
     yearTo: _int(json['yearTo']),
+    decades: [
+      if (json['decades'] case final List<Object?> list)
+        for (final d in list)
+          if (d is num) d.toInt(),
+    ],
     minRating: (json['minRating'] as num?)?.toDouble(),
     maxDurationMinutes: _int(json['maxDurationMinutes']),
     unwatchedOnly: json['unwatchedOnly'] == true,
@@ -628,6 +666,100 @@ enum ChannelKind {
   static ChannelKind? fromId(Object? id) => values.where((v) => v.id == id).firstOrNull;
 }
 
+/// When a channel's programs may start. On a grid, a program that ends
+/// between marks is followed by a break until the next mark; programs are
+/// never cut short to make a mark.
+enum ProgramStarts {
+  /// Back to back, whenever the previous one ends (the default).
+  continuous('continuous', null),
+
+  /// On the hour and half hour (:00 and :30).
+  halfHour('halfHour', 30),
+
+  /// On the hour (:00).
+  hourly('hourly', 60);
+
+  const ProgramStarts(this.id, this.gridMinutes);
+
+  /// Persisted form; never rename.
+  final String id;
+
+  /// Minutes between start marks; null when programs run back to back.
+  final int? gridMinutes;
+
+  static ProgramStarts fromId(Object? id) => values.firstWhere((v) => v.id == id, orElse: () => continuous);
+}
+
+/// Where the clips that fill a grid channel's breaks come from.
+sealed class BreakClipSource {
+  const BreakClipSource();
+
+  /// Saved as the channel's `breakFiller` (a Plex collection, the original
+  /// form) or `breakClips: "archive"`.
+  static BreakClipSource? fromChannelJson(Map<String, Object?> json) {
+    if (json['breakClips'] == 'archive') {
+      final categories = json['breakClipCategories'];
+      return ArchiveBreakClips(
+        match: ArchiveClipMatch.fromId(json['breakClipMatch']),
+        categories: [
+          if (categories is List)
+            for (final c in categories)
+              if (c is String) c,
+        ],
+      );
+    }
+    final plex = json['breakFiller'];
+    return plex is Map ? PlexBreakClips(CollectionSource.fromJson(plex.cast<String, Object?>())) : null;
+  }
+
+  Map<String, Object?> toChannelJson() => switch (this) {
+    PlexBreakClips(:final collection) => {'breakFiller': collection.toJson()},
+    ArchiveBreakClips(:final match, :final categories) => {
+      'breakClips': 'archive',
+      if (match != ArchiveClipMatch.channel) 'breakClipMatch': match.id,
+      if (match == ArchiveClipMatch.categories) 'breakClipCategories': categories,
+    },
+  };
+}
+
+/// Which Internet Archive clips a channel airs in its breaks.
+enum ArchiveClipMatch {
+  /// Clips that suit the channel: its era and its audience (the default).
+  channel('channel'),
+
+  /// Any clip.
+  any('any'),
+
+  /// Clips of the categories the viewer picked.
+  categories('categories');
+
+  const ArchiveClipMatch(this.id);
+
+  /// Persisted form; never rename.
+  final String id;
+
+  static ArchiveClipMatch fromId(Object? id) => values.firstWhere((v) => v.id == id, orElse: () => channel);
+}
+
+/// A collection's clips (commercials, trailers, shorts) on a media server.
+final class PlexBreakClips extends BreakClipSource {
+  const PlexBreakClips(this.collection);
+
+  final CollectionSource collection;
+}
+
+/// Vintage commercials from the Internet Archive, streamed through the
+/// channel's break service; no media server needed.
+final class ArchiveBreakClips extends BreakClipSource {
+  const ArchiveBreakClips({this.match = ArchiveClipMatch.channel, this.categories = const []});
+
+  /// Which of the service's clips this channel airs.
+  final ArchiveClipMatch match;
+
+  /// The categories picked, when [match] is [ArchiveClipMatch.categories].
+  final List<String> categories;
+}
+
 /// One season or holiday of a seasonal channel, every year from
 /// [fromMonth]/[fromDay] through [toMonth]/[toDay]. Its movies and episodes
 /// are those with one of its [tags] or [genres], or whose title or
@@ -931,10 +1063,50 @@ class VirtualChannel {
     this.bug,
     this.hiddenPrograms = const {},
     this.skippedAirings = const {},
+    this.programStarts = ProgramStarts.continuous,
+    this.breakClips,
+    this.commercialBreaks = false,
+    this.breakService,
   });
 
   /// The logo in a corner while it plays; null for Ztv's own.
   final ChannelBug? bug;
+
+  /// When programs start as saved: back to back, or on a half-hour or hour
+  /// grid with breaks between. Read [effectiveProgramStarts] to schedule.
+  final ProgramStarts programStarts;
+
+  /// When programs actually start. Movie channels always run back to back at
+  /// each movie's own length, whatever an older save says.
+  ProgramStarts get effectiveProgramStarts => offersBreaks(effectiveKind) ? programStarts : ProgramStarts.continuous;
+
+  /// Whether channels of [kind] can start programs on a grid, with breaks.
+  static bool offersBreaks(ChannelKind kind) => switch (kind) {
+    ChannelKind.movieFilters || ChannelKind.pickedMovies => false,
+    ChannelKind.oneShow || ChannelKind.shows || ChannelKind.seasonal => true,
+  };
+
+  /// Short clips (commercials, trailers, shorts) that fill the breaks of a
+  /// channel on a grid; without them (or for what they leave over) a
+  /// "Coming up" countdown fills the break.
+  final BreakClipSource? breakClips;
+
+  /// Opted in to commercial breaks inside episodes (where the break service
+  /// detected them for certain), and to short programs sharing a half hour.
+  /// Read [effectiveCommercialBreaks] to schedule.
+  final bool commercialBreaks;
+
+  /// The break service's address as typed (`http://host:3142`, or its
+  /// `breaks.json`): break marks, and Internet Archive clips.
+  final String? breakService;
+
+  /// The break service's base URL, when one is set and valid.
+  Uri? get breakServiceBase => commercial.breakServiceBase(breakService);
+
+  /// Whether episodes air in parts around commercial breaks: opted in, on a
+  /// grid, with a break service to say where.
+  bool get effectiveCommercialBreaks =>
+      commercialBreaks && effectiveProgramStarts != ProgramStarts.continuous && breakServiceBase != null;
 
   /// Stable item/show identity to display name, across every pool in this channel.
   final Map<String, String> hiddenPrograms;
@@ -995,6 +1167,11 @@ class VirtualChannel {
     bool clearBug = false,
     Map<String, String>? hiddenPrograms,
     Map<String, int>? skippedAirings,
+    ProgramStarts? programStarts,
+    BreakClipSource? breakClips,
+    bool clearBreakClips = false,
+    bool? commercialBreaks,
+    String? breakService,
   }) => VirtualChannel(
     id: id,
     hiddenPrograms: hiddenPrograms ?? this.hiddenPrograms,
@@ -1008,6 +1185,10 @@ class VirtualChannel {
     seasonal: seasonal ?? this.seasonal,
     holidayEpisodes: holidayEpisodes ?? this.holidayEpisodes,
     bug: clearBug ? null : bug ?? this.bug,
+    programStarts: programStarts ?? this.programStarts,
+    breakClips: clearBreakClips ? null : breakClips ?? this.breakClips,
+    commercialBreaks: commercialBreaks ?? this.commercialBreaks,
+    breakService: breakService ?? this.breakService,
   );
 
   Map<String, Object?> toJson() => {
@@ -1023,6 +1204,10 @@ class VirtualChannel {
     if (seasonal != null) 'seasonal': seasonal!.toJson(),
     if (holidayEpisodes.enabled || holidayEpisodes.excluded.isNotEmpty) 'holidayEpisodes': holidayEpisodes.toJson(),
     if (bug != null) 'bug': bug!.toJson(),
+    if (programStarts != ProgramStarts.continuous) 'programStarts': programStarts.id,
+    ...?breakClips?.toChannelJson(),
+    if (commercialBreaks) 'commercialBreaks': true,
+    if (breakService case final service? when service.trim().isNotEmpty) 'breakService': service.trim(),
   };
 
   factory VirtualChannel.fromJson(Map<String, Object?> json) {
@@ -1047,6 +1232,10 @@ class VirtualChannel {
           : const HolidayEpisodes(),
       countsTowardHistory: json['countsTowardHistory'] == true,
       bug: ChannelBug.fromJson(json['bug']),
+      programStarts: ProgramStarts.fromId(json['programStarts']),
+      breakClips: BreakClipSource.fromChannelJson(json),
+      commercialBreaks: json['commercialBreaks'] == true,
+      breakService: json['breakService'] is String ? json['breakService'] as String : null,
       blocks: [
         if (rawBlocks is List)
           for (final b in rawBlocks)

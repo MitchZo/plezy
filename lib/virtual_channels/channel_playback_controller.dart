@@ -94,6 +94,21 @@ abstract interface class ChannelPlaybackController {
   /// what plays matches the guide.
   DateTime? get startsAt;
 
+  /// While a break clip plays: the channel's next program and its start
+  /// ([ChannelPeek.next], [ChannelPeek.nextStart]), for the "Up next" strip.
+  /// Null for the channel's own programs.
+  ChannelPeek? get upNext;
+
+  /// Where in the item this program stops for a commercial break, when it
+  /// stops before the item's end (an episode aired in parts); null when it
+  /// plays to the end. The player moves on ([afterProgram]) on reaching it.
+  Duration? get cutAt;
+
+  /// A break clip could not play: the program the break leads to, held
+  /// behind the "Coming up" countdown until its start (or joined partway in
+  /// when it has started). Null when nothing follows.
+  Future<ChannelTuneTarget?> skipBreak();
+
   /// What to play after [finished] ended: the program on air now, joined
   /// partway in, or, when [finished] is still scheduled (it ended early, e.g.
   /// after a seek), the program after it from the start. Null when nothing

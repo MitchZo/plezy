@@ -513,7 +513,11 @@ extension _VideoPlayerReloadMethods on VideoPlayerScreenState {
       // reused per item, so a cross-source carry keeps only its semantics —
       // an identity match against a reused id would latch by ordinal and
       // bypass the evidence bands' ambiguity decline.
-      final initializationAudioTrack = preservesRequestedSubtitleSource || currentAudioTrack == null
+      // A channel's next program is unrelated to the last one: its audio
+      // language is not carried, so one dubbed program cannot switch the rest.
+      final initializationAudioTrack = isItemChange && _channel != null
+          ? null
+          : preservesRequestedSubtitleSource || currentAudioTrack == null
           ? currentAudioTrack
           : itemAgnosticAudioCarry(currentAudioTrack);
       try {

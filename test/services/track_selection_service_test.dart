@@ -134,12 +134,18 @@ class _StubPlayer implements Player {
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
-TrackSelectionService _svc({MediaItem? metadata, MediaServerUserProfile? profile, MediaSourceInfo? info}) {
+TrackSelectionService _svc({
+  MediaItem? metadata,
+  MediaServerUserProfile? profile,
+  MediaSourceInfo? info,
+  bool? englishOriginal,
+}) {
   return TrackSelectionService(
     player: _StubPlayer(),
     metadata: metadata ?? _meta(),
     profileSettings: profile,
     plexMediaInfo: info,
+    englishOriginal: englishOriginal,
   );
 }
 
@@ -280,6 +286,55 @@ void main() {
       final result = _svc(info: info).selectAudioTrack(tracks, _audio('source:9', lang: 'swe'));
       expect(result!.priority, TrackSelectionPriority.serverSelected);
       expect(result.track.language, 'eng');
+    });
+
+    group('an English-made title', () {
+      // A dub first in the file, and the one the server selected.
+      final tracks = [_audio('1', lang: 'spa'), _audio('2', lang: 'eng')];
+      final info = _info(
+        audio: [
+          _plexAudio(1, language: 'spa', languageCode: 'spa', selected: true),
+          _plexAudio(2, language: 'eng', languageCode: 'eng'),
+        ],
+      );
+
+      test('plays its English audio over the server-selected dub', () {
+        final result = _svc(info: info, englishOriginal: true).selectAudioTrack(tracks, null);
+        expect(result!.priority, TrackSelectionPriority.originalLanguage);
+        expect(result.track.language, 'eng');
+      });
+
+      test('a foreign title keeps the track the server selected', () {
+        final result = _svc(info: info, englishOriginal: false).selectAudioTrack(tracks, null);
+        expect(result!.priority, TrackSelectionPriority.serverSelected);
+        expect(result.track.language, 'spa');
+      });
+
+      test('a title of unknown origin keeps the track the server selected', () {
+        final result = _svc(info: info).selectAudioTrack(tracks, null);
+        expect(result!.track.language, 'spa');
+      });
+
+      test("the viewer's own pick still wins", () {
+        final result = _svc(info: info, englishOriginal: true).selectAudioTrack(tracks, _audio('1', lang: 'spa'));
+        expect(result!.priority, TrackSelectionPriority.navigation);
+        expect(result.track.language, 'spa');
+      });
+
+      test('skips an English commentary for the English feature track', () {
+        final withCommentary = [
+          _audio('1', lang: 'spa'),
+          _audio('2', lang: 'eng', title: 'Director Commentary'),
+          _audio('3', lang: 'eng'),
+        ];
+        final result = _svc(englishOriginal: true).selectAudioTrack(withCommentary, null);
+        expect(result!.track.id, '3');
+      });
+
+      test('with no English track, falls through to the usual choice', () {
+        final result = _svc(info: info, englishOriginal: true).selectAudioTrack([_audio('1', lang: 'spa')], null);
+        expect(result!.track.language, 'spa');
+      });
     });
 
     test('a demoted cross-item carry cannot latch a reused native id', () {

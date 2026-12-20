@@ -47,6 +47,8 @@ extension _PlexVideoControlsKeyEventMethods on _PlexVideoControlsState {
       _showControlsWithFocus(requestFocus: requestFocus);
       return;
     }
+    // A broadcast channel has nothing to pause: Select opens its guide.
+    if (!_showControls && widget.isBroadcast && (widget.onBroadcastGuide?.call() ?? false)) return;
     // Skip-Intro is the primary action only while the chrome is down and the
     // button is the sole affordance on screen; with the OSD up it is a real
     // focusable control and Select must stay "toggle playback".
@@ -189,7 +191,7 @@ extension _PlexVideoControlsKeyEventMethods on _PlexVideoControlsState {
     // stays down and subtitles stay readable (#1676).
     final globalCommand = _playPauseActivation(event);
     if (globalCommand != null) {
-      unawaited(_playOrPause(command: globalCommand));
+      if (!_openBroadcastGuideForTransport()) unawaited(_playOrPause(command: globalCommand));
       return true; // Event handled, stop propagation
     }
 
@@ -289,7 +291,7 @@ extension _PlexVideoControlsKeyEventMethods on _PlexVideoControlsState {
     // command with a centred transient disc instead (#1676).
     if (transportCommand != null) {
       if ((videoPlayerNavigationPreference() || isMobile) && event is KeyDownEvent) {
-        unawaited(_playOrPause(command: transportCommand));
+        if (!_openBroadcastGuideForTransport()) unawaited(_playOrPause(command: transportCommand));
       }
       return KeyEventResult.handled;
     }
@@ -332,16 +334,6 @@ extension _PlexVideoControlsKeyEventMethods on _PlexVideoControlsState {
           if (shouldStartHiddenDirectionalSeek(event)) {
             _hiddenDirectionalSeek(forward: key == LogicalKeyboardKey.arrowRight, isRepeat: event is KeyRepeatEvent);
           }
-        } else if (key.isDownKey &&
-            widget.isBroadcast &&
-            event is KeyDownEvent &&
-            (widget.onBroadcastDown?.call() ?? false)) {
-          // Down moved focus into the channel's credits prompt.
-        } else if (key.isUpKey &&
-            widget.isBroadcast &&
-            event is KeyDownEvent &&
-            (widget.onBroadcastUp?.call() ?? false)) {
-          // Up opened the channel's mini guide.
         } else {
           _flushHiddenDirectionalSeek();
           _showControlsWithFocus();
@@ -374,6 +366,15 @@ extension _PlexVideoControlsKeyEventMethods on _PlexVideoControlsState {
     final result = _dispatchShortcut(event, onSkipMarker: _performAutoSkip);
     if (!consumeToPreventLeak) return result;
     return result == KeyEventResult.ignored ? KeyEventResult.handled : result;
+  }
+
+  /// Play/pause on a broadcast channel that is playing: the viewer cannot
+  /// pause it, so the key opens the channel's guide instead. False when this
+  /// is not such a channel (or it is stopped, and the key should start it).
+  bool _openBroadcastGuideForTransport() {
+    if (!widget.isBroadcast || !widget.player.state.playing) return false;
+    widget.onBroadcastGuide?.call();
+    return true;
   }
 
   /// Next or previous channel on a broadcast (virtual) channel, where the

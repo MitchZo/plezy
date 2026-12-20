@@ -21,13 +21,25 @@ extension _VideoPlayerVirtualChannelMethods on VideoPlayerScreenState {
     if (pausedAt == null) return currentPlayer.play();
     final target = currentPlayer.state.position + DateTime.now().difference(pausedAt);
     final duration = currentPlayer.state.duration;
-    if (duration > Duration.zero && target >= duration - const Duration(seconds: 5)) {
+    final cut = _channel?.cutAt;
+    if ((duration > Duration.zero && target >= duration - const Duration(seconds: 5)) ||
+        (cut != null && target >= cut)) {
       await _tuneVirtualChannel(0);
       return;
     }
     await _performSeekPlayback(target);
     if (!mounted || player != currentPlayer) return;
     await currentPlayer.play();
+  }
+
+  /// The channel program reached its cut ([ChannelPlaybackController.cutAt]):
+  /// a commercial break interrupts the episode, so move on as if it ended.
+  void _checkChannelCut(Duration position) {
+    final cut = _channel?.cutAt;
+    if (cut == null || position < cut || _channelChanging || _channelComingUp != null || _shuttingDown) return;
+    if (_episode.completionLatch.triggered) return;
+    _episode.completionLatch.latch();
+    unawaited(_tuneVirtualChannel(0));
   }
 
   /// Leave the current program of a virtual channel: for what the channel
@@ -169,6 +181,20 @@ extension _VideoPlayerVirtualChannelMethods on VideoPlayerScreenState {
       return true;
     }
     if (outcome == MediaReloadOutcome.superseded) return false;
+    if (target.controller.upNext != null) {
+      // A break clip that would not play (an Archive clip the break service
+      // could not get, say): skip the break, to the program it leads to,
+      // behind the countdown until it starts.
+      appLogger.w('Virtual channel: a break clip would not play ($outcome); skipping the break');
+      ChannelTuneTarget? after;
+      try {
+        after = await target.controller.skipBreak();
+      } catch (e, st) {
+        appLogger.w('Virtual channel: could not skip a break', error: e, stackTrace: st);
+      }
+      if (!mounted || _shuttingDown) return false;
+      if (after != null && after.controller.upNext == null) return _playChannelTarget(after);
+    }
     // Rejected or failed: anything the attempt started on the new program's
     // server ends, and a new player takes over.
     appLogger.w('Virtual channel: could not change in place ($outcome); opening a new player');
@@ -178,6 +204,8 @@ extension _VideoPlayerVirtualChannelMethods on VideoPlayerScreenState {
   }
 
   ChannelPeek _peekOf(ChannelTuneTarget target) {
+    // A break clip: the banner names the channel and what airs next.
+    if (target.controller.upNext case final upNext?) return upNext;
     final start = target.controller.startsAt ?? DateTime.now().subtract(target.offset);
     final length = Duration(milliseconds: target.item.durationMs ?? 0);
     return ChannelPeek(
@@ -291,7 +319,7 @@ extension _VideoPlayerVirtualChannelMethods on VideoPlayerScreenState {
     if (currentPlayer != null && !currentPlayer.state.playing) unawaited(_playWithPlaybackIntent(currentPlayer));
   }
 
-  /// Open the mini guide (Up with the controls hidden); false when there is
+  /// Open the mini guide (Select or play/pause with the controls hidden); false when there is
   /// no channel or no other channel to show.
   bool _openMiniGuide() {
     if (_channel == null || _miniGuideOpen) return false;
@@ -302,7 +330,29 @@ extension _VideoPlayerVirtualChannelMethods on VideoPlayerScreenState {
   }
 
   void _closeMiniGuide() {
+    _miniGuideOpenedByBack = false;
     if (_miniGuideOpen) _setPlayerState(() => _miniGuideOpen = false);
+  }
+
+  /// Back pressed by the viewer. On a channel picked in the mini guide the
+  /// first Back goes back to the guide; the next one leaves the player.
+  Future<void> _handleViewerBack() async {
+    if (_backReturnsToMiniGuide) {
+      _backReturnsToMiniGuide = false;
+      if (_openMiniGuide()) {
+        _miniGuideOpenedByBack = true;
+        return;
+      }
+    }
+    await _handleBackButton();
+  }
+
+  /// Back pressed in the mini guide: closes it, and leaves the player too
+  /// when Back was what opened it.
+  void _backFromMiniGuide() {
+    final leave = _miniGuideOpenedByBack;
+    _closeMiniGuide();
+    if (leave) unawaited(_handleBackButton());
   }
 
   /// The channel on screen couldn't play: tune it in again, to what airs
@@ -341,7 +391,10 @@ extension _VideoPlayerVirtualChannelMethods on VideoPlayerScreenState {
         return;
       }
       timing.mark('schedule');
-      if (!quiet) _showChannelBanner(_peekOf(target));
+      if (!quiet) {
+        _showChannelBanner(_peekOf(target));
+        _backReturnsToMiniGuide = true;
+      }
       await _playChannelTarget(target);
     } finally {
       _channelChanging = false;
@@ -386,8 +439,12 @@ extension _VideoPlayerVirtualChannelMethods on VideoPlayerScreenState {
     );
   }
 
-  /// Move focus into the credits prompt when it is showing.
-  bool _focusChannelCreditsPrompt() => _channelCreditsKey.currentState?.takeFocus() ?? false;
+  /// Open the "Seen it?" card for the program on air (from the options),
+  /// in place of the options.
+  void _openChannelSeenIt() {
+    if (_channelCreditsKey.currentState?.open() != true) return;
+    if (_chromeController.controlsVisible) _chromeController.toggle();
+  }
 
   /// The server the program on air comes from, or null when it is offline.
   MediaServerClient? _channelItemClient() => _onlineClientFor(_currentMetadata.serverId);

@@ -711,7 +711,21 @@ extension _VideoPlayerOpenMethods on VideoPlayerScreenState {
         if (mounted) showAppSnackBar(context, message, duration: duration);
       },
       playbackRateOwnedExternally: _watchTogetherOwnsPlaybackRate,
+      resolveEnglishOriginal: () => _resolveEnglishOriginal(metadata, mediaClient),
     );
+  }
+
+  /// Whether [item] was made in English, from its production countries; an
+  /// episode's are its show's, asked for once per show. Null when unknown.
+  Future<bool?> _resolveEnglishOriginal(MediaItem item, MediaServerClient? client) async {
+    final own = isEnglishOriginal(item.countries);
+    if (own != null) return own;
+    final ownerId = item.kind == MediaKind.episode ? item.grandparentId : item.id;
+    if (ownerId == null || client == null) return null;
+    final key = '${item.serverId}:$ownerId';
+    if (_englishOriginalByOwner.containsKey(key)) return _englishOriginalByOwner[key];
+    final owner = await client.fetchItem(ownerId).timeout(const Duration(seconds: 4));
+    return _englishOriginalByOwner[key] = isEnglishOriginal(owner?.countries);
   }
 
   /// Drop the previous item's scrub-preview source and kick off the async
