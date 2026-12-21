@@ -2,7 +2,8 @@
 /// each with what's on now (with time left) and what's next, so a viewer can
 /// see what's on elsewhere without leaving. Up and Down move through the
 /// channels, Left and Right through later programs, Select tunes, Back
-/// closes; it closes by itself after a few idle seconds.
+/// closes; it closes by itself after a few idle seconds. Holding Select
+/// opens a program's details, where it can also be hidden from its channel.
 library;
 
 import 'dart:async';
@@ -16,6 +17,7 @@ import '../../focus/dpad_select_long_press_controller.dart';
 import '../../focus/key_event_utils.dart';
 import '../../i18n/strings.g.dart';
 import '../../media/media_item.dart';
+import '../../media/media_kind.dart';
 import '../../media/media_server_client.dart';
 import '../../utils/formatters.dart';
 import '../../widgets/optimized_media_image.dart';
@@ -40,6 +42,7 @@ class MiniGuide extends StatefulWidget {
     required this.onTune,
     required this.onLater,
     required this.onClose,
+    this.onHide,
     this.onBack,
     this.now = DateTime.now,
   });
@@ -55,6 +58,10 @@ class MiniGuide extends StatefulWidget {
 
   /// Close the guide (focus has already gone back to the player).
   final VoidCallback onClose;
+  /// Never play a program on its channel again (with [wholeShow], its whole
+  /// show), from its details. Null: the details offer no such thing.
+  final void Function(VirtualChannel channel, GuideProgram program, {required bool wholeShow})? onHide;
+
 
   /// Back pressed in the guide; [onClose] when not given.
   final VoidCallback? onBack;
@@ -79,6 +86,18 @@ class _MiniGuideState extends State<MiniGuide> {
 
   /// Holding Select opens the highlighted program's details.
   final _selectPress = DpadSelectLongPressController();
+
+  /// The details' highlighted action (Left and Right move it): Close first.
+  int _detailsAction = 0;
+
+  /// What the details offer for [details], Close first.
+  List<_DetailsAction> _actionsFor(({VirtualChannel channel, GuideProgram program}) details) => [
+    _DetailsAction.close,
+    if (widget.onHide != null) ...[
+      _DetailsAction.hide,
+      if (showKeyOf(details.program.item) != null) _DetailsAction.hideShow,
+    ],
+  ];
 
   /// The program whose details are open, over the guide.
   ({VirtualChannel channel, GuideProgram program})? _details;
@@ -250,11 +269,15 @@ class _MiniGuideState extends State<MiniGuide> {
     if (shown == null) return;
     // Reading takes a while: the guide stays up until the details close.
     _idle?.cancel();
-    setState(() => _details = (channel: _channels[_focus], program: shown));
+    setState(() {
+      _details = (channel: _channels[_focus], program: shown);
+      _detailsAction = 0;
+    });
   }
 
-  /// With the details open: Up and Down scroll them; Back or Select closes
-  /// them, back to the guide.
+  /// With the details open: Up and Down scroll them; Left and Right choose
+  /// an action (Close first) and Select does it; Back closes them, back to
+  /// the guide.
   KeyEventResult _onDetailsKey(KeyEvent event) {
     void close() {
       _selectPress.reset();
@@ -266,8 +289,21 @@ class _MiniGuideState extends State<MiniGuide> {
     final key = event.logicalKey;
     // The release of the long press that opened them is not a close.
     if (event is KeyUpEvent) return KeyEventResult.handled;
+    final details = _details!;
+    final actions = _actionsFor(details);
     if (key.isSelectKey && event is KeyDownEvent) {
-      close();
+      final action = actions[_detailsAction < actions.length ? _detailsAction : 0];
+      if (action == _DetailsAction.close) {
+        close();
+      } else {
+        _selectPress.reset();
+        _idle?.cancel();
+        _release();
+        widget.onHide?.call(details.channel, details.program, wholeShow: action == _DetailsAction.hideShow);
+      }
+    } else if ((key.isLeftKey || key.isRightKey) && event is KeyDownEvent) {
+      final next = _detailsAction + (key.isRightKey ? 1 : -1);
+      if (next >= 0 && next < actions.length) setState(() => _detailsAction = next);
     } else if ((key.isUpKey || key.isDownKey) && _detailsScroll.hasClients) {
       final position = _detailsScroll.position;
       final target = (position.pixels + (key.isDownKey ? 80 : -80)).clamp(0.0, position.maxScrollExtent).toDouble();
@@ -330,7 +366,7 @@ class _MiniGuideState extends State<MiniGuide> {
                       ],
                     ),
                   ),
-                  if (_details case final details?)
+                  if (_details case final details?) ...[
                     _ProgramDetails(
                       channel: details.channel,
                       program: details.program,
@@ -338,7 +374,13 @@ class _MiniGuideState extends State<MiniGuide> {
                       is24Hour: is24Hour,
                       scroll: _detailsScroll,
                       client: widget.provider.clientFor(details.program.item.serverId),
-                    )
+                    ),
+                    _DetailsActions(
+                      actions: _actionsFor(details),
+                      selected: _detailsAction,
+                      item: details.program.item,
+                    ),
+                  ]
                   else
                     for (final index in rows)
                       _GuideRow(
@@ -540,6 +582,53 @@ class _GuideRow extends StatelessWidget {
 
 /// A program's full details, opened by holding Select on its row: show,
 /// episode, season and number, run time, year, rating, genres, when and
+enum _DetailsAction { close, hide, hideShow }
+
+/// The details' actions in a row, the highlighted one in yellow.
+class _DetailsActions extends StatelessWidget {
+  const _DetailsActions({required this.actions, required this.selected, required this.item});
+
+  final List<_DetailsAction> actions;
+  final int selected;
+  final MediaItem item;
+
+  @override
+  Widget build(BuildContext context) {
+    final vc = t.virtualChannels;
+    String label(_DetailsAction action) => switch (action) {
+      _DetailsAction.close => vc.detailsClose,
+      _DetailsAction.hide => item.kind == MediaKind.episode ? vc.hideEpisode : vc.hideMovie,
+      _DetailsAction.hideShow => vc.hideSeries,
+    };
+    return Padding(
+      padding: const EdgeInsets.only(top: 6),
+      child: Row(
+        children: [
+          for (final (index, action) in actions.indexed) ...[
+            if (index > 0) const SizedBox(width: 6),
+            Flexible(
+              child: ZtvBox(
+                tone: index == selected ? ZtvTone.badge : ZtvTone.cell,
+                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                child: Text(
+                  label(action),
+                  maxLines: 1,
+                  overflow: .ellipsis,
+                  style: Ztv.text(
+                    15,
+                    weight: FontWeight.w700,
+                    color: index == selected ? Ztv.ink : Ztv.white,
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
 /// where it airs, and the whole description (Up and Down scroll it).
 class _ProgramDetails extends StatelessWidget {
   const _ProgramDetails({

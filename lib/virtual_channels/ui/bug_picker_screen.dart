@@ -12,7 +12,6 @@ import '../../focus/focusable_wrapper.dart';
 import '../../i18n/strings.g.dart';
 import '../../theme/mono_tokens.dart';
 import '../channel_bugs.dart';
-import '../hub/hub_client.dart';
 import '../virtual_channel.dart';
 import '../virtual_channels_provider.dart';
 import 'channel_bug_overlay.dart';
@@ -39,7 +38,8 @@ class _BugPickerScreenState extends State<BugPickerScreen> {
   late String? _file = widget.current?.file;
   late BugStyle _style = widget.current?.style ?? BugStyle.asIs;
   late BugCorner _corner = widget.current?.corner ?? BugCorner.topRight;
-  List<HubBug>? _bugs;
+  /// Every bug to choose from: the app's own and the hub's.
+  List<String> _names = const [];
   bool _loaded = false;
 
   @override
@@ -49,10 +49,10 @@ class _BugPickerScreenState extends State<BugPickerScreen> {
   }
 
   Future<void> _load() async {
-    final bugs = await context.read<VirtualChannelsProvider>().bugs.list(fresh: true);
+    final names = await context.read<VirtualChannelsProvider>().bugs.names(fresh: true);
     if (!mounted) return;
     setState(() {
-      _bugs = bugs;
+      _names = ChannelBugs.ordered(names);
       _loaded = true;
     });
   }
@@ -110,12 +110,11 @@ class _BugPickerScreenState extends State<BugPickerScreen> {
   @override
   Widget build(BuildContext context) {
     final vc = t.virtualChannels;
-    final bugs = _bugs;
     final muted = Theme.of(context).textTheme.bodyMedium?.copyWith(color: tokens(context).textMuted);
-    final names = bugs == null ? const <String>[] : ChannelBugs.ordered(bugs.map((b) => b.name));
+    final names = _names;
     // The chosen file is no longer on the hub: still shown, to keep or change.
     final gone = switch (_file) {
-      final file? when bugs != null && !names.contains(file) => file,
+      final file? when _loaded && !names.contains(file) => file,
       _ => null,
     };
     final tiles = <Widget>[
@@ -178,11 +177,11 @@ class _BugPickerScreenState extends State<BugPickerScreen> {
             const SliverToBoxAdapter(
               child: Padding(padding: EdgeInsets.all(24), child: Center(child: CircularProgressIndicator())),
             )
-          else if (bugs == null || bugs.isEmpty)
+          else if (names.isEmpty)
             SliverToBoxAdapter(
               child: Padding(
                 padding: const EdgeInsets.all(16),
-                child: Text(bugs == null ? vc.bugNoHub : vc.bugNone, style: muted),
+                child: Text(vc.bugNone, style: muted),
               ),
             ),
         ],
@@ -236,7 +235,11 @@ class _BugTileState extends State<_BugTile> {
         ? Text('Ztv', style: Ztv.text(30, weight: FontWeight.w800, color: Colors.white))
         : picture == null
         ? const SizedBox.shrink()
-        : BugImage(picture: picture, style: widget.style ?? BugStyle.asIs, height: 48);
+        // Scaled down to the tile, keeping how big each bug is beside the others.
+        : FittedBox(
+            fit: BoxFit.scaleDown,
+            child: BugImage(picture: picture, style: widget.style ?? BugStyle.asIs, scale: 0.75),
+          );
     return FocusableWrapper(
       autoScroll: true,
       borderRadius: 10,

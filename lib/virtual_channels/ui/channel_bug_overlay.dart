@@ -11,46 +11,43 @@ import '../virtual_channel.dart';
 import '../virtual_channels_provider.dart';
 import 'ztv_style.dart';
 
-/// How tall a bug is drawn over the picture.
-const bugHeight = 64.0;
-
 /// How far a bug sits in from the edges: inside the part of the picture
 /// every TV shows.
 const _edgeX = 56.0;
 const _edgeY = 40.0;
 
-/// A bug's picture, drawn [height] tall (and at most 2.5 times as wide), in
-/// [style]: flat white, or its own colours.
+/// A bug's picture at the size every bug gets (see [bugSize]), times
+/// [scale], in [style]: flat white, or its own colours.
 class BugImage extends StatelessWidget {
-  const BugImage({super.key, required this.picture, required this.style, this.height = bugHeight});
+  const BugImage({super.key, required this.picture, required this.style, this.scale = 1});
 
   final BugPicture picture;
   final BugStyle style;
-  final double height;
+  final double scale;
 
   @override
   Widget build(BuildContext context) {
     final white = style == BugStyle.white;
+    final size = bugSize(picture.aspect, scale: scale);
     final Widget image = picture.svg
         ? SvgPicture.memory(
             picture.bytes,
-            height: height,
+            width: size.width,
+            height: size.height,
             fit: BoxFit.contain,
             colorFilter: white ? const ColorFilter.mode(Colors.white, BlendMode.srcIn) : null,
           )
         : Image.memory(
             picture.bytes,
-            height: height,
+            width: size.width,
+            height: size.height,
             fit: BoxFit.contain,
             filterQuality: FilterQuality.medium,
             color: white ? Colors.white : null,
             colorBlendMode: white ? BlendMode.srcIn : null,
-            errorBuilder: (_, _, _) => SizedBox(height: height),
+            errorBuilder: (_, _, _) => SizedBox(width: size.width, height: size.height),
           );
-    return ConstrainedBox(
-      constraints: BoxConstraints(maxWidth: height * 2.5, maxHeight: height),
-      child: image,
-    );
+    return SizedBox(width: size.width, height: size.height, child: image);
   }
 }
 

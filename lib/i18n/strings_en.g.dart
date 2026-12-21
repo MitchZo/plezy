@@ -7263,8 +7263,11 @@ class Translations$virtualChannels$en {
 	/// en: 'Applies to every episode, including ones added later'
 	String get lineupShowHint => 'Applies to every episode, including ones added later';
 
-	/// en: 'Up / Down to scroll · Select or Back to close'
-	String get detailsHint => 'Up / Down to scroll · Select or Back to close';
+	/// en: 'Up / Down to scroll · Left / Right to choose · Back to close'
+	String get detailsHint => 'Up / Down to scroll · Left / Right to choose · Back to close';
+
+	/// en: 'Close'
+	String get detailsClose => 'Close';
 
 	/// en: 'Season ${season} · Episode ${episode}'
 	String detailsSeasonEpisode({required Object season, required Object episode}) => 'Season ${season} · Episode ${episode}';
@@ -11687,7 +11690,8 @@ extension on Translations {
 			'virtualChannels.lineupTakeShowOff' => 'Take the whole show off',
 			'virtualChannels.lineupPutShowBack' => 'Put the whole show back',
 			'virtualChannels.lineupShowHint' => 'Applies to every episode, including ones added later',
-			'virtualChannels.detailsHint' => 'Up / Down to scroll · Select or Back to close',
+			'virtualChannels.detailsHint' => 'Up / Down to scroll · Left / Right to choose · Back to close',
+			'virtualChannels.detailsClose' => 'Close',
 			'virtualChannels.detailsSeasonEpisode' => ({required Object season, required Object episode}) => 'Season ${season} · Episode ${episode}',
 			'virtualChannels.detailsMinutes' => ({required Object n}) => '${n} min',
 			'virtualChannels.reminderAbout' => ({required Object title, required Object time, required Object channel}) => '${title} · ${time} on ${channel}',

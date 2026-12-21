@@ -140,6 +140,8 @@ flutter:
     - assets/plezy.png
     - assets/ztv_logo.png
     - assets/ztv_technical_difficulties.png
+    # Channel bugs every TV has, hub or not (see channel_bugs.dart).
+    - assets/bugs/
     - assets/plezy_adaptive_foreground.svg
     - assets/plex_chevron.svg
     - assets/jellyfin_icon.svg

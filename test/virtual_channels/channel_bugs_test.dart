@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:flutter/services.dart' show CachingAssetBundle, StandardMessageCodec;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:plezy/virtual_channels/channel_bugs.dart';
 import 'package:plezy/virtual_channels/channel_files.dart';
@@ -113,4 +114,77 @@ void main() {
       'Trek.svg',
     ]);
   });
+
+  test('every bug is drawn about the same size, whatever its shape', () {
+    final square = svgAspect(Uint8List.fromList(utf8.encode('<svg width="320" viewBox="0 0 320 320" height="320">')));
+    final wide = svgAspect(Uint8List.fromList(utf8.encode("<svg xmlns='x' viewBox='0,0,2123,534'>")));
+    final sized = svgAspect(Uint8List.fromList(utf8.encode('<?xml version="1.0"?><svg width="184.5" height="88.4">')));
+    expect(square, 1.0);
+    expect(wide, closeTo(3.98, 0.01));
+    expect(sized, closeTo(2.09, 0.01));
+    expect(svgAspect(Uint8List.fromList(utf8.encode('not an svg'))), isNull);
+
+    // A 4x2 PNG header.
+    final png = Uint8List(24)..setAll(0, [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]);
+    ByteData.sublistView(png)
+      ..setUint32(16, 4)
+      ..setUint32(20, 2);
+    expect(pngAspect(png), 2.0);
+
+    // The same area for a square and a long one, within the limits.
+    final a = bugSize(1);
+    final b = bugSize(2);
+    expect(a.width * a.height, closeTo(bugArea, 1));
+    expect(b.width * b.height, closeTo(bugArea, 1));
+    expect(bugSize(4).width, lessThanOrEqualTo(bugMaxWidth));
+    expect(bugSize(0.3).height, lessThanOrEqualTo(bugMaxHeight));
+  });
+
+  test("the app's own bugs need no hub, and the hub's copy of one wins", () async {
+    final dir = await Directory.systemTemp.createTemp('channel-bugs-builtin-');
+    addTearDown(() => dir.delete(recursive: true));
+    final files = ChannelFiles(root: () async => dir);
+    final builtIn = BuiltInBugs(bundle: _FakeAssets({'assets/bugs/Ztv Drop.svg': '<svg id="app"/>'}));
+
+    // No hub at all.
+    final offline = ChannelHub(connect: (_) => FakeBugHub(), changeWait: Duration.zero);
+    addTearDown(offline.dispose);
+    final alone = ChannelBugs(offline, files, builtIn: builtIn);
+    expect(await alone.names(), ['Ztv Drop.svg']);
+    expect(utf8.decode((await alone.load('Ztv Drop.svg'))!.bytes), '<svg id="app"/>');
+
+    // A hub with its own copy of the same bug, and another.
+    final fake = FakeBugHub();
+    fake.files['Ztv Drop.svg'] = (bytes: Uint8List.fromList(utf8.encode('<svg id="hub"/>')), modified: 1);
+    fake.files['Trek.svg'] = (bytes: Uint8List.fromList(utf8.encode('<svg/>')), modified: 1);
+    final hub = ChannelHub(connect: (_) => fake, changeWait: Duration.zero);
+    addTearDown(hub.dispose);
+    await hub.find(['192.168.1.5']);
+    final both = ChannelBugs(hub, files, builtIn: builtIn);
+    expect((await both.names())..sort(), ['Trek.svg', 'Ztv Drop.svg']);
+    expect(utf8.decode((await both.load('Ztv Drop.svg'))!.bytes), '<svg id="hub"/>');
+  });
+}
+
+/// An app bundle holding [files] (path to text), with its list of assets.
+class _FakeAssets extends CachingAssetBundle {
+  _FakeAssets(this.files);
+
+  final Map<String, String> files;
+
+  @override
+  Future<ByteData> load(String key) async {
+    if (key == 'AssetManifest.bin') {
+      final manifest = {
+        for (final path in files.keys)
+          path: [
+            {'asset': path},
+          ],
+      };
+      return const StandardMessageCodec().encodeMessage(manifest)!;
+    }
+    final text = files[key];
+    if (text == null) throw StateError('no asset $key');
+    return ByteData.sublistView(Uint8List.fromList(utf8.encode(text)));
+  }
 }

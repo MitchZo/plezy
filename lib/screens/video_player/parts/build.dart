@@ -401,6 +401,8 @@ extension _VideoPlayerBuildMethods on VideoPlayerScreenState {
                   onLater: _announceLaterProgram,
                   onClose: _closeMiniGuide,
                   onBack: _backFromMiniGuide,
+                  onHide: (channel, program, {required wholeShow}) =>
+                      unawaited(_hideFromMiniGuide(channel, program, wholeShow: wholeShow)),
                 ),
               // The channel's bug (its own logo from the hub, else Ztv's),
               // while it plays.

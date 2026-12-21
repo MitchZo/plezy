@@ -355,6 +355,31 @@ extension _VideoPlayerVirtualChannelMethods on VideoPlayerScreenState {
     if (leave) unawaited(_handleBackButton());
   }
 
+  /// From a program's details in the mini guide: never play it (or, with
+  /// [wholeShow], its whole show) on its channel again. When it is what
+  /// this channel airs right now, the channel moves straight on to what
+  /// airs in its place.
+  Future<void> _hideFromMiniGuide(VirtualChannel channel, GuideProgram program, {required bool wholeShow}) async {
+    _closeMiniGuide();
+    final provider = Provider.of<VirtualChannelsProvider>(context, listen: false);
+    final latest = provider.channelById(channel.id);
+    if (latest == null) return;
+    final updated = latest.hideProgram(program.item, wholeShow: wholeShow);
+    if (identical(latest, updated)) return;
+    try {
+      await provider.save(updated);
+    } catch (e, st) {
+      appLogger.w('Virtual channel: could not hide a program from the guide', error: e, stackTrace: st);
+      if (mounted) showErrorSnackBar(context, t.virtualChannels.guideSaveFailed);
+      return;
+    }
+    if (!mounted) return;
+    showSuccessSnackBar(context, t.virtualChannels.programHidden);
+    final now = DateTime.now();
+    final airingHere = channel.id == _channel?.channelId && !program.start.isAfter(now) && program.end.isAfter(now);
+    if (airingHere) await _tuneFromMiniGuide(updated);
+  }
+
   /// The channel on screen couldn't play: tune it in again, to what airs
   /// now (from the "please stand by" card, by Select or on its own).
   void _retuneChannel() {
