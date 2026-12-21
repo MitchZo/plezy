@@ -208,13 +208,15 @@ class ChannelBugs {
 /// The bugs the app carries, so a TV with no hub has a set to choose from:
 /// the SVG and PNG files in `assets/bugs`.
 class BuiltInBugs {
-  const BuiltInBugs({AssetBundle? bundle}) : _bundle = bundle;
+  const BuiltInBugs({this.bundle});
 
-  final AssetBundle? _bundle;
+  /// Where the files are read from; the app's own when null (tests pass
+  /// their own).
+  final AssetBundle? bundle;
 
   static const folder = 'assets/bugs/';
 
-  AssetBundle get _assets => _bundle ?? rootBundle;
+  AssetBundle get _assets => bundle ?? rootBundle;
 
   /// Their file names; empty if the app's list of files can't be read.
   Future<List<String>> names() async {
