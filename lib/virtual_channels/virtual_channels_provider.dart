@@ -643,17 +643,20 @@ class VirtualChannelsProvider extends ChangeNotifier {
     );
     _prefetchBreaks(run, program);
     if (!_quickStart) return ChannelTuneTarget(controller: controller, item: item, offset: offset);
-    // From a server away from home, the lightest HD version; a local server
-    // sends any version as it is.
+    // From a server away from home, the lightest HD version, at the viewer's
+    // own quality setting as On Demand plays it: forcing the file as it is
+    // fails where the server's remote limit (or Plex's relay) cannot carry
+    // it. A local server sends any version as it is.
     final client = _clients()[item.serverId];
-    final version = client != null && !isLocalServer(client) ? quickStartVersion(item) : null;
+    final away = client != null && !isLocalServer(client);
+    final version = away ? quickStartVersion(item) : null;
     return ChannelTuneTarget(
       controller: controller,
       item: item,
       offset: offset,
       mediaIndex: version?.index,
       mediaSourceId: version != null && item.backend != MediaBackend.plex ? version.version.id : null,
-      playOriginal: true,
+      playOriginal: !away,
     );
   }
 }
