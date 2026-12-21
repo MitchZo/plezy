@@ -804,6 +804,10 @@ extension _VideoPlayerPlaybackServiceMethods on VideoPlayerScreenState {
       event is PlayEvent || event is PauseEvent || event is TogglePlayPauseEvent;
 
   Future<void> _handleAppleAudioSessionEvent(Object event) async {
+    if (PlatformDetector.isAppleTV()) {
+      if (event is AudioRouteOldDeviceUnavailableEvent) await _keepPlayingAfterAppleTvRouteLoss();
+      return;
+    }
     if (!Platform.isIOS || PlatformDetector.isTV()) return;
 
     final currentPlayer = player;
@@ -821,6 +825,31 @@ extension _VideoPlayerPlaybackServiceMethods on VideoPlayerScreenState {
       }
     } else if (event is AudioRouteNewDeviceAvailableEvent) {
       await _resumeAfterAppleAudioSessionEvent(currentPlayer, 'private audio route connected');
+    }
+  }
+
+  /// Apple TV: headphones (AirPods) went away. The system stops the audio
+  /// renderer's clock when its output disappears, but the player is never
+  /// told: it carries on "playing" a frozen picture. Unlike a phone, a TV has
+  /// its own speakers to carry on with, so playback is kept going: once the
+  /// route has settled, the player is paused and resumed underneath, which
+  /// starts the renderer afresh on the new output. The viewer's intent, and a
+  /// channel's idea of whether it was paused, are left untouched.
+  Future<void> _keepPlayingAfterAppleTvRouteLoss() async {
+    await Future<void>.delayed(const Duration(milliseconds: 300));
+    final currentPlayer = player;
+    if (!mounted || currentPlayer == null || !_isPlayerInitialized || _shuttingDown) return;
+    if (!_playbackIntentShouldPlay || !currentPlayer.state.playing) {
+      appLogger.d('Headphones disconnected on Apple TV; playback was not running, nothing to restart');
+      return;
+    }
+    appLogger.i('Headphones disconnected on Apple TV; restarting audio on the new output');
+    try {
+      await currentPlayer.pause();
+      if (!mounted || player != currentPlayer || !_playbackIntentShouldPlay) return;
+      await currentPlayer.play();
+    } catch (e) {
+      appLogger.w('Could not restart audio after the headphones disconnected', error: e);
     }
   }
 
