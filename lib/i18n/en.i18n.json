@@ -329,6 +329,8 @@
     "services": "Services",
     "servicesDescription": "Connect Trakt, MyAnimeList, Seerr, and more",
     "manageLibrariesDescription": "Reorder and hide libraries",
+    "remoteSwipes": "Swipe to Move",
+    "remoteSwipesDescription": "Swipe on the remote's touch surface to move around. Off: only the clickpad's buttons do",
     "companionRemoteServer": "Companion Remote Server",
     "companionRemoteServerDescription": "Allow mobile devices on your network to control this app",
     "companionRemoteServerStartFailed": "Couldn't start the companion server",

@@ -62,6 +62,31 @@ void main() {
       expect(harness.keys, [LogicalKeyboardKey.arrowLeft, LogicalKeyboardKey.arrowLeft]);
     });
 
+    test('with swipes turned off, a swipe moves nothing until they are back on', () async {
+      final harness = _Harness()..swipes = false;
+
+      await harness.send('started', x: 500, y: 500);
+      await harness.send('move', x: 300, y: 500);
+      harness.advance(const Duration(milliseconds: 61));
+      await harness.send('move', x: 100, y: 500);
+      await harness.send('ended');
+      expect(harness.keys, isEmpty);
+
+      // Play/Pause on the touch surface still works.
+      final actions = <AppleTvRemotePlayPauseAction>[];
+      final sub = harness.service.playPauseActions.listen(actions.add);
+      addTearDown(sub.cancel);
+      await harness.service.handleMessage({'type': 'play_pause', 'source': 'presses'});
+      await Future<void>.delayed(Duration.zero);
+      expect(actions, hasLength(1));
+
+      harness.swipes = true;
+      harness.advance(const Duration(seconds: 1));
+      await harness.send('started', x: 500, y: 500);
+      await harness.send('move', x: 380, y: 500);
+      expect(harness.keys, [LogicalKeyboardKey.arrowLeft]);
+    });
+
     test('uses the dominant vertical axis for swipes', () async {
       final harness = _Harness();
 
@@ -437,6 +462,7 @@ class _Harness {
 
   DateTime now = DateTime(2026, 5, 5, 12);
   Rect? focusedRect;
+  bool swipes = true;
   final List<LogicalKeyboardKey> keys = [];
 
   late final AppleTvRemoteTouchService service = AppleTvRemoteTouchService(
@@ -445,6 +471,7 @@ class _Harness {
     now: () => now,
     swipeThreshold: 100,
     focusedItemRect: () => focusedRect,
+    swipesEnabled: () => swipes,
   );
 
   Future<void> send(String type, {double x = 0, double y = 0}) {

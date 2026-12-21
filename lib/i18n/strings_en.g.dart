@@ -1027,6 +1027,12 @@ class Translations$settings$en {
 	/// en: 'Reorder and hide libraries'
 	String get manageLibrariesDescription => 'Reorder and hide libraries';
 
+	/// en: 'Swipe to Move'
+	String get remoteSwipes => 'Swipe to Move';
+
+	/// en: 'Swipe on the remote's touch surface to move around. Off: only the clickpad's buttons do'
+	String get remoteSwipesDescription => 'Swipe on the remote\'s touch surface to move around. Off: only the clickpad\'s buttons do';
+
 	/// en: 'Companion Remote Server'
 	String get companionRemoteServer => 'Companion Remote Server';
 
@@ -9420,6 +9426,8 @@ extension on Translations {
 			'settings.services' => 'Services',
 			'settings.servicesDescription' => 'Connect Trakt, MyAnimeList, Seerr, and more',
 			'settings.manageLibrariesDescription' => 'Reorder and hide libraries',
+			'settings.remoteSwipes' => 'Swipe to Move',
+			'settings.remoteSwipesDescription' => 'Swipe on the remote\'s touch surface to move around. Off: only the clickpad\'s buttons do',
 			'settings.companionRemoteServer' => 'Companion Remote Server',
 			'settings.companionRemoteServerDescription' => 'Allow mobile devices on your network to control this app',
 			'settings.companionRemoteServerStartFailed' => 'Couldn\'t start the companion server',

@@ -720,6 +720,11 @@ class SettingsService extends BaseSharedPreferencesService {
   /// Only consulted while [autoPlayNextEpisode] is on.
   static final playNextCountdown = IntPref('play_next_countdown', defaultValue: 5, transform: (v) => v.clamp(0, 30));
 
+  /// Apple TV: swiping on the remote's touch surface moves around the app.
+  /// Off, only the clickpad's buttons do; clicks, Play/Pause and the rest
+  /// of the remote work either way.
+  static const remoteSwipeNavigation = BoolPref('remote_swipe_navigation', defaultValue: true);
+
   /// Touch gestures on the player surface (#1810). Each defaults on; the
   /// edge swipes gate [MobileEdgeAdjustmentTracker] tracking and the zoom
   /// pref gates the pinch recognizer in the player screen.
@@ -1403,6 +1408,7 @@ class SettingsService extends BaseSharedPreferencesService {
     gestureBrightnessSwipe,
     gestureVolumeSwipe,
     gesturePinchToZoom,
+    remoteSwipeNavigation,
     rememberBrightnessLevel,
     directPlayCoveredQuality,
     deinterlace,

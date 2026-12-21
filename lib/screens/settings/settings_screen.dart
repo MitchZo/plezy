@@ -107,6 +107,7 @@ class _SettingsScreenState extends State<SettingsScreen> with FocusableTab, Moun
   static const _kVideoPlayerControls = 'video_player_controls';
   static const _kVideoPlayerNavigation = 'video_player_navigation';
   static const _kCompanionRemoteServer = 'companion_remote_server';
+  static const _kRemoteSwipes = 'remote_swipes';
   static const _kCrashReporting = 'crash_reporting';
   static const _kDebugLogging = 'debug_logging';
   static const _kAutoHidePerformanceOverlay = 'auto_hide_performance_overlay';
@@ -210,7 +211,9 @@ class _SettingsScreenState extends State<SettingsScreen> with FocusableTab, Moun
 
                 if (!PlatformDetector.isAppleTV()) _buildDownloadsSection(),
 
-                if (_keyboardShortcutsSupported || PlatformDetector.shouldActAsRemoteHost(sheetContext))
+                if (_keyboardShortcutsSupported ||
+                    PlatformDetector.shouldActAsRemoteHost(sheetContext) ||
+                    PlatformDetector.isAppleTV())
                   _buildControlsSection(sheetContext),
 
                 _buildAdvancedSection(),
@@ -493,6 +496,14 @@ class _SettingsScreenState extends State<SettingsScreen> with FocusableTab, Moun
   /// are.
   Widget _buildControlsSection(BuildContext context) {
     final children = <Widget>[
+      if (PlatformDetector.isAppleTV())
+        SettingSwitchTile(
+          focusNode: _focusTracker.get(_kRemoteSwipes),
+          pref: settings.SettingsService.remoteSwipeNavigation,
+          icon: Symbols.swipe_rounded,
+          title: t.settings.remoteSwipes,
+          subtitle: t.settings.remoteSwipesDescription,
+        ),
       if (_keyboardService != null) ...[
         SettingNavigationTile(
           focusNode: _focusTracker.get(_kVideoPlayerControls),

@@ -8,6 +8,7 @@ import '../focus/input_mode_tracker.dart';
 import '../utils/app_logger.dart';
 import '../utils/key_event_simulator.dart' as key_sim;
 import 'gamepad_service.dart';
+import 'settings_service.dart';
 
 enum _SwipeAxis { horizontal, vertical }
 
@@ -94,6 +95,10 @@ class AppleTvRemoteTouchService {
   /// usable geometry exists. Injected so tests can supply fake geometry.
   final Rect? Function() _focusedItemRect;
 
+  /// Whether swipes move focus ([SettingsService.remoteSwipeNavigation]).
+  /// Asked at the start of every touch, so a change applies straight away.
+  final bool Function() _swipesEnabled;
+
   bool _listening = false;
   bool _nativeKeyHandlerRegistered = false;
   bool _touchActive = false;
@@ -114,10 +119,12 @@ class AppleTvRemoteTouchService {
     DateTime Function()? now,
     this.swipeThreshold = _swipeStepDistance,
     Rect? Function()? focusedItemRect,
+    bool Function()? swipesEnabled,
   }) : _simulateKeyPress = simulateKeyPress ?? key_sim.simulateKeyPress,
        _scheduleFrame = scheduleFrame ?? key_sim.scheduleFrameIfIdle,
        _now = now ?? DateTime.now,
        _focusedItemRect = focusedItemRect ?? _defaultFocusedItemRect,
+       _swipesEnabled = swipesEnabled ?? _swipesSetting,
        _duplicateInputGuard = GamepadDuplicateInputGuard(now: now);
 
   Stream<AppleTvRemotePlayPauseAction> get playPauseActions => _playPauseController.stream;
@@ -205,8 +212,18 @@ class AppleTvRemoteTouchService {
     return null;
   }
 
+  static bool _swipesSetting() =>
+      SettingsService.instanceOrNull?.read(SettingsService.remoteSwipeNavigation) ?? true;
+
   void _startTouch(double x, double y) {
     _cancelGlide();
+    // Swipes turned off: the touch is ignored, and its moves with it. Clicks
+    // arrive as key presses and never come through here.
+    if (!_swipesEnabled()) {
+      _resetTouch();
+      _log('ignore touch reason=swipes-off');
+      return;
+    }
     _touchActive = true;
     _startX = x;
     _startY = y;

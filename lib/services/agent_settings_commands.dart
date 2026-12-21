@@ -258,6 +258,8 @@ class AgentSettingsCommands {
         if (mobile) return 'Mobile playback uses touch gestures instead.';
       case 'download_location':
         if (Platform.isIOS) return 'Apple sandbox download location selection is not supported by the current app.';
+      case 'remote_swipe_navigation':
+        if (!PlatformDetector.isAppleTV()) return 'Remote swipes are an Apple TV setting.';
       case 'download_on_wifi_only' || 'auto_remove_watched_downloads' || 'download_include_specials':
         if (PlatformDetector.isAppleTV()) return 'Downloads are unavailable on Apple TV.';
     }
