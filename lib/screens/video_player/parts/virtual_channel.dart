@@ -161,6 +161,8 @@ extension _VideoPlayerVirtualChannelMethods on VideoPlayerScreenState {
       selectedMediaIndex: target.mediaIndex ?? 0,
       selectedMediaSourceId: target.mediaSourceId,
       qualityPreset: target.playOriginal ? TranscodeQualityPreset.original : null,
+      // A server that refused a program's file already: ask it to transcode.
+      forceTranscode: target.playOriginal && _serverLimitServers.contains(target.item.serverId) ? true : null,
       resumePosition: target.offset,
       startPaused: _channelComingUp != null,
       // Stream ids belong to the old file: let preferences pick the tracks.

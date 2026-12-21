@@ -334,6 +334,14 @@ extension _PlexVideoControlsKeyEventMethods on _PlexVideoControlsState {
           if (shouldStartHiddenDirectionalSeek(event)) {
             _hiddenDirectionalSeek(forward: key == LogicalKeyboardKey.arrowRight, isRepeat: event is KeyRepeatEvent);
           }
+        } else if (key.isUpKey && widget.isBroadcast) {
+          // Up opens the channel's mini guide, as on a cable box (Select and
+          // Play/Pause do too); held, it opens it once. When there is no
+          // guide to show, Up shows the controls as usual.
+          if (event is KeyDownEvent && !(widget.onBroadcastGuide?.call() ?? false)) {
+            _flushHiddenDirectionalSeek();
+            _showControlsWithFocus();
+          }
         } else {
           _flushHiddenDirectionalSeek();
           _showControlsWithFocus();

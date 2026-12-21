@@ -348,6 +348,12 @@ extension _VideoPlayerReloadMethods on VideoPlayerScreenState {
   /// happened: only [MediaReloadOutcome.failed] means the previous session
   /// is still on screen with its (possibly dead) stream; user feedback for
   /// failures is shown here unless [showErrorUi] is false.
+  ///
+  /// [forceTranscode] asks the server to transcode even where the file itself
+  /// would play; see [PlaybackInitializationOptions.forceTranscode].
+  /// When null, a forced open carries over to reloads of the same item at the
+  /// same preset (a resume, an audio switch, end-of-stream recovery), so
+  /// those never hand back the file the server refused.
   Future<MediaReloadOutcome> _reloadMediaInPlace({
     required MediaItem metadata,
     int? selectedMediaIndex,
@@ -364,6 +370,7 @@ extension _VideoPlayerReloadMethods on VideoPlayerScreenState {
     bool startPaused = false,
     bool useCurrentAudioStreamSelection = true,
     bool showErrorUi = true,
+    bool? forceTranscode,
     PlaybackTransitionLease? transitionLease,
     WatchPlaybackLease? watchTogetherLease,
     String reason = 'media reload',
@@ -482,6 +489,12 @@ extension _VideoPlayerReloadMethods on VideoPlayerScreenState {
 
       final targetMediaIndex = selectedMediaIndex ?? _effectiveSelectedMediaIndex;
       final targetQualityPreset = qualityPreset ?? _selectedQualityPreset;
+      final targetForceTranscode =
+          forceTranscode ??
+          (!isItemChange &&
+              previousOpenRequest != null &&
+              previousOpenRequest.forceTranscode &&
+              previousOpenRequest.qualityPreset == targetQualityPreset);
       final downloadOutranksQuality = _downloadOutranksQuality;
       final targetAudioStreamId = useCurrentAudioStreamSelection
           ? selectedAudioStreamId ?? _selectedAudioStreamId
@@ -501,6 +514,7 @@ extension _VideoPlayerReloadMethods on VideoPlayerScreenState {
         qualityPreset: targetQualityPreset,
         audioStreamId: targetAudioStreamId,
         resumePosition: resumePosition,
+        forceTranscode: targetForceTranscode,
       );
       final preservesRequestedSubtitleSource =
           !isItemChange &&
@@ -571,6 +585,7 @@ extension _VideoPlayerReloadMethods on VideoPlayerScreenState {
             preferredSubtitleTrack: initializationSubtitleTrack,
             sessionIdentifier: _playbackSessionIdentifier,
             transcodeSessionId: _playbackTranscodeSessionId,
+            forceTranscode: targetForceTranscode,
           ),
           offlineLibraryMode: _offlineLibraryMode,
           downloadOutranksQuality: downloadOutranksQuality,
@@ -718,6 +733,7 @@ extension _VideoPlayerReloadMethods on VideoPlayerScreenState {
             if (!attempt.isCurrent) return;
             _commitPlaybackSession(session);
             _commitWatchTogetherSelection(watchTogether, roomLease, metadata, openResumePosition ?? Duration.zero);
+            if (isItemChange) _serverLimitFallbackUsed = false;
           },
         );
         if (!opened) return MediaReloadOutcome.superseded;

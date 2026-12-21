@@ -45,6 +45,16 @@ extension _VideoPlayerErrorMethods on VideoPlayerScreenState {
     // A channel shows its "please stand by" card for any failure, dialogs'
     // causes included, and keeps trying from there.
     if (_channel != null && action != PlaybackFailureAction.ignore) {
+      // A program the server refused (HTTP 500, usually its remote bandwidth
+      // limit) is first asked for once more as a server transcode, as the
+      // dialog's "Try transcoding" would; the server is remembered, so the
+      // channel's later programs from it start as transcodes.
+      if (action == PlaybackFailureAction.serverLimitDialog && _offersServerLimitTranscodeNow) {
+        if (_currentMetadata.serverId case final serverId?) _serverLimitServers.add(serverId);
+        _latchFatalPlaybackError(action);
+        unawaited(_reopenAsServerLimitTranscode(onRefused: () => _presentPlaybackFailure(t.messages.playbackFailed)));
+        return;
+      }
       _latchFatalPlaybackError(action, cause: err.cause);
       _presentPlaybackFailure(t.messages.playbackFailed);
       return;
@@ -234,6 +244,7 @@ extension _VideoPlayerErrorMethods on VideoPlayerScreenState {
       selectedMediaIndex: request.mediaIndex,
       selectedMediaSourceId: request.mediaSourceId,
       qualityPreset: request.qualityPreset,
+      forceTranscode: request.forceTranscode,
       selectedAudioStreamId: request.audioStreamId,
       useCurrentAudioStreamSelection: false,
       resumePosition: request.resumePosition,
@@ -313,10 +324,86 @@ extension _VideoPlayerErrorMethods on VideoPlayerScreenState {
 
   String _redactPlayerError(String message) => LogRedactionManager.redact(message);
 
+  /// The HTTP 500 modal. Where [offersServerLimitTranscode] allows, it also
+  /// offers to have the server transcode the item; picking that reopens the
+  /// item as a transcode instead of leaving the route.
+  /// Whether the item on screen may still be asked for as a server transcode
+  /// after the server refused its file; see [offersServerLimitTranscode].
+  bool get _offersServerLimitTranscodeNow => offersServerLimitTranscode(
+    isLive: widget.isLive,
+    isPlexBacked: _currentMetadata.backend == MediaBackend.plex,
+    serverSupportsTranscoding: _serverSupportsTranscoding,
+    requestedPreset: _currentOpenRequest?.qualityPreset ?? _selectedQualityPreset,
+    fallbackAlreadyUsed: _serverLimitFallbackUsed,
+  );
+
   Future<void> _showServerLimitDialog() async {
     if (!mounted) return;
-    await showServerLimitDialog(context);
-    if (mounted) unawaited(_handleBackButton());
+    final offerTranscode = _offersServerLimitTranscodeNow;
+    final transcode = await showServerLimitDialog(context, offerTranscode: offerTranscode);
+    if (!mounted) return;
+    if (transcode && offerTranscode) {
+      await _reopenAsServerLimitTranscode();
+      return;
+    }
+    unawaited(_handleBackButton());
+  }
+
+  /// Reopen the item the server refused (HTTP 500) as a server transcode at
+  /// the same preset, once. The server picks the output its limit admits; the
+  /// raw file is never requested again: the reload withholds direct play and
+  /// fails instead of falling back to the file. A refused transcode, before
+  /// or after its open, brings the dialog back without the offer, because
+  /// [_serverLimitFallbackUsed] is set. [onRefused] (a channel's "please
+  /// stand by" card) takes the dialog's place, and the leaving's.
+  Future<void> _reopenAsServerLimitTranscode({VoidCallback? onRefused}) async {
+    final request = _retryRequestForFailure();
+    if (request == null || player == null) {
+      if (onRefused != null) {
+        onRefused();
+      } else {
+        unawaited(_handleBackButton());
+      }
+      return;
+    }
+    _serverLimitFallbackUsed = true;
+    // The raw file's 500 must not classify the transcode's own failure.
+    _fatalHttpStatuses.clear();
+    final outcome = await _reloadMediaInPlace(
+      metadata: request.metadata,
+      selectedMediaIndex: request.mediaIndex,
+      selectedMediaSourceId: request.mediaSourceId,
+      qualityPreset: request.qualityPreset,
+      forceTranscode: true,
+      selectedAudioStreamId: request.audioStreamId,
+      useCurrentAudioStreamSelection: false,
+      resumePosition: request.resumePosition,
+      // Same carry as episode navigation: the viewer's launch picks, or what
+      // they chose since, survive the switch to the transcode.
+      preserveCurrentTrackSelection: true,
+      preservedAudioTrack: _sessionAudioPreference ?? _preferredAudioTrack,
+      preservedSubtitleTrack: _sessionSubtitlePreference ?? _preferredSubtitleTrack,
+      preservedSecondarySubtitleTrack: _sessionSecondarySubtitlePreference ?? _preferredSecondarySubtitleTrack,
+      showErrorUi: false,
+      reason: 'server limit transcode',
+    );
+    if (!mounted) return;
+    switch (outcome) {
+      // Playing, or a newer transition owns the player now; a failure after
+      // the open arrives through _onPlayerError like any other.
+      case MediaReloadOutcome.opened:
+      case MediaReloadOutcome.superseded:
+      case MediaReloadOutcome.rejected:
+        return;
+      // The server would not start the transcode: its final answer.
+      case MediaReloadOutcome.failed:
+        _latchFatalPlaybackError(PlaybackFailureAction.serverLimitDialog);
+        if (onRefused != null) {
+          onRefused();
+        } else {
+          unawaited(_showServerLimitDialog());
+        }
+    }
   }
 
   Future<void> _showMediaUnreadableDialog() async {
