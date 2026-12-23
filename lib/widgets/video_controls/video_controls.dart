@@ -649,8 +649,8 @@ class PlexVideoControls extends StatefulWidget {
   /// its server is offline); the controls then show the plain live symbol.
   final VoidCallback? onBroadcastSeenIt;
 
-  /// Opens a broadcast channel's mini guide (Up or Select with the chrome
-  /// hidden, or play/pause); true when it opened.
+  /// Opens a broadcast channel's mini guide (Select with the chrome hidden,
+  /// or play/pause); true when it opened.
   final bool Function()? onBroadcastGuide;
 
   /// Capture buffer for live TV time-shift (null = no time-shift support)
