@@ -393,7 +393,9 @@ extension _VideoPlayerLifecycleMethods on VideoPlayerScreenState {
       appLogger.w('TV background suspend restore: in-place reload failed');
       // The rollback kept the suspended session, which stop() left with
       // nothing to play; Retry re-runs the open from the playhead.
-      if (mounted && _playbackFailureMessage == null) _presentPlaybackFailure(t.messages.playbackFailed);
+      if (mounted && _playbackFailureMessage == null) {
+        _presentPlaybackFailure(t.messages.playbackFailed, why: 'it could not reopen after the app came back');
+      }
     }
   }
 }

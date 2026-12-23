@@ -87,6 +87,15 @@ class MediaServerHttpException extends MediaServerException {
         message: message,
         requestUri: uri,
       ),
+      // A TLS handshake the far end broke off (a server or Plex relay
+      // answering TLSV1_ALERT_INTERNAL_ERROR while busy, say) is a failed
+      // connection like a refused one: worth another try, or another of the
+      // server's addresses, rather than an error with no second chance.
+      TlsException(:final message, :final osError) => MediaServerHttpException(
+        type: MediaServerHttpErrorType.connectionError,
+        message: osError == null ? message : '$message (${osError.message})',
+        requestUri: uri,
+      ),
       ClientException(:final message, uri: final errorUri) => MediaServerHttpException(
         type: MediaServerHttpErrorType.connectionError,
         message: message,

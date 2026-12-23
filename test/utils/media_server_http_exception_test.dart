@@ -43,6 +43,18 @@ void main() {
       expect(result.requestUri, uri);
     });
 
+    test('a TLS handshake the server broke off -> connectionError, so it is retried', () {
+      const ex = HandshakeException(
+        'Handshake error in client',
+        OSError('TLSV1_ALERT_INTERNAL_ERROR(tls_record.cc:489)'),
+      );
+      final result = MediaServerHttpException.from(ex, uri: uri);
+      expect(result.type, MediaServerHttpErrorType.connectionError);
+      expect(result.isTransient, isTrue);
+      expect(result.message, contains('TLSV1_ALERT_INTERNAL_ERROR'));
+      expect(result.requestUri, uri);
+    });
+
     test('http.ClientException -> connectionError, prefers error.uri over passed uri', () {
       final clientUri = Uri.parse('http://other/path');
       final ex = http.ClientException('bad', clientUri);

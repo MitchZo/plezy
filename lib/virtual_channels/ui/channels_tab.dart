@@ -21,6 +21,7 @@ import '../virtual_channels_provider.dart';
 import 'channel_editor_screen.dart';
 import 'channel_guide_screen.dart';
 import 'channel_settings_screen.dart';
+import 'default_focus.dart';
 import 'on_demand_screen.dart';
 import 'share_channels_screen.dart';
 import 'ztv_style.dart';
@@ -109,13 +110,14 @@ class ChannelsTabState extends State<ChannelsTab> {
   }
 
   /// [screen] (one of the side menu's) as a screen of its own: what would
-  /// move focus to the side menu (Back, or Left at its edge) closes it.
+  /// move focus to the side menu (Back, or Left at its edge) closes it, and
+  /// its first item has focus when it opens.
   static Route<void> _standalone(Widget screen, {RouteSettings? settings}) => MaterialPageRoute<void>(
     settings: settings,
     builder: (context) => MainScreenFocusScope(
       focusSidebar: () => unawaited(Navigator.of(context).maybePop()),
       sideNavigationWidth: 0,
-      child: screen,
+      child: DefaultFocus(child: screen),
     ),
   );
 

@@ -412,6 +412,6 @@ extension _VideoPlayerPlaybackStartMethods on VideoPlayerScreenState {
       return;
     }
     _hasFatalPlaybackError = true;
-    if (_playbackFailureMessage == null) _presentPlaybackFailure(message);
+    if (_playbackFailureMessage == null) _presentPlaybackFailure(message, why: 'the start failed: $message');
   }
 }

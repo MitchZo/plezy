@@ -12,6 +12,8 @@ import 'package:url_launcher/url_launcher.dart';
 import '../../focus/focus_memory_tracker.dart';
 import '../../focus/focusable_text_field.dart';
 import '../../focus/input_mode_tracker.dart';
+import '../../focus/key_event_utils.dart';
+import '../../navigation/settings_shortcut.dart';
 import '../../i18n/strings.g.dart';
 import '../main_screen.dart';
 import '../../mixins/mounted_set_state_mixin.dart';
@@ -158,6 +160,13 @@ class _SettingsScreenState extends State<SettingsScreen> with FocusableTab, Moun
   }
 
   KeyEventResult _handleKeyEvent(FocusNode _, KeyEvent event) {
+    // Opened as a screen of its own (from the Ztv home, or pushed on a
+    // phone) rather than as the side menu's tab: Back closes it. As a tab,
+    // Back goes on to the main screen, which moves to the side menu.
+    if (ModalRoute.of(context)?.settings.name == kSettingsRouteName) {
+      final back = handleBackKeyNavigation<void>(context, event);
+      if (back == KeyEventResult.handled) return back;
+    }
     if (event is KeyDownEvent && event.logicalKey == LogicalKeyboardKey.arrowLeft) {
       _navigateToSidebar();
       return KeyEventResult.handled;

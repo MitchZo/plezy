@@ -52,11 +52,21 @@ extension _VideoPlayerErrorMethods on VideoPlayerScreenState {
       if (action == PlaybackFailureAction.serverLimitDialog && _offersServerLimitTranscodeNow) {
         if (_currentMetadata.serverId case final serverId?) _serverLimitServers.add(serverId);
         _latchFatalPlaybackError(action);
-        unawaited(_reopenAsServerLimitTranscode(onRefused: () => _presentPlaybackFailure(t.messages.playbackFailed)));
+        unawaited(
+          _reopenAsServerLimitTranscode(
+            onRefused: () => _presentPlaybackFailure(
+              t.messages.playbackFailed,
+              why: 'the server refused a transcode too (HTTP 500)',
+            ),
+          ),
+        );
         return;
       }
       _latchFatalPlaybackError(action, cause: err.cause);
-      _presentPlaybackFailure(t.messages.playbackFailed);
+      _presentPlaybackFailure(
+        t.messages.playbackFailed,
+        why: '${action.name}${err.cause == null ? '' : ', ${err.cause}'}: ${err.message}',
+      );
       return;
     }
 
@@ -159,8 +169,20 @@ extension _VideoPlayerErrorMethods on VideoPlayerScreenState {
   /// the view has built (see [_initializationErrorFocusNode]). The backend's
   /// end-file verdict always lands; a thrown open only fills an empty view,
   /// since the verdict that preceded it is the more specific of the two.
-  void _presentPlaybackFailure(String message) {
+  /// [why] goes to the log with what was on screen, so a failure can be
+  /// found there (search for "Technical Difficulties" on a channel).
+  void _presentPlaybackFailure(String message, {String? why}) {
     if (!mounted || _shuttingDown) return;
+    final item = _currentMetadata;
+    final program = [?item.grandparentTitle, ?item.title].join(' - ');
+    final server = _onlineClientFor(item.serverId) == null ? '${item.serverId} (offline)' : item.serverId;
+    final detail = 'program "$program", server $server${why == null ? '' : ', because $why'}';
+    if (_channel case final channel?) {
+      final name = '${channel.channelNumber} ${channel.channelName}';
+      appLogger.w('Virtual channel: Technical Difficulties on $name: $detail');
+    } else {
+      appLogger.w('Playback failure shown: $message; $detail');
+    }
     _firstFrame.forceUiReadyOnFailure();
     // Nothing plays behind the view, so it must not hold the screen awake
     // while it waits; the playing-state handler takes the wakelock again once
@@ -255,7 +277,7 @@ extension _VideoPlayerErrorMethods on VideoPlayerScreenState {
       reason: 'retry after playback failure',
     );
     if (outcome == MediaReloadOutcome.failed && mounted && _playbackFailureMessage == null) {
-      _presentPlaybackFailure(t.messages.playbackFailed);
+      _presentPlaybackFailure(t.messages.playbackFailed, why: 'a retry failed before it opened');
     }
   }
 
